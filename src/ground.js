@@ -47,7 +47,7 @@ export function buildGround(scene, city, time, dark) {
   night = dark; const g = new THREE.Group(), L = {}; let order = 50; const next = () => (order += .3); scene.add(g);
   const put = (f, mat, y) => g.add(f.meshes(mat, next(), y));
   // the land runs far past the edge of the data and fades into the haze
-  const base = new THREE.PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2); base.setAttribute('aS', new THREE.Float32BufferAttribute(new Float32Array(8), 2));
+  const base = new THREE.PlaneGeometry(14000, 14000, 70, 70).rotateX(-Math.PI / 2); base.setAttribute('aS', new THREE.Float32BufferAttribute(new Float32Array(71 * 71 * 2), 2)); // small tiles: one huge triangle has too coarse a depth and shines through wheels
   const land = new THREE.Mesh(base, groundMat('#ffffff', 'land')); land.renderOrder = next(); land.receiveShadow = true; g.add(land);
   const sea = new Flat(9e9); for (const p of city.ground.sea) sea.poly(p);
   // beyond the northern edge there is only the Atlantic
