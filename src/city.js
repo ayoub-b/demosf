@@ -62,8 +62,9 @@ export class City {
         for (let i = 0; i < n; i++) { const x = q[i * 2], z = q[i * 2 + 1], p = (i + n - 1) % n, o = (i + 1) % n, l1 = Math.hypot(x - q[p * 2], z - q[p * 2 + 1]), l2 = Math.hypot(q[o * 2] - x, q[o * 2 + 1] - z); if (l1 < 9 || l2 < 9) continue; const ax = (x - q[p * 2]) / l1, az = (z - q[p * 2 + 1]) / l1, cx = (q[o * 2] - x) / l2, cz = (q[o * 2 + 1] - z) / l2, turn = Math.atan2(ax * cz - az * cx, ax * cx + az * cz) * way; if (turn < 1.1 || turn > 2 || !crossing(x, z)) continue;
           const r = 4.4, t = r * Math.tan(turn / 2), X = x - ax * t - az * r * way, Z = z - az * t + ax * r * way, N = 7, pts = []; for (let k = 0; k <= N; k++) { const g = turn * k / N * way, vx = az * way, vz = -ax * way; pts.push(X + (vx * Math.cos(g) - vz * Math.sin(g)) * r, Z + (vx * Math.sin(g) + vz * Math.cos(g)) * r); }
           b.rings[0] = Float32Array.from([...q.slice(0, i * 2), ...pts, ...q.slice(i * 2 + 2)]); b.round = { i, n: N, x: X, z: Z, r, len: r * turn }; break; } } }
+    this.lines = new Grid(20); for (const t of this.trams) if (t.length > 500) for (let i = 2; i < t.pts.length; i += 2) { const q = [t.pts[i - 2], t.pts[i - 1], t.pts[i], t.pts[i + 1]]; this.lines.addSegment(...q, q); }
     // streets that share the rails: no cars there
-    { const l = this.trams.filter(t => t.length > 500); for (const e of this.edges) if (e.kind > 1 && e.kind < 5 && e.len > 8) { let n = 0; for (const k of [.2, .5, .8]) { const p = e.path.at(e.len * k); n += l.some(t => t.project(p.x, p.z).d < 3.5); } e.rail = n > 1; } }
+    { for (const e of this.edges) if (e.kind > 1 && e.kind < 5 && e.len > 8) { let n = 0; for (const k of [.2, .5, .8]) { const p = e.path.at(e.len * k); n += this.railed(p.x, p.z, 3.5); } e.rail = n > 1; } }
     this.solid = new Grid(16); this.streets = new Grid(50);
     for (const b of this.buildings) if (!b.skip) for (const r of b.rings) this.addSolidRing(r);
     for (const p of this.ground.sea || []) for (const r of p) this.addSolidRing(r);
@@ -92,6 +93,8 @@ export class City {
     for (let i = 0; i <= n && ok; i++) { const x = x1 + (x2 - x1) * i / n, z = z1 + (z2 - z1) * i / n; this.streets.near(x, z, 9, ([e, k]) => { if (ok && e.kind <= 6 && closest(x, z, e.pts[k - 2], e.pts[k - 1], e.pts[k], e.pts[k + 1]).d < (e.kind < 5 && !lanes ? e.w / 2 : Math.min(e.w / 2, foot)) + r + .12) ok = false; }); }
     return ok;
   }
+  /** Is there a tram line within r? */
+  railed(x, z, r) { let hit = false; this.lines.near(x, z, r, q => { hit ||= closest(x, z, q[0], q[1], q[2], q[3]).d < r; }); return hit; }
   /** Distance to the nearest wall, up to r. */
   clearance(x, z, r) { let d = r; this.solid.near(x, z, r, s => { d = Math.min(d, closest(x, z, s[0], s[1], s[2], s[3]).d - s[4]); }); return d; }
   nearestStreet(x, z, ok = () => true, max = 400) {

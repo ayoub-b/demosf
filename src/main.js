@@ -13,7 +13,7 @@ import { Audio } from './audio.js';
 import { Maps } from './map.js';
 import { UI } from './ui.js';
 import { PLACES, W } from './words.js';
-import { Flat, Scatter, release } from './kit.js';
+import { Flat, Scatter, release, rest } from './kit.js';
 import { waiting, stream, later, bitmap, fill } from './surface.js';
 import { Post, Probe } from './post.js';
 import { buildSigns } from './signs.js';
@@ -157,12 +157,13 @@ async function boot() {
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(66, 1, .1, 9000), sky = new Sky(scene, renderer);
   for (const m of PLACES) { const s = city.nearestStreet(m.x, m.z, e => e.kind <= 5 || e.kind === 6); if (s && (city.clearance(m.x, m.z, 1) < 1 || city.inSea(m.x, m.z))) { m.x = s.x; m.z = s.z; } }
   await Promise.all(['700 40px Alexandria', '52px Lalezar'].map(f => document.fonts.load(f, 'Aé مخ'))).catch(() => {});
-  buildGround(scene, city, sky.time, sky.night); await wait(.68); const detail = buildBuildings(scene, city, sky); await wait(.8); const marks = buildLandmarks(scene, city, sky.time, sky.night); await wait(.88);
+  buildGround(scene, city, sky.time, sky.night); await wait(.68); const detail = await buildBuildings(scene, city, sky, k => ui.progress(.68 + .12 * k)); await wait(.8); const marks = buildLandmarks(scene, city, sky.time, sky.night); await wait(.88);
   // keep trees off the monuments and off the spots where people arrive
-  const props = buildProps(scene, city, sky.time, sky.night, [[-1100, -1250, 24], [...marks.globe, 11], [...marks.fountain, 15], [-424, 594, 14], [262, -214, 7], ...PLACES.map(p => [p.x, p.z, 4])]); await wait(.95);
+  const props = await buildProps(scene, city, sky.time, sky.night, [[-1100, -1250, 24], [...marks.globe, 11], [...marks.fountain, 15], [-424, 594, 14], [262, -214, 7], ...PLACES.map(p => [p.x, p.z, 4])]); await wait(.95);
   const signs = buildSigns(scene, city, detail.blind, sky.night); const coastG = new Grid(120); for (const p of city.ground.sea) for (const r of p) for (let i = 0; i < r.length; i += 2) coastG.addSegment(r[i], r[i + 1], r[i], r[i + 1], [r[i], r[i + 1]]);
   const [me, ...cast] = await folk, bike = new Bike(scene, city); bike.rider = new Rider(me, bike);
-  G = { renderer, scene, cam, sky, city, signs, marks, props, scatters: [...detail, ...props.scatters, ...signs.scatters], bike, life: new Life(scene, city, sky.time, sky.night, marks, cast, detail.cafes), maps: new Maps(city), coast: coastG, post: new Post(renderer), probe: new Probe(renderer, scene, sky.pm) };
+  await rest(); const life = new Life(scene, city, sky.time, sky.night, marks, cast, detail.cafes); await rest();
+  G = { renderer, scene, cam, sky, city, signs, marks, props, scatters: [...detail, ...props.scatters, ...signs.scatters], bike, life, maps: new Maps(city), coast: coastG, post: new Post(renderer), probe: new Probe(renderer, scene, sky.pm) };
   // on small machines only the big shapes throw shadows: not every capital and window grille, nor cars far down the street
   G.casts = []; scene.traverse(o => { if (!o.isMesh || !o.castShadow) return; const g = o.geometry, n = (g.index || g.attributes.position)?.count / 3, all = n * (o.isInstancedMesh ? o.count : 1); if (o.isInstancedMesh && o.count > 3 && n > 200 && all > 20000) G.casts.push([o, all > 60000 && o.count > 100 ? 2 : 1]); }); for (const k in G.life.fleet) G.life.fleet[k].forEach((m, i) => { if (i) G.casts.push([m, i]); });
   sky.setHour(hour, true); play = new Play({ G, save, set, ui, audio, reached, T, keep, coast: () => coast }); play.setup(); stops = play.stops = new Stops({ G, save, set, ui, audio, T, play, gaze, keep, calm, cafes: detail.cafes });

@@ -106,3 +106,22 @@ export class Flat {
     return g;
   }
 }
+
+/** Long work gives the page a moment every few milliseconds: `if (due()) await rest();` */
+let since = 0; const mc = new MessageChannel(), waitingFor = []; mc.port1.onmessage = () => { since = performance.now(); waitingFor.shift()?.(); };
+export const due = () => performance.now() - since > 14, rest = () => new Promise(r => { waitingFor.push(r); mc.port2.postMessage(0); });
+/** Corners of a big mesh in compact arrays that grow as needed: place, direction, colour, and whatever else is asked for as [name, numbers a corner].
+ * Places are whole centimetres from (ox, oz), so that a corner takes 28 bytes: the mesh is put there and drawn at a hundredth. */
+export class Store {
+  constructor(more, ox = 0, oz = 0, n = 4096) { this.ox = ox; this.oz = oz; this.n = 0; this.m = 0; this.cap = n; this.p = new Int16Array(n * 4); this.d = new Int8Array(n * 4); this.c = new Uint8Array(n * 4); this.more = more.map(([name, k]) => ({ name, k, a: new Int16Array(n * k) })); this.i = new Uint32Array(n * 2); }
+  room(v, i) {
+    if (this.n + v > this.cap) { while (this.n + v > this.cap) this.cap *= 2; const g = (a, k) => { const b = new a.constructor(this.cap * k); b.set(a); return b; }; this.p = g(this.p, 4); this.d = g(this.d, 4); this.c = g(this.c, 4); for (const q of this.more) q.a = g(q.a, q.k); }
+    if (this.m + i > this.i.length) { const b = new Uint32Array(Math.max(this.i.length * 2, this.m + i)); b.set(this.i); this.i = b; }
+  }
+  vert(x, y, z, nx, ny, nz, c) { const n = this.n++, b = n * 4, p = this.p, X = Math.round((x - this.ox) * 100), Z = Math.round((z - this.oz) * 100); if (X > 32767 || X < -32768 || Z > 32767 || Z < -32768) this.over = true; p[b] = X; p[b + 1] = Math.round(y * 100); p[b + 2] = Z; this.d[b] = nx * 127; this.d[b + 1] = ny * 127; this.d[b + 2] = nz * 127; this.c[b] = c.r * 255 + .5; this.c[b + 1] = c.g * 255 + .5; this.c[b + 2] = c.b * 255 + .5; this.c[b + 3] = 255; return n; }
+  tri(a, b, c) { const i = this.i, m = this.m; i[m] = a; i[m + 1] = b; i[m + 2] = c; this.m = m + 3; }
+  /** Four corners just placed, seen from their front. */
+  quad() { const b = this.n - 4; this.tri(b, b + 2, b + 1); this.tri(b, b + 3, b + 2); }
+  build() { const g = new THREE.BufferGeometry(), n = this.n, a = (name, v, k, w) => g.setAttribute(name, new THREE.BufferAttribute(v.slice(0, n * k), k, w)); a('position', this.p, 4); a('normal', this.d, 4, true); a('color', this.c, 4, true); for (const q of this.more) a(q.name, q.a, q.k); g.setIndex(new THREE.BufferAttribute(n < 65536 ? Uint16Array.from(this.i.subarray(0, this.m)) : this.i.slice(0, this.m), 1)); return g; }
+  put(mesh) { mesh.position.set(this.ox, 0, this.oz); mesh.scale.setScalar(.01); mesh.updateMatrix(); return mesh; }
+}

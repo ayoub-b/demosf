@@ -2,7 +2,7 @@
 // Balconies and awnings close to the rider are real shapes, placed by the same rules (see bays() and the shader).
 import * as THREE from 'three';
 import { seeded } from './city.js';
-import { Shape, Scatter, paint } from './kit.js';
+import { Shape, Scatter, paint, Store, due, rest } from './kit.js';
 import { picture } from './surface.js';
 
 const PAL = [
@@ -145,11 +145,11 @@ void facade(inout vec3 c){
   facN=mix(facN,vec3(0.,0.,1.),lod);c=mix(q,mix(base*.72,q,.45),lod);facEmit=em*mix(1.,.7,lod);facRough=mix(ro,mix(.8,.3,in0*.5),lod);
 }`;
 
-export function buildBuildings(scene, city, sky) {
+export async function buildBuildings(scene, city, sky, told = () => 0) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, envMapIntensity: 1.1 }), shop = picture('shops.webp', true), more = { uNight: sky.night, uDay: { value: 1 }, uSun: { value: sky.sunDir }, tPlaster: { value: picture('plaster_c.webp', true) }, tPn: { value: picture('plaster_n.webp') }, tShop: { value: shop }, tSign: { value: signs() } }; shop.anisotropy = 4;
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, more);
-    s.vertexShader = 'attribute vec2 aF;attribute vec4 aI;varying vec2 vF;flat varying vec4 vI;varying vec3 vP,vWn;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvF=aF;vI=aI;vP=(modelMatrix*vec4(position,1.)).xyz;vWn=normal;');
+    s.vertexShader = 'attribute vec2 aF;attribute vec4 aI;varying vec2 vF;flat varying vec4 vI;varying vec3 vP,vWn;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvF=aF*.01;vI=aI*vec4(.01,.00390625,1.,.01);vP=(modelMatrix*vec4(position,1.)).xyz;vWn=normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG)
       .replace('#include <color_fragment>', '#include <color_fragment>\nfacade(diffuseColor.rgb);')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(facRough,.04,1.);')
@@ -158,25 +158,28 @@ export function buildBuildings(scene, city, sky) {
   };
   const tiles = new Map(), T = 380, col = new THREE.Color(), bal = [], awn = [], units = [], dishes = [], tanks = [], cafes = [], blind = [], rnd = seeded(7);
   const awnCols = ['#9a3a2e', '#3d5f86', '#3f6b4f', '#b98f45', '#cfc6b2', '#6f3038', '#7a6a4e'].map(c => new THREE.Color(c));
-  const tileAt = (x, z) => { const k = Math.floor(x / T) + ',' + Math.floor(z / T); let t = tiles.get(k); if (!t) tiles.set(k, t = { p: [], n: [], c: [], f: [], i4: [], i: [] }); return t; };
+  const tileAt = (x, z) => { const i = Math.floor(x / T), j = Math.floor(z / T), k = i + ',' + j; let t = tiles.get(k); if (!t) tiles.set(k, t = new Store([['aF', 2], ['aI', 4]], (i + .5) * T, (j + .5) * T)); return t; };
+  const put = (t, x, y, z, nx, ny, nz, c, fu, fv, H, seed, st, L) => { const n = t.vert(x, y, z, nx, ny, nz, c), F = t.more[0].a, I = t.more[1].a; F[n * 2] = Math.min(32767, fu * 100 + .5); F[n * 2 + 1] = fv * 100 + .5; I[n * 4] = H * 100 + .5; I[n * 4 + 1] = seed * 256 + .5; I[n * 4 + 2] = Math.round(st); I[n * 4 + 3] = Math.min(32767, L * 100 + .5); };
+  /** A flat piece of moulding or balcony: twelve numbers for its corners, three for where it faces. */
+  const flat4 = (t, p, n, y, seed, c) => { t.room(4, 6); const o = Math.floor((p[0] + p[2]) / 4) * 4; for (let k = 0; k < 12; k += 3) put(t, p[k], p[k + 1], p[k + 2], n[0], n[1], n[2], c, p[k] + p[k + 2] - o, 3 + p[k + 1] * .2, y + 9, seed, 6, 1); t.quad(); };
   const wall = (t, x1, z1, x2, z2, y0, y1, H, seed, st, c, u = 0, L = 0) => {
-    const l = Math.hypot(x2 - x1, z2 - z1); if (l < .05) return; const nx = (z2 - z1) / l, nz = -(x2 - x1) / l, b = t.p.length / 3;
-    t.p.push(x1, y0, z1, x2, y0, z2, x2, y1, z2, x1, y1, z1); for (let k = 0; k < 4; k++) { t.n.push(nx, 0, nz); t.c.push(c.r, c.g, c.b); t.i4.push(H, seed, st, L || l); } t.f.push(u, y0, u + l, y0, u + l, y1, u, y1); t.i.push(b, b + 2, b + 1, b, b + 3, b + 2);
+    const l = Math.hypot(x2 - x1, z2 - z1); if (l < .05) return; const nx = (z2 - z1) / l, nz = -(x2 - x1) / l; t.room(4, 6);
+    put(t, x1, y0, z1, nx, 0, nz, c, u, y0, H, seed, st, L || l); put(t, x2, y0, z2, nx, 0, nz, c, u + l, y0, H, seed, st, L || l); put(t, x2, y1, z2, nx, 0, nz, c, u + l, y1, H, seed, st, L || l); put(t, x1, y1, z1, nx, 0, nz, c, u, y1, H, seed, st, L || l); t.quad();
   };
   const roof = (t, rings, y, c, seed) => {
-    const v = rings.map(r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push(new THREE.Vector2(r[i], r[i + 1])); return o; }), b = t.p.length / 3; if (THREE.ShapeUtils.isClockWise(v[0])) v[0].reverse(); for (const h of v.slice(1)) if (!THREE.ShapeUtils.isClockWise(h)) h.reverse();
-    for (const r of v) for (const q of r) { t.p.push(q.x, y, q.y); t.n.push(0, 1, 0); t.c.push(c.r, c.g, c.b); t.f.push(q.x, q.y); t.i4.push(y, seed, 7, 1); }
-    for (const f of THREE.ShapeUtils.triangulateShape(v[0], v.slice(1))) t.i.push(b + f[0], b + f[2], b + f[1]);
+    const v = rings.map(r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push(new THREE.Vector2(r[i], r[i + 1])); return o; }), b = t.n; if (THREE.ShapeUtils.isClockWise(v[0])) v[0].reverse(); for (const h of v.slice(1)) if (!THREE.ShapeUtils.isClockWise(h)) h.reverse();
+    let n = 0; for (const r of v) n += r.length; t.room(n, n * 3 + 6 * v.length); for (const r of v) for (const q of r) put(t, q.x, y, q.y, 0, 1, 0, c, q.x - t.ox, q.y - t.oz, y, seed, 7, 1);
+    for (const f of THREE.ShapeUtils.triangulateShape(v[0], v.slice(1))) t.tri(b + f[0], b + f[2], b + f[1]);
   };
   /** A moulding along the wall: underside, face and top. */
-  const ledge = (t, x1, z1, x2, z2, ox, oz, y, h, d, seed, c) => { const ax = x1 + ox * d, az = z1 + oz * d, bx = x2 + ox * d, bz = z2 + oz * d; const quad = (p, n) => { const b = t.p.length / 3; t.p.push(...p); for (let k = 0; k < 4; k++) { t.n.push(...n); t.c.push(c.r, c.g, c.b); t.i4.push(y + 9, seed, 6, 1); t.f.push(p[k * 3] + p[k * 3 + 2], 3 + p[k * 3 + 1] * .2); } t.i.push(b, b + 2, b + 1, b, b + 3, b + 2); }; quad([x1, y - h * .6, z1, x2, y - h * .6, z2, bx, y, bz, ax, y, az], [ox * .5, -.87, oz * .5]); quad([ax, y, az, bx, y, bz, bx, y + h, bz, ax, y + h, az], [ox, 0, oz]); quad([ax, y + h, az, bx, y + h, bz, x2, y + h + .02, z2, x1, y + h + .02, z1], [0, 1, 0]); };
+  const ledge = (t, x1, z1, x2, z2, ox, oz, y, h, d, seed, c) => { const ax = x1 + ox * d, az = z1 + oz * d, bx = x2 + ox * d, bz = z2 + oz * d; const quad = (p, n) => flat4(t, p, n, y, seed, c); quad([x1, y - h * .6, z1, x2, y - h * .6, z2, bx, y, bz, ax, y, az], [ox * .5, -.87, oz * .5]); quad([ax, y, az, bx, y, bz, bx, y + h, bz, ax, y + h, az], [ox, 0, oz]); quad([ax, y + h, az, bx, y + h, bz, x2, y + h + .02, z2, x1, y + h + .02, z1], [0, 1, 0]); };
   /** A balcony along the whole front, or round a corner: P = points of its outer edge, Q = where it meets the wall. */
-  const deck = (t, P, Q, y, h, seed, c) => { const quad = (p, n) => { const b = t.p.length / 3; t.p.push(...p); for (let k = 0; k < 4; k++) { t.n.push(...n); t.c.push(c.r, c.g, c.b); t.i4.push(y + 9, seed, 6, 1); t.f.push(p[k * 3] + p[k * 3 + 2], 3 + p[k * 3 + 1] * .2); } t.i.push(b, b + 2, b + 1, b, b + 3, b + 2); };
+  const deck = (t, P, Q, y, h, seed, c) => { const quad = (p, n) => flat4(t, p, n, y, seed, c);
     for (let i = 1; i < P.length; i++) { const [a, d] = P[i - 1], [e, f] = P[i], [A, D] = Q[i - 1], [E, F] = Q[i], l = Math.hypot(e - a, f - d) || 1, n = [(f - d) / l, 0, -(e - a) / l]; quad([a, y, d, e, y, f, e, y + h, f, a, y + h, d], n); quad([A, y, D, E, y, F, e, y, f, a, y, d], [0, -1, 0]); quad([a, y + h, d, e, y + h, f, E + (e - E) * .86, y + h, F + (f - F) * .86, A + (a - A) * .86, y + h, D + (d - D) * .86], [0, 1, 0]); quad([A, y + .14, D, a, y + .14, d, e, y + .14, f, E, y + .14, F], [0, 1, 0]); }
     for (const [p, q, s] of [[P[0], Q[0], 1], [P.at(-1), Q.at(-1), -1]]) { const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, w = [-(p[1] - q[1]) / l * s, 0, (p[0] - q[0]) / l * s]; quad(s > 0 ? [q[0], y, q[1], p[0], y, p[1], p[0], y + h, p[1], q[0], y + h, q[1]] : [p[0], y, p[1], q[0], y, q[1], q[0], y + h, q[1], p[0], y + h, p[1]], w); } };
   const area = r => { let a = 0; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) a += r[j] * r[i + 1] - r[i] * r[j + 1]; return a / 2; };
-  for (const b of city.buildings) {
-    if (b.skip) continue; const r0 = b.rings[0], t = tileAt(r0[0], r0[1]), pal = PAL[b.style]; col.set(b.color || pal[Math.floor(b.seed * 97) % pal.length]); const H = b.h, par = b.style === 4 ? .2 : .9;
+  let done = 0; for (const b of city.buildings) {
+    done++; if (due()) { told(done / city.buildings.length); await rest(); } if (b.skip) continue; const r0 = b.rings[0], t = tileAt((r0[0] + r0[r0.length >> 2 << 1]) / 2, (r0[1] + r0[(r0.length >> 2 << 1) + 1]) / 2), pal = PAL[b.style]; col.set(b.color || pal[Math.floor(b.seed * 97) % pal.length]); const H = b.h, par = b.style === 4 ? .2 : .9;
     b.rings.forEach((r, ri) => {
       const ccw = area(r) > 0; // walls always face away from the building
       for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
@@ -214,8 +217,8 @@ export function buildBuildings(scene, city, sky) {
   }
   const group = new THREE.Group(); scene.add(group);
   for (const t of tiles.values()) {
-    const g = new THREE.BufferGeometry(), a = (n, v, k) => g.setAttribute(n, new THREE.Float32BufferAttribute(v, k)); a('position', t.p, 3); a('normal', t.n, 3); a('color', t.c, 3); a('aF', t.f, 2); a('aI', t.i4, 4); g.setIndex(t.i);
-    const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.renderOrder = 10; m.matrixAutoUpdate = false; m.layers.enable(1); group.add(m);
+    if (due()) await rest(); const g = t.build();
+    const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.renderOrder = 10; m.matrixAutoUpdate = false; m.layers.enable(1); group.add(t.put(m));
   }
   // near detail. x runs along the wall (scaled to the bay), -z sticks out
   const slab = b => { b.box(1, .10, .98, { at: [0, .01, -.48], color: '#d8d0c0' }).box(1.01, .05, 1.02, { at: [0, .07, -.49], color: '#cfc6b4' }); for (const s of [-.36, .36]) b.box(.06, .22, .6, { at: [s, -.14, -.3], color: '#cbc2b0' }); return b; }, belly = y => -.92 - .09 * Math.sin(Math.min(1, y / .62) * Math.PI);
