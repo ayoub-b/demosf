@@ -1,4 +1,4 @@
-"""Build the rider and the passers-by from MakeHuman's CC0 body data.
+"""Build the rider from MakeHuman's CC0 body data; scripts/blender/tailor.py uses the same bodies, bones and walk for the passers-by.
 
 usage: python scripts/build_people.py <ara3d-data assets folder> <output folder> [name ...]
 Writes <name>.raw (json header + arrays) and <name>.webp; scripts/pack_people.mjs then makes the light versions.
@@ -74,46 +74,6 @@ class Person:
         self.parts.append(dict(p=p, w=bw, tv=tv, tu=tu, uv=a['uvs'].reshape(-1, 2), cell=cell, tint=tint, refs=r, kind=cell, two=m.get('material', {}).get('doubleSided', False))); return self.parts[-1]
     def finish_body(self, part):  # drop skin that is hidden under clothes
         hid = self.gone[part['refs']].all(1); k = ~hid[part['tv']].any(1) if hid.any() else np.ones(len(part['tv']), bool); part['tv'], part['tu'] = part['tv'][k], part['tu'][k]
-    def shell(self, body, keep, off, tint, rounds=6):  # cloth cut from the body surface, pushed out and relaxed
-        tv = body['all_tv']; k = keep[tv].all(1); tv = tv[k]; used = np.unique(tv); re = -np.ones(len(body['p']), int); re[used] = np.arange(len(used)); t = re[tv]; p = body['p'][used] + body['n'][used] * off[used][:, None]
-        nb = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]); nb = np.unique(np.sort(nb, 1), axis=0); cnt = np.bincount(nb.ravel(), minlength=len(p))[:, None]; q0 = p.copy()
-        for _ in range(rounds):
-            s = np.zeros_like(p); np.add.at(s, nb[:, 0], p[nb[:, 1]]); np.add.at(s, nb[:, 1], p[nb[:, 0]]); p = p * .35 + .65 * s / np.maximum(cnt, 1)
-        uv = np.stack([(p[:, 0] * .25) % 1, (p[:, 1] * .25) % 1], 1)
-        self.parts.append(dict(p=p, w=body['w'][used], tv=t, tu=t, uv=np.clip(uv, .05, .95), cell='cloth', tint=tint, kind='cloth', two=True))
-    def robe(self, body, hem, tint):
-        """A long loose garment: the top and sleeves follow the body, the skirt falls straight from the chest."""
-        v, w, ix = body['p'], body['w'], {b: i for i, b in enumerate(BONES)}
-        arm = w[:, [i for b, i in ix.items() if b[:4] in ('uarm', 'farm')]].sum(1); hand = w[:, [i for b, i in ix.items() if b[:4] == 'hand' or b[0] == 'f' and b[1].isdigit()]].sum(1); fore = w[:, [ix['farmL'], ix['farmR']]].sum(1); head = w[:, [ix['head'], ix['neck']]].sum(1)
-        hipy, kn = self.joint('ulegL')[1], self.joint('llegL')[1]; top = self.joint('chest')[1] + 1.1; bot = v[:, 1].min() + hem; cz = self.joint('spine')[2]
-        real, e = v, np.unique(np.sort(np.concatenate([body['all_tv'][:, [0, 1]], body['all_tv'][:, [1, 2]], body['all_tv'][:, [2, 0]]]), 1), axis=0); cnt = np.maximum(np.bincount(e.ravel(), minlength=len(v)), 1)[:, None]; v = v.copy()
-        for _ in range(60): q = np.zeros_like(v); np.add.at(q, e[:, 0], v[e[:, 1]]); np.add.at(q, e[:, 1], v[e[:, 0]]); v = np.where((arm < .3)[:, None], q / cnt, v)
-        v = np.where((real[:, 1] < self.joint('spine')[1] + .6)[:, None], real, v); core = v[(arm < .3) & (hand < .1)]; H, N = 30, 40; ang = np.arange(N) / N * 2 * math.pi; D = np.stack([np.sin(ang), np.cos(ang)], 1); Y0 = np.linspace(top, bot, H); prof = np.full((H, N), .55)
-        def hull(sl):  # how far the taut cloth stands from the middle, all the way round
-            h = ((sl[:, [0, 2]] - [0, cz]) @ D.T).max(0); c = D @ D.T; r = np.where(c > .2, h[None, :] / np.maximum(c, .2), 9).min(1); return sum(np.roll(r, k) for k in range(-3, 4)) / 7
-        taut = real.copy(); nrm = body['n'].copy(); neck = self.joint('neck')[1]
-        for i in np.where((arm < .5) & (hand < .1) & (v[:, 1] < neck - .5) & (v[:, 1] > top - 1))[0]:
-            sl = core[np.abs(core[:, 1] - v[i, 1]) < .9]; d = v[i, [0, 2]] - [0, cz]; r = np.linalg.norm(d); R = np.interp(math.atan2(d[0], d[1]) % (2 * math.pi), np.append(ang, 2 * math.pi), np.append(q := hull(sl), q[0])); k = (1 - arm[i] * 2) * min(1, (neck - .5 - v[i, 1]) / .8)
-            taut[i, [0, 2]] = np.array([0, cz]) + d / r * ((1 - k) * np.linalg.norm(real[i, [0, 2]] - [0, cz]) + k * (R + .06)); nrm[i] = nrm[i] * (1 - k) + k * np.array([d[0] / r, 0, d[1] / r])
-        self.shell({**body, 'p': taut, 'n': nrm}, (hand < .5) & (head < .62) & ((real[:, 1] > top - .7) | (arm > .4)), .15 + .16 * arm + .16 * fore, tint, 14)
-        for j, y in enumerate(Y0):
-            sl = core[np.abs(core[:, 1] - y) < (.9 if y > self.joint('spine')[1] else .4)]
-            if len(sl): prof[j] = np.maximum(prof[j], hull(sl))
-        for j in range(2, H): prof[j] = np.maximum(prof[j], prof[j - 1] * (.985 if Y0[j] > hipy + 1 else 1.003))
-        for _ in range(4): prof[1:-1] = (prof[:-2] + prof[2:] + 2 * prof[1:-1]) / 4; prof = (np.roll(prof, 1, 1) + np.roll(prof, -1, 1) + 2 * prof) / 4
-        P, WW, UV, tv = [], [], [], []; left = 1 if self.joint('ulegL')[0] > 0 else -1; ch, sp = self.joint('chest')[1], self.joint('spine')[1]
-        for j, y in enumerate(Y0):
-            low = max(0, min(1, (hipy + 1 - y) / (hipy + 1 - bot)))
-            for i in range(N + 1):
-                a = ang[i % N]; r = prof[j][i % N] + min(.26, .2 + j * .02) + low * .12 + low * .15 * math.sin(a * 8 + .8 * math.sin(a * 3) + j * .05); x, z = math.sin(a) * r, cz + math.cos(a) * r; P.append((x, y, z)); UV.append((.05 + .9 * i / N, .05 + .9 * j / H)); q = np.zeros(len(BONES))
-                if y > hipy: t = np.clip((y - sp) / (ch - sp), 0, 1); u = np.clip((y - hipy) / (sp - hipy), 0, 1); q[ix['chest']] = t; q[ix['spine']] = (1 - t) * u; q[ix['hips']] = (1 - t) * (1 - u)
-                else:
-                    lr = np.clip(.5 + left * x / 2.6, 0, 1); k = np.clip((hipy - y) / 1.6, 0, 1) * .85; lo = np.clip((kn + .8 - y) / 1.6, 0, 1); q[ix['hips']] = 1 - k
-                    for s, f in (('L', lr), ('R', 1 - lr)): q[ix['uleg' + s]] = k * f * (1 - lo * .8); q[ix['lleg' + s]] = k * f * lo * .8
-                WW.append(q)
-        for j in range(H - 1):
-            for i in range(N): a = j * (N + 1) + i; b = a + N + 1; tv += [(a, b, a + 1), (a + 1, b, b + 1)]
-        self.parts.append(dict(p=np.array(P), w=np.array(WW), tv=np.array(tv), tu=np.array(tv), uv=np.array(UV), cell='cloth', tint=tint, kind='cloth', two=True))
     def joint(self, b): return self.v[BM['joints'][HEADJ[b] + '____head']].mean(0)
 
 def rot(axis, deg):
@@ -127,7 +87,7 @@ X = np.array([1., 0, 0]); Y = np.array([0, 1., 0]); Z = np.array([0, 0, 1.])
 # after the walking cycle: 0 stand, 1-2 wave, 3 stand, 4-5 talk with the hands, 6 sit, 7 sit and drink, 8 look at a phone.
 # each: (upper arm, forearm) directions for the left, then the right arm, x away from the body, y up, z forward; then hip and head angles
 A0 = ((.13, -1, .05), (.02, -1, .12)); POSES = [(A0, A0, 0, 0), (A0, ((.95, .25, .2), (.30, 1, .1)), 0, 0), (A0, ((.95, .32, .2), (-.35, 1, .1)), 0, 0), (A0, A0, 0, 0), (A0, ((.25, -1, .25), (.25, .15, .95)), 0, 4), (((.22, -1, .2), (.2, .1, .95)), ((.3, -1, .35), (.05, .55, .85)), 0, -4), (((.2, -1, .45), (-.25, -.02, 1)), ((.2, -1, .45), (-.2, -.02, 1)), 86, 3), (((.2, -1, .45), (-.25, -.02, 1)), ((.35, -.7, .6), (-.45, .8, .35)), 86, 0), (A0, ((.10, -1, .28), (-.30, .45, .85)), 0, 20)]
-def walk(J, ground, frames, swing=1.0):
+def walk(J, ground, frames, swing=1.0, out=.13):
     """Skin matrices for one walking cycle from textbook joint angles, then the poses in POSES."""
     ix = {b: i for i, b in enumerate(BONES)}; rows, feet = [], []
     for f in range(frames + len(POSES)):
@@ -136,9 +96,9 @@ def walk(J, ground, frames, swing=1.0):
         for s, ph in (('L', 0), ('R', .5)):
             u = t + ph; h, k, a = (curve(HIP, u) * sw, curve(KNEE, u) * sw, curve(ANK, u) * sw) if not idle else (po[2], po[2] * 1.02 + 2, 0); sg = np.sign(J[ix['uleg' + s]][0])
             straight = aim(J[ix['lleg' + s]] - J[ix['uleg' + s]], np.array([-.03 * sg, -1, 0])); R[ix['uleg' + s]] = rot(X, h) @ straight; sl = aim(J[ix['foot' + s]] - J[ix['lleg' + s]], np.array([-.03 * sg, -1, .02])); R[ix['lleg' + s]] = rot(X, h - k) @ sl; fo = rot(X, h - k + a); R[ix['foot' + s]] = fo; R[ix['toe' + s]] = fo if .1 < 0 else rot(X, max(0, 0 - (h - k + a)) * .75) @ fo if (h - k + a) < -8 else fo
-            arm = -curve(HIP, u) * .75 * swing * sw + 4; el = 14 + (0 if idle else max(0, arm) * .7 + 6); out = .13; R[ix['clav' + s]] = R[2]
-            R[ix['uarm' + s]] = rot(X, arm) @ aim(J[ix['farm' + s]] - J[ix['uarm' + s]], np.array([out * sg, -1, 0.02])); R[ix['farm' + s]] = rot(X, arm + el) @ aim(J[ix['hand' + s]] - J[ix['farm' + s]], np.array([.02 * sg, -1, 0])); R[ix['hand' + s]] = R[ix['farm' + s]]
-            if idle: (ux, uy, uz), (fx, fy, fz) = po[0 if s == 'L' else 1]; R[ix['uarm' + s]] = aim(J[ix['farm' + s]] - J[ix['uarm' + s]], np.array([ux * sg, uy, -uz])); R[ix['farm' + s]] = aim(J[ix['hand' + s]] - J[ix['farm' + s]], np.array([fx * sg, fy, -fz])); R[ix['hand' + s]] = R[ix['farm' + s]]
+            arm = -curve(HIP, u) * .75 * swing * sw + 4; el = 14 + (0 if idle else max(0, arm) * .7 + 6); R[ix['clav' + s]] = R[2]
+            R[ix['uarm' + s]] = rot(X, arm) @ aim(J[ix['farm' + s]] - J[ix['uarm' + s]], np.array([out * sg, -1, 0.02])); R[ix['farm' + s]] = rot(X, arm + el) @ aim(J[ix['hand' + s]] - J[ix['farm' + s]], np.array([(out * .5 - .045) * sg, -1, 0])); R[ix['hand' + s]] = R[ix['farm' + s]]
+            if idle: (ux, uy, uz), (fx, fy, fz) = po[0 if s == 'L' else 1]; ux, fx = max(ux, out), max(fx, out * .5 - .045) if fx >= 0 else fx; R[ix['uarm' + s]] = aim(J[ix['farm' + s]] - J[ix['uarm' + s]], np.array([ux * sg, uy, -uz])); R[ix['farm' + s]] = aim(J[ix['hand' + s]] - J[ix['farm' + s]], np.array([fx * sg, fy, -fz])); R[ix['hand' + s]] = R[ix['farm' + s]]
         p = [None] * NCROWD; p[0] = J[0].copy()
         for i in range(1, NCROWD): q = PARENT[i]; p[i] = p[q] + R[q] @ (J[i] - J[q])
         lo = min(min((p[ix[b + s]] + R[ix[b + s]] @ (g - J[ix[b + s]]))[1] for g in ground[b + s]) for s in 'LR' for b in ('foot', 'toe')); 
@@ -157,17 +117,7 @@ def build(name, d, fine=False):
     if d.get('outfit'): pr.proxy('outfit_' + d['outfit'], 'outfit', d.get('tint', .55))
     pr.proxy('shoes_' + d.get('shoes', 'shoes02'), 'shoes'); pr.proxy('eyes_low-poly', 'eyes'); pr.proxy('eyebrows_eyebrow0%02d' % d.get('brow', 6), 'brows')
     if d.get('hair'): pr.proxy('hair_' + d['hair'], 'hair')
-    if d.get('robe') is not None: pr.robe(bod, d['robe'], 1)
-    if d.get('robe') is not None and d.get('outfit'):  # a tunic: only the trousers show
-        q = pr.parts[1]; k = (q['p'][q['tv']][:, :, 1] < pr.joint('ulegL')[1] + .2).all(1); q['tv'], q['tu'], q['tint'] = q['tv'][k], q['tu'][k], 0
-    if d.get('scarf'):
-        h = pr.joint('head'); eye = pr.parts[3 if d.get('outfit') else 2]['p'].mean(0) if False else next(q for q in pr.parts if q['kind'] == 'eyes')['p'].mean(0); q = bod['p']; front = q[:, 2] - h[2]; hw = np.abs(q[:, 0]); hd = bod['w'][:, 4] + bod['w'][:, 3]
-        oval = ((hw / .74) ** 2 + ((q[:, 1] - (eye[1] - .28)) / 1.08) ** 2 < 1) & (front > .35); chest = bod['w'][:, [2, 5, 13]].sum(1); keep = (hd > .5) & ~oval | (hd <= .5) & (chest > .4) & (q[:, 1] > h[1] - 2.3) & (hw < 1.7)
-        pr.shell(bod, keep, np.where(hd > .5, .2 + .22 * np.clip(-front, 0, 1), .42), .8, 14); hidden = (hd > .5) & ~(((hw / .80) ** 2 + ((q[:, 1] - (eye[1] - .28)) / 1.16) ** 2 < 1) & (front > .25)); bod['cut'] = hidden
     pr.finish_body(bod)
-    if 'cut' in bod: k = ~bod['cut'][bod['tv']].any(1); bod['tv'], bod['tu'] = bod['tv'][k], bod['tu'][k]
-    if d.get('robe') is not None:  # only head, hands and feet show
-        w = bod['w']; ix = {b: i for i, b in enumerate(BONES)}; show = w[:, [i for b, i in ix.items() if b in ('head', 'neck') or b[:4] == 'hand' or b[0] == 'f' and b[1].isdigit() or b[:3] in ('toe',)]].sum(1) > .25; k = show[bod['tv']].any(1); bod['tv'], bod['tu'] = bod['tv'][k], bod['tu'][k]
     # one mesh, split where the picture has a seam
     P, N, U, Q, Ti, I, K = [], [], [], [], [], [], []; base = 0; order = sorted(pr.parts, key=lambda q: q['kind'] in ('hair', 'brows', 'eyes'))
     for q in order:
@@ -206,14 +156,6 @@ def build(name, d, fine=False):
 
 MIX = (('caucasian', .75), ('african', .25)); TAN = (.90, .80, .71); BLK = (.22, .19, .18)
 CAST = {
-    'rider': dict(body=dict(sex='male', race=MIX), skin='young_caucasian_male', tone=TAN, outfit='male_casualsuit04', hair='short02', hairtone=BLK, shoes='shoes02'),
-    'karim': dict(body=dict(sex='male', race=MIX, height=.1), skin='young_caucasian_male2', tone=TAN, outfit='male_casualsuit04', dye=(1, 1, 1), ext='jpg', hair='short04', hairtone=BLK, shoes='shoes04'),
-    'youssef': dict(body=dict(sex='male', race=(('african', .5), ('caucasian', .5)), muscle='maxmuscle'), skin='young_african_male', tone=(1.25, 1.2, 1.15), outfit='male_casualsuit06', hair='afro01', hairtone=BLK, shoes='shoes02'),
-    'driss': dict(body=dict(sex='male', race=MIX, weight='maxweight'), skin='middleage_caucasian_male', tone=TAN, outfit='male_casualsuit03', hair='short01', hairtone=BLK, shoes='shoes01'),
-    'hassan': dict(body=dict(sex='male', age='old', race=MIX), skin='old_caucasian_male', tone=TAN, robe=1.1, hair='short01', hairtone=(2.6, 2.6, 2.7), shoes='shoes01', stripe=1, swing=.6),
-    'nadia': dict(body=dict(sex='female', race=MIX), skin='young_caucasian_female', tone=TAN, outfit='female_casualsuit01', hair='long01', hairtone=BLK, shoes='shoes04'),
-    'salma': dict(body=dict(sex='female', race=MIX, height=-.1), skin='young_caucasian_female2', tone=TAN, outfit='female_casualsuit01', robe=6.2, scarf=1, shoes='shoes04'),
-    'khadija': dict(body=dict(sex='female', age='old', race=MIX, weight='maxweight', height=-.3), skin='middleage_caucasian_female', tone=TAN, robe=1.0, scarf=1, shoes='shoes03', swing=.55),
-    'imane': dict(body=dict(sex='female', race=MIX, height=.2), skin='young_caucasian_female', tone=TAN, robe=1.0, scarf=1, shoes='shoes04', swing=.7)}
+    'rider': dict(body=dict(sex='male', race=MIX), skin='young_caucasian_male', tone=TAN, outfit='male_casualsuit04', hair='short02', hairtone=BLK, shoes='shoes02')}
 if __name__ == '__main__':
     for n in sys.argv[3:] or CAST: build(n, CAST[n], n == 'rider')

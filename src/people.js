@@ -42,6 +42,29 @@ function riding(p, a, row, B, wrist) {
   }
   return out
 }
+/** What the clothes are made of. The number on each garment says which it is (tailor.py); its wearer's colour decides the rest. */
+const FABRIC = `flat varying vec4 vCloth;varying vec3 vRest;
+float h1(float x){return fract(sin(x*91.7)*4375.5);}
+float line(float d,float w){float f=fwidth(d);return 1.-smoothstep(w-f*.5,w+f*.5,abs(d));}
+float bands(float x,float duty){float f=min(fwidth(x)*1.5,1.);return mix(smoothstep(0.,f,duty*.5-abs(fract(x)-.5)+f*.5),duty,smoothstep(.4,1.,f));}
+vec3 fabric(){
+  vec3 k=vCloth.rgb,p=vRest;float h=fract(dot(k,vec3(17.3,31.7,53.1))+.13),g=h1(h+.37),code=vCloth.a,a=atan(p.x,-p.z),lu=dot(k,vec3(.3,.5,.2));
+  float near=1.-smoothstep(.0012,.0035,fwidth(p.y)+fwidth(p.x)),wv=(sin(p.y*2600.)*sin((p.x+p.z)*2600.))*.05*near;
+  if(code<60.){ // shirts: plain, striped, a band across the chest, printed
+    if(g<.16)k=mix(k,vec3(.72,.70,.66),bands(p.y*22.,.42)*.85);else if(g<.26)k=mix(k,vec3(.02,.022,.03),step(1.22,p.y)*step(p.y,1.32)*.9);else if(g<.46)k*=.75+.5*bands(p.x*42.,.5)*bands(p.y*42.,.5);
+    k*=1.-.35*line(p.x,.0012)*step(p.z,0.)*step(.75,g);
+  }else if(code<100.){ // trousers: washed denim, black, sand, grey
+    vec3 d=h<.42?vec3(.040,.066,.115):h<.6?vec3(.018,.019,.022):h<.76?vec3(.30,.235,.15):h<.88?vec3(.10,.10,.105):vec3(.10,.14,.20);float wash=smoothstep(.0,.09,-p.z)*exp(-pow((p.y-.66)/.17,2.))+.5*smoothstep(0.,.08,-p.z)*exp(-pow((p.y-.36)/.13,2.));
+    k=d*(1.+(h<.42||h>.88?1.5:.25)*wash);k*=1.+.18*sin((p.x*.8+p.y)*1500.)*near;k=mix(k,k*.55,line(abs(p.x)-.0,.0015)*step(p.z,0.)*step(.80,p.y));
+  }else if(code<140.){ // djellabas and abayas: plain or finely striped, with a braid down the front
+    float st=g<.45?bands(p.x*(g<.2?30.:14.),.30):0.;k=mix(k,lu>.3?k*.52:k*1.7+.03,st*.8*(1.-smoothstep(.20,.27,abs(p.x))));float fr=step(p.z,.02)*step(.0,p.y);
+    if(g<.8){float br=line(p.x,.006)*fr;k=mix(k,lu>.3?vec3(.35,.25,.10):vec3(.62,.50,.24),br*(.6+.4*sin(p.y*700.)*near));k=mix(k,k*.6,line(abs(p.x)-.0105,.0016)*fr);}
+  }else if(code<180.){ // scarves
+    k=h<.2?vec3(.62,.60,.56):h<.36?vec3(.020,.020,.024):h<.5?vec3(.42,.32,.22):h<.62?vec3(.34,.16,.16):h<.74?vec3(.10,.16,.24):h<.86?mix(k,vec3(.6),.45):vec3(.17,.20,.13);
+  }else if(g<.5){vec2 q=vec2(a*2.2+floor(p.y*16.)*.5,p.y*16.),c=fract(q)-.5;float r=length(c),t=atan(c.y,c.x);k=mix(k,lu>.3?vec3(.30,.05,.07):vec3(.60,.52,.40),smoothstep(.02,-.02,r-.20-.07*cos(t*5.))*.75);k=mix(k,vec3(.55,.40,.08),smoothstep(.02,-.02,r-.06));}
+  return k*(1.+wv)*(.94+.10*sin(p.y*7.+p.x*5.+g*20.)*.5);
+}
+`
 /** A crowd that shares one body: every copy walks at its own point of the cycle. */
 export class Crowd {
   constructor(p, max) {
@@ -52,17 +75,12 @@ export class Crowd {
       const wear = p.wear && l < 2, g = g0.clone(); g.boundingSphere = g0.boundingSphere; const w = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4), c = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3); w.setUsage(THREE.DynamicDrawUsage); c.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aWalk', w); g.setAttribute('aCloth', c)
       const mk = depth => { const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: p.map, alphaTest: .4 }) : new THREE.MeshStandardMaterial({ map: p.map, roughness: .82, alphaTest: .4, side: THREE.DoubleSide })
         m.onBeforeCompile = s => { s.uniforms.tBones = { value: tex }; if (wear) { s.uniforms.tCloth = { value: p.wear.tex }; s.uniforms.uLim = { value: p.wear.lim / 127 } }
-          s.vertexShader = `uniform sampler2D tBones;attribute vec4 aWalk;attribute vec3 aCloth;attribute float aTint;attribute vec4 skinIndex,skinWeight;varying vec4 vCloth;${wear ? 'uniform sampler2D tCloth;uniform float uLim;attribute float aRef;' : ''}vec3 strayed,facing;
+          s.vertexShader = `uniform sampler2D tBones;attribute vec4 aWalk;attribute vec3 aCloth;attribute float aTint;attribute vec4 skinIndex,skinWeight;flat varying vec4 vCloth;varying vec3 vRest;${wear ? 'uniform sampler2D tCloth;uniform float uLim;attribute float aRef;' : ''}vec3 strayed,facing;
 mat4 bone(float i,int f){int x=int(i)*3;vec4 a=texelFetch(tBones,ivec2(x,f),0),b=texelFetch(tBones,ivec2(x+1,f),0),c=texelFetch(tBones,ivec2(x+2,f),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}
 mat4 pose(int f){return bone(skinIndex.x,f)*skinWeight.x+bone(skinIndex.y,f)*skinWeight.y+bone(skinIndex.z,f)*skinWeight.z+bone(skinIndex.w,f)*skinWeight.w;}\n` + s.vertexShader
           const sk = `float N=${p.frames}.;float ff=fract(aWalk.x)*N;int f0=int(ff);mat4 S=pose(f0)*(1.-fract(ff))+pose(int(mod(float(f0+1),N)))*fract(ff);S=S*(1.-aWalk.y)+(pose(int(N)+int(aWalk.z))*(1.-fract(aWalk.z))+pose(int(N)+int(ceil(aWalk.z)))*fract(aWalk.z))*aWalk.y;strayed=vec3(0.);facing=vec3(0.);${wear ? `if(aRef>-.5&&aWalk.y<.99)${clothGLSL(p.wear, 'aWalk.x', '1.-aWalk.y')}` : ''}`
-          s.vertexShader = depth ? s.vertexShader.replace('#include <begin_vertex>', sk + 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;') : s.vertexShader.replace('#include <beginnormal_vertex>', sk + 'vec3 objectNormal=mat3(S)*(dot(facing,facing)>.1?mix(normal,facing,1.-aWalk.y):normal);').replace('#include <begin_vertex>', 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;vCloth=vec4(aCloth,aTint);')
-          if (!depth) s.fragmentShader = 'varying vec4 vCloth;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-if(vCloth.a>.5&&vCloth.a<.6){ // shirt and trousers share a picture: the grey part is the shirt
-  vec3 k=diffuseColor.rgb;float hi=max(k.r,max(k.g,k.b)),sa=(hi-min(k.r,min(k.g,k.b)))/max(hi,.001),h=fract(dot(vCloth.rgb,vec3(17.3,31.7,53.1))),lu=dot(k,vec3(.3,.5,.2));
-  vec3 leg=h<.3?lu*vec3(.30,.31,.35):h<.48?lu*vec3(1.75,1.45,1.05):h<.7?k*.42:h<.8?lu*vec3(.9,.92,.95):k;
-  diffuseColor.rgb=mix(k*vCloth.rgb*1.45,leg,smoothstep(.13,.24,sa));
-}else diffuseColor.rgb*=mix(vec3(1.),vCloth.rgb,vCloth.a);`) }
+          s.vertexShader = depth ? s.vertexShader.replace('#include <begin_vertex>', sk + 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;') : s.vertexShader.replace('#include <beginnormal_vertex>', sk + 'vec3 objectNormal=mat3(S)*(dot(facing,facing)>.1?mix(normal,facing,1.-aWalk.y):normal);').replace('#include <begin_vertex>', 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;vCloth=vec4(aCloth,floor(aTint*255.+.5));vRest=position;')
+          if (!depth) s.fragmentShader = FABRIC + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nif(vCloth.a>20.)diffuseColor=vec4(fabric(),1.);').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vCloth.a>20.?.93:vMapUv.x<.66?.52:vMapUv.y>.5&&vMapUv.x<.84?.42:.6;') }
         m.customProgramCacheKey = () => 'crowd' + (depth ? 1 : 0) + (wear ? p.wear.steps : ''); return m }
       const m = new THREE.InstancedMesh(g, mk(false), max); m.customDepthMaterial = mk(true); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = l < 2; m.receiveShadow = l === 0; m.renderOrder = 12; m.count = 0; m.userData = { w, c }; return m })
   }
