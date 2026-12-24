@@ -1,40 +1,71 @@
 // The bicycle, its rider, and how they move.
 import * as THREE from 'three';
-import { Shape, paint } from './kit.js';
+import { Shape } from './kit.js';
 import { closest } from './city.js';
-const PI = Math.PI, FRAME = '#1d4f91', CHROME = '#c9ced1';
+const PI = Math.PI, FRAME = '#123f86';
 
-function wheel() { const s = new Shape(); s.torus(.33, .021, { rot: [0, PI / 2, 0], color: '#1d1c1b' }, 8, 40).torus(.306, .012, { rot: [0, PI / 2, 0], color: '#d5d8d9' }, 6, 40).cyl(.022, .022, .09, 10, { rot: [0, 0, PI / 2], color: CHROME }); for (let i = 0; i < 18; i++) { const a = i / 18 * 2 * PI; s.cyl(.0016, .0016, .3, 3, { at: [i % 2 ? .012 : -.012, Math.sin(a) * .152, Math.cos(a) * .152], rot: [-a + PI / 2, 0, 0], color: '#dcdfe0' }); } return s.build(); }
+const V = new THREE.Vector3(), V2 = new THREE.Vector3(), V3 = new THREE.Vector3(), V4 = new THREE.Vector3();
+
+/** Points along the grip, in the space of the handlebar: s = -1 left, 1 right; t = 0 inner end, 1 outer end. */
+export const grip = (s, t, out = new THREE.Vector3()) => out.set(s * (.215 + .125 * t), .15 - .012 * t, -.012 + .062 * t);
+
+function wheel(hub) {
+  const rub = new Shape(), met = new Shape(), ax = [0, PI / 2, 0]; rub.torus(.33, .0205, { rot: ax, color: '#1b1a19' }, 12, 72); for (const s of [-1, 1]) rub.torus(.329, .0195, { at: [.0035 * s, 0, 0], rot: ax, color: '#8d6c46' }, 6, 72);
+  met.torus(.306, .0125, { rot: ax, color: '#e3e6e7', scale: [1, 1, .9] }, 10, 72).cyl(.02, .02, .085, 18, { rot: [0, 0, PI / 2], color: '#dfe2e3' }).cyl(hub, hub, .05, 20, { rot: [0, 0, PI / 2], color: '#dfe2e3' });
+  for (let i = 0; i < 32; i++) { const a = i / 32 * 2 * PI, k = i % 2 ? 1 : -1, b = a + (i % 4 < 2 ? .5 : -.5), r = .026; met.tube([[.03 * k, Math.sin(b) * r, Math.cos(b) * r], [0, Math.sin(a) * .3, Math.cos(a) * .3]], .00115, { color: '#f0f2f2' }, 0, 4); }
+  met.cyl(.003, .003, .03, 6, { at: [.0, .285, 0], color: '#222' }); return [rub.build(), met.build()];
+}
+/** A curved mudguard: an arc of channel section, R from the axle. */
+function guard(R, from, to, w) {
+  const N = 40, M = 8, p = [], ix = []; for (let i = 0; i <= N; i++) { const a = from + (to - from) * i / N; for (let j = 0; j <= M; j++) { const b = (j / M - .5) * 2, r = R - .013 * b * b; p.push(b * w, Math.sin(a) * r, Math.cos(a) * r); } }
+  for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const a = i * (M + 1) + j, b = a + M + 1; ix.push(a, a + 1, b, a + 1, b + 1, b); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals(); return g;
+}
+/** Wood grain and woven straw, painted once on a small canvas. */
+function grain() { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 128); for (let i = 0; i < 260; i++) { g.strokeStyle = `rgba(${60 + i % 50},${35 + i % 30},20,${.05 + (i % 7) * .025})`; const y = (i * 37.7) % 128; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(40, y + 4 * Math.sin(i), 90, y - 4 * Math.cos(i), 128, y); g.stroke(); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
 
 export class Bike {
   constructor(scene, city) {
-    this.city = city; Object.assign(this, { x: 0, z: 0, yaw: 0, v: 0, steer: 0, lean: 0, spin: 0, crank: 0, bump: 0, dist: 0 }); this.group = new THREE.Group(); scene.add(this.group);
-    const steel = paint({ roughness: .3, metalness: .35, envMapIntensity: 1.6 }), soft = paint({ roughness: .85 }); const M = (g, m, p) => { const q = new THREE.Mesh(g, m); q.castShadow = true; q.receiveShadow = true; q.renderOrder = 10; p.add(q); return q; };
+    this.city = city; Object.assign(this, { x: 0, z: 0, yaw: 0, v: 0, steer: 0, lean: 0, spin: 0, crank: 0, bump: 0, dist: 0, brake: 0, clock: 0 }); this.group = new THREE.Group(); scene.add(this.group);
+    const std = o => new THREE.MeshStandardMaterial({ vertexColors: true, ...o }), lack = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .45, metalness: .25, clearcoat: 1, clearcoatRoughness: .06, side: THREE.DoubleSide }), chrome = std({ roughness: .17, metalness: 1 }), rubber = std({ roughness: .88 }), leather = std({ roughness: .5 }), soft = std({ roughness: .8 }), glass = new THREE.MeshPhysicalMaterial({ roughness: .05, color: '#fff6df', emissive: '#ffdf9a', emissiveIntensity: .15, clearcoat: 1 }); this.glass = glass;
+    const M = (g, m, p) => { const q = new THREE.Mesh(g, m); q.castShadow = true; q.receiveShadow = true; q.renderOrder = 10; p.add(q); return q; };
     this.body = new THREE.Group(); this.group.add(this.body); // leans around the line where the tyres touch the ground
-    const f = new Shape(), t = (a, b, r = .017, c = FRAME) => f.tube([a, b], r, { color: c }); t([0, .86, -.36], [0, .84, .16]); t([0, .76, -.39], [0, .3, .02], .02); t([0, .95, .2], [0, .3, .02]); for (const s of [-1, 1]) { t([.05 * s, .3, .04], [.06 * s, .335, .5], .01); t([.02 * s, .82, .17], [.06 * s, .335, .5], .009); } t([0, .72, -.4], [0, .92, -.335], .024);
-    f.box(.15, .05, .26, { at: [0, .98, .22], color: '#6d3f22' }).box(.07, .04, .16, { at: [0, .985, .04], color: '#6d3f22' }).cyl(.1, .1, .012, 24, { at: [.055, .3, .02], rot: [0, 0, PI / 2], color: CHROME }).box(.006, .014, .47, { at: [.055, .395, .27], rot: [.02, 0, 0], color: '#333' }).box(.006, .014, .47, { at: [.055, .22, .27], rot: [-.09, 0, 0], color: '#333' }); f.add(new THREE.TorusGeometry(.365, .022, 4, 20, 2.3).scale(1, 1, 1.6), { at: [0, .335, .5], rot: [0, PI / 2, 0], color: FRAME }); f.box(.05, .05, .03, { at: [0, .8, .34], color: '#c01f1a' }); M(f.build(), steel, this.body);
-    this.rear = M(wheel(), steel, this.body); this.rear.position.set(0, .335, .5);
-    this.cranks = new THREE.Group(); this.cranks.position.set(0, .3, .02); this.body.add(this.cranks); const c = new Shape(); for (const s of [-1, 1]) c.box(.016, .17, .024, { at: [.085 * s, .085 * s, 0], color: CHROME }); M(c.build(), steel, this.cranks);
+    const f = new Shape(), m = new Shape(), l = new Shape(), t = (a, b, r = .0155, c = FRAME) => f.tube([a, b], r, { color: c }, 0, 16);
+    t([0, .85, -.365], [0, .84, .165], .0145); t([0, .755, -.392], [0, .3, .02], .0175); t([0, .9, .19], [0, .3, .02]); for (const s of [-1, 1]) { f.tube([[.035 * s, .3, .05], [.05 * s, .305, .2], [.056 * s, .335, .5]], .0095, { color: FRAME }, 12, 10).tube([[.016 * s, .82, .172], [.045 * s, .6, .32], [.056 * s, .335, .5]], .0078, { color: FRAME }, 12, 10); m.tube([[.06 * s, .335, .5], [.058 * s, .7, .5]], .004, { color: '#dfe2e3' }, 0, 8); }
+    t([0, .72, -.402], [0, .915, -.337], .0215); for (const [y, z] of [[.905, -.34], [.73, -.399]]) f.cyl(.0255, .0255, .018, 20, { at: [0, y, z], rot: [.33, 0, 0], color: '#e8c25a' }); f.cyl(.026, .026, .075, 20, { at: [0, .3, .02], rot: [0, 0, PI / 2], color: FRAME }); f.add(guard(.366, .35, 3.25, .027), { at: [0, .335, .5], color: FRAME });
+    for (const x of [-.06, 0, .06]) m.box(.008, .008, .42, { at: [x, .705, .5], color: '#dfe2e3' }); for (const z of [.31, .5, .69]) m.box(.13, .008, .008, { at: [0, .705, z], color: '#dfe2e3' }); m.cyl(.0125, .0125, .16, 14, { at: [0, .93, .2], rot: [-.13, 0, 0], color: '#eceeee' });
+    // chain wheel and chain
+    m.torus(.087, .0045, { at: [.052, .3, .02], rot: [0, PI / 2, 0], color: '#e6e9ea' }, 6, 44); this.star = new THREE.Group(); f.box(.012, .1, .36, { at: [.075, .335, .24], rot: [.05, 0, 0], color: FRAME }).cyl(.05, .05, .012, 24, { at: [.075, .335, .43], rot: [0, 0, PI / 2], color: FRAME }).cyl(.1, .1, .012, 32, { at: [.075, .315, .03], rot: [0, 0, PI / 2], color: FRAME });
+    // sprung leather saddle
+    const sad = new THREE.SphereGeometry(1, 28, 18), q = sad.attributes.position; for (let i = 0; i < q.count; i++) { const x = q.getX(i), y = q.getY(i), z = q.getZ(i), k = (z + 1) / 2, w = .022 + .105 * Math.pow(Math.max(0, k), 1.9) * Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, z), 6))); q.setXYZ(i, x * w, (y > 0 ? y * .03 : y * .045) + .02 * k * k - .012 * x * x, z * .145); } sad.computeVertexNormals(); l.add(sad, { at: [0, 1.0, .2], color: '#7a4524' }); for (const s of [-1, 1]) { for (let i = 0; i < 4; i++) m.torus(.018, .0032, { at: [.055 * s, .925 + i * .014, .285], rot: [PI / 2, 0, 0], color: '#dfe2e3' }, 6, 18); m.tube([[.014 * s, .985, .075], [.03 * s, .945, .16], [.05 * s, .945, .28]], .0035, { color: '#dfe2e3' }, 12, 8); m.ball(.006, { at: [.06 * s, 1.012, .32], color: '#d9a441' }, 8); }
+    l.box(.045, .05, .025, { at: [0, .765, .715], color: '#a31412' }); M(f.build(), lack, this.body); M(m.build(), chrome, this.body); M(l.build(), leather, this.body);
+    const W = p => { const g = new THREE.Group(), [r, k] = wheel(.024); M(r, rubber, g); M(k, chrome, g); p.add(g); return g; }; this.rear = W(this.body); this.rear.position.set(0, .335, .5);
+    this.cranks = new THREE.Group(); this.cranks.position.set(0, .3, .02); this.body.add(this.cranks); const c = new Shape(); for (const s of [-1, 1]) c.box(.013, .17, .02, { at: [.085 * s, .085 * s, 0], color: '#e6e9ea' }).cyl(.017, .017, .016, 16, { at: [.085 * s, 0, 0], rot: [0, 0, PI / 2], color: '#e6e9ea' }); for (let i = 0; i < 5; i++) { const a = i / 5 * 2 * PI; c.box(.005, .08, .012, { at: [.052, Math.cos(a) * .045, Math.sin(a) * .045], rot: [a, 0, 0], color: '#e6e9ea' }); } M(c.build(), chrome, this.cranks);
+    this.pedals = [-1, 1].map(s => { const p = new Shape().box(.085, .022, .07, { color: '#222120' }).box(.09, .006, .078, { color: '#8a8d8f' }), g = M(p.build(), rubber, this.cranks); g.position.set(.137 * s, .17 * s, 0); return g; });
     this.front = new THREE.Group(); this.front.position.set(0, .92, -.335); this.front.rotation.order = 'XYZ'; this.body.add(this.front);
-    const h = new Shape(), T = (p, r, col) => h.tube(p, r, { color: col }); for (const s of [-1, 1]) { T([[.045 * s, -.2, -.07], [.05 * s, -.42, -.15], [.055 * s, -.585, -.255]], .012, FRAME); T([[0, .12, -.01], [.09 * s, .15, -.05], [.2 * s, .135, -.03], [.29 * s, .1, .1], [.3 * s, .095, .14]], .0115, CHROME); T([[.292 * s, .1, .1], [.302 * s, .094, .23]], .0175, '#5b3219'); T([[.27 * s, .1, .07], [.33 * s, .085, .06], [.345 * s, .072, .2]], .005, CHROME); T([[.25 * s, .1, .05], [.17 * s, .24, -.1], [.03 * s, .12, -.15], [0, -.1, -.1]], .003, '#222'); }
-    h.box(.11, .03, .045, { at: [0, -.2, -.07], color: FRAME }); T([[0, -.2, -.07], [0, .13, 0]], .015, CHROME); h.ball(.03, { at: [-.17, .165, -.045], color: '#d2a63c', scale: [1, .7, 1] }, 14).box(.03, .008, .012, { at: [-.135, .16, -.03], color: CHROME }); h.cyl(.045, .03, .07, 16, { at: [0, -.05, -.46], rot: [-PI / 2, 0, 0], color: CHROME }).cyl(.04, .04, .004, 16, { at: [0, -.05, -.497], rot: [-PI / 2, 0, 0], color: '#fff3cf' });
-    h.add(new THREE.TorusGeometry(.365, .022, 4, 20, 2).scale(1, 1, 1.6), { at: [0, -.585, -.255], rot: [0, PI / 2, .5], color: FRAME }); M(h.build(), steel, this.front);
-    // a rack with a wooden crate: oranges, mint, a folded newspaper
-    const k = new Shape(), W = '#b98a52'; for (let j = 0; j < 3; j++) { const y = -.02 + j * .062; for (const s of [-1, 1]) { k.box(.36, .046, .012, { at: [0, y, -.27 + .125 * s], color: j % 2 ? '#a97a44' : W }).box(.012, .046, .25, { at: [.18 * s, y, -.27], color: j % 2 ? W : '#a97a44' }); } } for (const a of [-1, 1]) for (const b of [-1, 1]) k.box(.022, .19, .022, { at: [a * .166, .04, -.27 + b * .11], color: '#94683a' }); k.box(.35, .01, .24, { at: [0, -.04, -.27], color: '#94683a' });
-    this.crate = M(k.build(), soft, this.front); const load = new Shape(); const or = [[-.11, .03, -.2], [-.035, .03, -.21], [-.11, .03, -.28], [-.03, .03, -.285], [-.1, .03, -.345], [-.07, .085, -.245], [-.035, .035, -.35], [-.09, .083, -.31]]; for (const o of or) load.ball(.039, { at: o, color: '#ee7d17' }, 12); for (let i = 0; i < 46; i++) { const a = i * 2.4, r = .01 + .05 * Math.sqrt(i / 46), y = .1 + (i % 5) * .016; load.add(new THREE.OctahedronGeometry(.022, 0), { at: [.09 + Math.cos(a) * r, y + .05 - r * .4, -.24 + Math.sin(a) * r], rot: [a, a * 2, 0], scale: [1, .28, .6], color: i % 3 ? '#3f8f3a' : '#59a94a' }); } load.cyl(.03, .02, .14, 7, { at: [.09, .04, -.24], color: '#4f8a3a' }).box(.1, .02, .2, { at: [.1, .07, -.33], rot: [.5, 0, .1], color: '#ece8dc' }); M(load.build(), soft, this.front);
-    this.wheelF = M(wheel(), steel, this.front); this.wheelF.position.set(0, -.585, -.255);
-    this.lamp = new THREE.SpotLight('#ffe2b0', 0, 38, .5, .7, 1.3); this.lamp.position.set(0, -.05, -.5); this.lamp.target.position.set(0, -1.6, -8); this.front.add(this.lamp, this.lamp.target);
-    this.buildRider(soft, M);
-  }
-  buildRider(mat, M) {
-    const r = this.rider = new THREE.Group(); this.body.add(r); const J = '#e8e1d3', S = '#a56f4c', P = '#2f3d4f';
-    const b = new Shape().tube([[0, 1, .2], [0, 1.2, .13], [0, 1.44, -.01]], .125, { color: J }).ball(.15, { at: [0, 1.02, .2], color: P, scale: [1.1, .8, 1] }).ball(.155, { at: [0, 1.38, .02], color: J, scale: [1.3, .85, .85] }, 14).cyl(.045, .05, .1, 10, { at: [0, 1.52, -.035], color: S }).ball(.1, { at: [0, 1.63, -.05], color: S, scale: [.9, 1.12, 1] }, 16).ball(.108, { at: [0, 1.665, -.035], color: '#1d1714', scale: [.94, .95, 1] }, 14).cyl(.1, .106, .075, 20, { at: [0, 1.735, -.03], color: '#b3261f' }).ball(.03, { at: [0, 1.64, -.155], color: S }, 6); M(b.build(), mat, r);
-    const limb = (l, r1, r2, c, ex) => { const s = new Shape().cyl(r2, r1, l, 10, { at: [0, l / 2, 0], color: c }).ball(r1 * 1.02, { color: c }).ball(r2, { at: [0, l, 0], color: c }); ex?.(s); return M(s.build(), mat, r); };
-    this.limbs = [-1, 1].map(s => ({ s, thigh: limb(.42, .078, .056, P), shin: limb(.42, .055, .04, P, q => q.box(.085, .07, .24, { at: [0, .45, .05], color: '#f1efe8' })), up: limb(.28, .052, .042, J), fore: limb(.27, .04, .03, S, q => q.ball(.04, { at: [0, .28, 0], color: S })) }));
-  }
-  bones(A, B, la, lb, bend, m1, m2) { // two-bone reach from A to B, elbow or knee towards `bend`
-    const d = V1.subVectors(B, A), L = Math.min(d.length(), la + lb - .001), a = (la * la - lb * lb + L * L) / (2 * L), h = Math.sqrt(Math.max(0, la * la - a * a)); d.normalize(); const n = V2.copy(bend).addScaledVector(d, -bend.dot(d)).normalize(), K = V3.copy(A).addScaledVector(d, a).addScaledVector(n, h);
-    m1.position.copy(A); m1.quaternion.setFromUnitVectors(UP, V4.subVectors(K, A).normalize()); m2.position.copy(K); m2.quaternion.setFromUnitVectors(UP, V4.subVectors(B, K).normalize());
+    const h = new Shape(), k = new Shape(), g = new Shape(), wire = new Shape();
+    for (const s of [-1, 1]) {
+      h.tube([[.038 * s, -.195, -.066], [.047 * s, -.42, -.145], [.052 * s, -.585, -.255]], .0115, { color: FRAME }, 16, 12); const G = [0, .25, .5, .75, 1].map(t => grip(s, t).toArray());
+      k.tube([[0, .118, -.012], [.055 * s, .128, -.03], [.12 * s, .152, -.042], [.18 * s, .153, -.028], G[0], G[2], G[4]], .0112, { color: '#eceeee' }, 40, 16);
+      g.tube([G[0], G[1], G[2], G[3], G[4]], .0162, { color: '#6b3a1c' }, 16, 20); for (let i = 0; i <= 11; i++) { const p = grip(s, i / 11); g.add(new THREE.TorusGeometry(.0158, .0016, 6, 20), { at: p.toArray(), rot: [0, s * (PI / 2 - .46), 0], color: '#542b13' }); } g.ball(.0178, { at: grip(s, 1).toArray(), color: '#542b13', scale: [.7, 1, 1] }, 14);
+      // brake lever, its clamp and cable
+      const F = V.set(s * .444, 0, -.896), P = (t, out, y = 0) => grip(s, t).addScaledVector(F, out).add(V4.set(0, y, 0)).toArray(); k.box(.024, .024, .03, { at: P(-.16, .012), rot: [0, s * -.46, 0], color: '#d9dcdd' });
+      const lever = new THREE.Group(); lever.position.set(...P(-.12, .028)); this.front.add(lever); const o = V2.set(...P(-.12, .028)).clone(), L = new Shape(); L.tube([[-.12, .028, 0], [.15, .05, -.004], [.5, .055, -.008], [.88, .05, -.01], [1, .056, -.01]].map(([t, u, y]) => V3.set(...P(t, u, y)).sub(o).toArray()), .0046, { color: '#f2f4f4', scale: [1, 1, 1] }, 24, 10); M(L.build(), chrome, lever); (this.levers ??= []).push(lever);
+      wire.tube([P(-.18, .03), [.15 * s, .2, -.15], [.05 * s, .14, -.19], [.012 * s, -.1, -.1]], .0026, { color: '#1a1a1a' }, 24, 8);
+    }
+    h.box(.1, .032, .045, { at: [0, -.195, -.066], color: FRAME }); k.tube([[0, -.19, -.066], [0, .125, -.006]], .0125, { color: '#e6e9ea' }, 0, 16).cyl(.019, .019, .045, 20, { at: [0, .118, -.012], rot: [0, 0, PI / 2], color: '#e6e9ea' }).cyl(.017, .017, .022, 6, { at: [0, .02, -.027], rot: [.33, 0, 0], color: '#d9dcdd' });
+    // bell
+    k.add(new THREE.SphereGeometry(.027, 28, 12, 0, 2 * PI, 0, PI / 2), { at: [-.135, .172, -.036], color: '#e9b949' }).cyl(.0275, .0275, .004, 28, { at: [-.135, .171, -.036], color: '#c9992f' }).cyl(.004, .004, .008, 10, { at: [-.135, .2, -.036], color: '#eceeee' }).box(.022, .004, .009, { at: [-.163, .172, -.02], rot: [0, .6, 0], color: '#eceeee' }).cyl(.008, .008, .02, 10, { at: [-.135, .16, -.036], color: '#333' });
+    // headlamp in front of the crate
+    k.add(new THREE.SphereGeometry(.05, 28, 14, 0, 2 * PI, 0, PI / 2), { at: [0, -.06, -.44], rot: [PI / 2, 0, 0], color: '#eceeee', scale: [1, 1.2, 1] }).torus(.05, .004, { at: [0, -.06, -.44], color: '#eceeee' }, 8, 28); const lens = new THREE.Mesh(new THREE.SphereGeometry(.049, 24, 8, 0, 2 * PI, 0, PI / 2), glass); lens.scale.y = .25; lens.rotation.x = -PI / 2; lens.position.set(0, -.06, -.44); lens.renderOrder = 10; this.front.add(lens);
+    h.add(guard(.366, .1, 2.5, .027), { at: [0, -.585, -.255], color: FRAME }); M(h.build(), lack, this.front); M(k.build(), chrome, this.front); M(g.build(), leather, this.front); M(wire.build(), rubber, this.front);
+    // a wooden crate: oranges, mint, a folded newspaper
+    const wood = std({ roughness: .8, map: grain() }), box = new THREE.Group(); box.position.set(0, -.055, 0); this.front.add(box); const slat = (w, y, d, x, yy, z, col) => { const b = new THREE.BoxGeometry(w, y, d), n = b.attributes.position.count; b.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => new THREE.Color(col).toArray()).flat(), 3)); const e = M(b, wood, box); e.position.set(x, yy, z); return e; };
+    for (let j = 0; j < 3; j++) { const y = -.02 + j * .06, col = ['#d1a368', '#c4935a', '#d9ae75'][j]; for (const s of [-1, 1]) { slat(.36, .05, .009, 0, y, -.27 + .125 * s, col); slat(.009, .05, .24, .177 * s, y, -.27, col); } } for (const a of [-1, 1]) for (const b of [-1, 1]) slat(.02, .185, .02, a * .162, .04, -.27 + b * .109, '#a9763f'); slat(.35, .008, .24, 0, -.04, -.27, '#a9763f');
+    const load = new Shape(), or = [[-.12, .03, -.19], [-.045, .03, -.2], [-.12, .03, -.27], [-.04, .03, -.275], [-.115, .03, -.345], [-.08, .088, -.235], [-.04, .035, -.35], [-.095, .086, -.31], [-.02, .08, -.31]]; or.forEach((o, i) => load.ball(.0385, { at: o, color: ['#e8741a', '#ee8420', '#e36c12'][i % 3] }, 22).cyl(.004, .004, .004, 6, { at: [o[0] + .01, o[1] + .037, o[2]], color: '#5d6b2a' }));
+    for (let i = 0; i < 170; i++) { const a = i * 2.39996, r = .008 + .062 * Math.sqrt(i / 170), y = .13 + (i * 7 % 11) * .008 - r * .5; const leaf = new THREE.CircleGeometry(.015, 6); load.add(leaf, { at: [.095 + Math.cos(a) * r, y, -.24 + Math.sin(a) * r], rot: [-1.1 + Math.sin(i) * .9, a, Math.cos(i * 1.7)], scale: [.62, 1.15, 1], color: ['#4c9440', '#5fae4c', '#3b7d35', '#74bb58'][i % 4] }); } for (let i = 0; i < 14; i++) { const a = i * 2.4, r = .02; load.cyl(.0022, .0022, .13, 5, { at: [.095 + Math.cos(a) * r, .06, -.24 + Math.sin(a) * r], rot: [Math.sin(a) * .2, 0, -Math.cos(a) * .2], color: '#5b8a45' }); }
+    load.box(.1, .014, .19, { at: [.1, .07, -.335], rot: [.5, 0, .1], color: '#ece8dc' }); soft.side = THREE.DoubleSide; M(load.build(), soft, box);
+    this.wheelF = W(this.front); this.wheelF.position.set(0, -.585, -.255);
+    this.lamp = new THREE.SpotLight('#ffe2b0', 0, 38, .5, .7, 1.3); this.lamp.position.set(0, -.05, -.5); this.lamp.target.position.set(0, -1.6, -8); this.front.add(this.lamp, this.lamp.target); this.rider = null; this.first = true;
   }
   /** input: {go: -1..1, turn: -1..1, sprint} */
   update(dt, input, audio) {
@@ -46,15 +77,13 @@ export class Bike {
     for (let i = 0; i < n; i++) { this.x += Math.sin(this.yaw) * v * dt / n; this.z -= Math.cos(this.yaw) * v * dt / n; hit = Math.max(hit, this.collide()); }
     if (hit) { const loss = hit * Math.min(1, 6 * dt + (hit > .75 ? .7 : .05)); if (hit > .7 && v > 3) { this.bump = .5; audio?.thud(v); } v *= 1 - loss; }
     const [x0, z0, x1, z1] = this.city.bounds; this.x = Math.max(x0 + 40, Math.min(x1 - 40, this.x)); this.z = Math.max(z0 + 40, Math.min(z1 - 40, this.z));
-    this.dist += Math.abs(v) * dt; this.v = v; this.spin -= v * dt / .335; this.pedal = go > 0 && v > -.1; if (this.pedal) this.crank -= Math.max(1.5, v * 1.05) * dt; this.bump *= Math.exp(-dt * 6); this.pose();
+    this.dist += Math.abs(v) * dt; this.v = v; this.spin -= v * dt / .335; this.pedal = go > 0 && v > -.1; if (this.pedal) this.crank -= Math.max(1.5, v * 1.05) * dt; this.bump *= Math.exp(-dt * 6); this.clock += dt; this.brake += ((go < 0 && v > .1 ? 1 : 0) - this.brake) * (1 - Math.exp(-dt * 12)); this.pose(dt);
   }
   collide(R = .42) { // returns how head-on the contact was, 0 to 1
     let hit = 0; for (let k = 0; k < 2; k++) { let best = null, D = 0; this.city.solid.near(this.x, this.z, 1.6, s => { const c = closest(this.x, this.z, s[0], s[1], s[2], s[3]), p = R + s[4] - c.d; if (p > D) { D = p; best = c; } }); if (!best) break; const nx = (this.x - best.x) / (best.d || 1), nz = (this.z - best.z) / (best.d || 1); this.x += nx * D; this.z += nz * D; hit = Math.max(hit, Math.abs(nx * Math.sin(this.yaw) - nz * Math.cos(this.yaw))); } return hit;
   }
-  pose() {
-    this.group.position.set(this.x, 0, this.z); this.group.rotation.y = -this.yaw; this.body.rotation.z = -this.lean; this.front.rotation.y = -this.steer * 1.15; this.rear.rotation.x = this.wheelF.rotation.x = this.spin; this.cranks.rotation.x = this.crank;
-    if (!this.rider.visible) return; const c = Math.cos(this.steer * 1.15), q = Math.sin(this.steer * 1.15);
-    for (const l of this.limbs) { const a = this.crank, y = .17 * l.s; A.set(.075 * l.s, 1, .19); B.set(.12 * l.s, .3 + y * Math.cos(a) + .08, .02 + y * Math.sin(a) + .03); this.bones(A, B, .42, .42, KNEE, l.thigh, l.shin); l.shin.quaternion.multiply(FLIP); const hx = .3 * l.s, hz = .17; A.set(.19 * l.s, 1.41, .02); B.set(hx * c + hz * q, 1.045, -.335 - hx * q + hz * c); this.bones(A, B, .28, .27, ELB.set(l.s, -.6, .4), l.up, l.fore); }
+  pose(dt = 0) {
+    this.group.position.set(this.x, 0, this.z); this.group.rotation.y = -this.yaw; this.body.rotation.z = -this.lean; this.front.rotation.y = -this.steer * 1.15; this.rear.rotation.x = this.wheelF.rotation.x = this.spin; this.cranks.rotation.x = this.crank; for (const p of this.pedals) p.rotation.x = -this.crank;
+    this.levers.forEach((l, i) => { l.rotation.y = (i ? 1 : -1) * -.3 * this.brake; }); this.rider?.pose(this, dt);
   }
 }
-const V = THREE.Vector3, V1 = new V(), V2 = new V(), V3 = new V(), V4 = new V(), A = new V(), B = new V(), UP = new V(0, 1, 0), KNEE = new V(0, .3, -1), ELB = new V(), FLIP = new THREE.Quaternion().setFromAxisAngle(UP, PI);

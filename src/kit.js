@@ -17,9 +17,9 @@ export class Shape {
   cone(r, h, n, o) { return this.add(new THREE.ConeGeometry(r, h, n), o); }
   torus(r, t, o, a = 6, b = 24, arc = Math.PI * 2) { return this.add(new THREE.TorusGeometry(r, t, a, b, arc), o); }
   /** A round bar through the given points. */
-  tube(pts, r, o, seg = 0) {
+  tube(pts, r, o, seg = 0, n = 7) {
     const v = pts.map(p => new THREE.Vector3(...p)), curve = v.length === 2 ? new THREE.LineCurve3(v[0], v[1]) : new THREE.CatmullRomCurve3(v);
-    return this.add(new THREE.TubeGeometry(curve, seg || (v.length === 2 ? 1 : v.length * 5), r, 7), o);
+    return this.add(new THREE.TubeGeometry(curve, seg || (v.length === 2 ? 1 : v.length * 5), r, n), o);
   }
   build() {
     const g = new THREE.BufferGeometry(), a = (n, arr, k) => g.setAttribute(n, new THREE.Float32BufferAttribute(arr, k));
@@ -44,15 +44,15 @@ export function paint({ move = '', uniforms = {}, ...o } = {}) {
 
 /** Many copies of one thing, of which only those near the camera are drawn. items: {x,z,y?,yaw?,s?,color?} */
 export class Scatter {
-  constructor(scene, items, geo, mat, { min = 0, max = 300, cap = 4000, shadow = false, cell = 60 } = {}) {
-    Object.assign(this, { items, min, max }); this.cells = new Map(); this.cell = cell;
+  constructor(scene, items, geo, mat, { min = 0, max = 300, cap = 4000, shadow = false, cell = 60, step = 18 } = {}) {
+    Object.assign(this, { items, min, max, step }); this.cells = new Map(); this.cell = cell;
     for (const it of items) { const k = Math.floor(it.x / cell) + ',' + Math.floor(it.z / cell); if (!this.cells.has(k)) this.cells.set(k, []); this.cells.get(k).push(it); }
     this.cap = Math.min(cap, items.length); this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, this.cap)); this.mesh.frustumCulled = false; this.mesh.castShadow = shadow; this.mesh.receiveShadow = shadow; this.mesh.count = 0; this.mesh.renderOrder = 10;
     if (items[0]?.color) this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     scene.add(this.mesh); this.last = null;
   }
   update(x, z, force) {
-    if (!force && this.last && Math.hypot(x - this.last[0], z - this.last[1]) < 18) return; this.last = [x, z];
+    if (!force && this.last && Math.hypot(x - this.last[0], z - this.last[1]) < this.step) return; this.last = [x, z];
     const c = this.cell, r = this.max, e = this.mesh.instanceMatrix.array, col = this.mesh.instanceColor?.array; let n = 0;
     for (let i = Math.floor((x - r) / c); i <= Math.floor((x + r) / c); i++) for (let j = Math.floor((z - r) / c); j <= Math.floor((z + r) / c); j++) for (const t of this.cells.get(i + ',' + j) || []) {
       const d = Math.hypot(t.x - x, t.z - z); if (d > r || d < this.min || n >= this.cap) continue;

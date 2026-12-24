@@ -7,6 +7,8 @@ import { buildLandmarks } from './landmarks.js';
 import { buildProps } from './props.js';
 import { Life } from './life.js';
 import { Bike } from './bike.js';
+import { Rider } from './rider.js';
+import { loadPerson } from './people.js';
 import { Audio } from './audio.js';
 import { Maps } from './map.js';
 import { UI } from './ui.js';
@@ -98,8 +100,8 @@ const eye = new THREE.Vector3(), look = new THREE.Vector3(), cp = new THREE.Vect
 function camera(dt, now) {
   const { cam, bike: b } = G;
   if (mode === 'title') { if (!calm) orbit += dt * .05; const a = .55 + Math.sin(orbit) * .5, s = Math.sin(a), c = Math.cos(a), off = cam.aspect < 1 ? 0 : 150; eye.set(-1186 + s * 520, 120, -1450 + c * 520); look.set(-1186 - c * off, cam.aspect < 1 ? -70 : 74, -1450 + s * off); cam.position.copy(eye); cam.lookAt(look); snap = true; G.bike.group.visible = false; return; }
-  b.group.visible = true; const first = set.cam === 'first'; b.rider.visible = !first; const shake = calm ? 0 : Math.min(1, Math.abs(b.v) / 9), bob = Math.sin(b.crank * 2) * .008 * shake + Math.sin(b.dist * 5.1) * .003 * shake;
-  if (first) { let d = b.yaw - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw = snap ? b.yaw : camYaw + d * (1 - Math.exp(-dt * 14)); const s = Math.sin(camYaw), c = Math.cos(camYaw), port = cam.aspect < 1 ? .16 : 0; cam.position.set(b.x - s * (.38 + port), 1.66 + bob + b.bump * .06, b.z + c * (.38 + port)); const t = b.steer * .5, fx = Math.sin(camYaw + t), fz = -Math.cos(camYaw + t); look.set(cam.position.x + fx * 10, cam.position.y - 1.75, cam.position.z + fz * 10); cam.up.set(0, 1, 0); cam.lookAt(look); cam.rotateZ(-b.lean * (calm ? .1 : .42)); }
+  b.group.visible = true; const first = set.cam === 'first'; b.first = first; const shake = calm ? 0 : Math.min(1, Math.abs(b.v) / 9), bob = Math.sin(b.crank * 2) * .008 * shake + Math.sin(b.dist * 5.1) * .003 * shake;
+  if (first) { let d = b.yaw - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw = snap ? b.yaw : camYaw + d * (1 - Math.exp(-dt * 14)); const s = Math.sin(camYaw), c = Math.cos(camYaw), port = cam.aspect < 1 ? .16 : 0; cam.position.set(b.x - s * (.36 + port), 1.6 + bob + b.bump * .06, b.z + c * (.38 + port)); const t = b.steer * .5, fx = Math.sin(camYaw + t), fz = -Math.cos(camYaw + t); look.set(cam.position.x + fx * 10, cam.position.y - 1.95, cam.position.z + fz * 10); cam.up.set(0, 1, 0); cam.lookAt(look); cam.rotateZ(-b.lean * (calm ? .1 : .42)); }
   else { let d = b.yaw - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw = snap ? b.yaw : camYaw + d * (1 - Math.exp(-dt * 3.2)); const s = Math.sin(camYaw), c = Math.cos(camYaw); let r = 0; const R = 4.6; while (r < R && G.city.clearance(b.x - s * (r + .5), b.z + c * (r + .5), .4) > .3) r += .35; cp.set(b.x - s * r, 2.35 + (R - r) * .45, b.z + c * r); if (snap) eye.copy(cp); else eye.lerp(cp, 1 - Math.exp(-dt * 9)); cl.set(b.x + s * 2.2, 1.25, b.z - c * 2.2); if (snap) look.copy(cl); else look.lerp(cl, 1 - Math.exp(-dt * 12)); cam.position.copy(eye); cam.up.set(0, 1, 0); cam.lookAt(look); }
   snap = false;
 }
@@ -119,7 +121,7 @@ function step(dt, now) {
 }
 
 async function boot() {
-  const res = await fetch('data/city.json'); if (!res.ok) throw new Error('city.json: ' + res.status); const reader = res.body.getReader(), parts = []; let got = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; ui.progress(.04 + .4 * Math.min(1, got / 1650890)); }
+  const folk = Promise.all(['rider', 'karim', 'khadija', 'nadia', 'youssef', 'salma', 'hassan', 'imane', 'driss'].map(loadPerson)); folk.catch(() => 0); const res = await fetch('data/city.json'); if (!res.ok) throw new Error('city.json: ' + res.status); const reader = res.body.getReader(), parts = []; let got = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; ui.progress(.04 + .4 * Math.min(1, got / 1650890)); }
   const wait = f => { ui.progress(f); return new Promise(r => setTimeout(r, 20)); }; await wait(.45); const city = new City(JSON.parse(await new Blob(parts).text())); await wait(.55);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(66, 1, .08, 9000), sky = new Sky(scene, renderer);
@@ -128,7 +130,8 @@ async function boot() {
   // keep trees off the monuments and off the spots where people arrive
   const props = buildProps(scene, city, sky.time, sky.night, [[-1100, -1250, 24], [...marks.globe, 11], [...marks.fountain, 15], [-424, 594, 14], [262, -214, 7], ...PLACES.map(p => [p.x, p.z, 4])]); await wait(.95);
   const coastG = new Grid(120); for (const p of city.ground.sea) for (const r of p) for (let i = 0; i < r.length; i += 2) coastG.addSegment(r[i], r[i + 1], r[i], r[i + 1], [r[i], r[i + 1]]);
-  G = { renderer, scene, cam, sky, city, marks, props, scatters: [...detail, ...props.scatters], bike: new Bike(scene, city), life: new Life(scene, city, sky.time, sky.night, marks), maps: new Maps(city), coast: coastG };
+  const [me, ...cast] = await folk, bike = new Bike(scene, city); bike.rider = new Rider(me, bike);
+  G = { renderer, scene, cam, sky, city, marks, props, scatters: [...detail, ...props.scatters], bike, life: new Life(scene, city, sky.time, sky.night, marks, cast), maps: new Maps(city), coast: coastG };
   guide = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: sky.time }, vertexShader: 'attribute vec2 aS;varying vec2 v;varying float d;void main(){v=aS;vec4 m=modelViewMatrix*vec4(position,1.);d=-m.z;gl_Position=projectionMatrix*m;}', fragmentShader: 'varying vec2 v;varying float d;uniform float uT;void main(){float k=abs(v.y*2.-1.),c=fract((v.x+k*.75)/2.6-uT*.55);float a=smoothstep(.42,.5,c)*(1.-smoothstep(.92,1.,c))*(1.-smoothstep(.86,1.,k));gl_FragColor=vec4(.07,.33,.80,(.25+.65*a)*(1.-smoothstep(90.,170.,d)));\n#include <colorspace_fragment>\n}' })); guide.position.y = .045; guide.frustumCulled = false; guide.renderOrder = 8; guide.visible = false; scene.add(guide);
   beacon = new THREE.Group(); const red = new THREE.MeshBasicMaterial({ color: '#d5241f' }), col = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 60, 24, 1, true).translate(0, 30, 0), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: 'varying float y;void main(){y=position.y/60.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying float y;void main(){gl_FragColor=vec4(.84,.12,.10,.5*pow(1.-y,2.2));}' })), pin = new THREE.Mesh(new THREE.ConeGeometry(.7, 1.3, 4).rotateX(Math.PI), red), halo = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.2, 40).rotateX(-Math.PI / 2), red); pin.position.y = 4.4; halo.position.y = .06; beacon.add(col, pin, halo); beacon.traverse(o => { o.renderOrder = 21; }); beacon.visible = false; scene.add(beacon);
   quality(); sky.setHour(hour, true); lights(); addEventListener('resize', fit); addEventListener('pagehide', keep); document.addEventListener('visibilitychange', () => { if (document.hidden) { down.clear(); if (G && mode !== 'title') keep(); audio.c?.suspend(); } else audio.c?.resume(); });
