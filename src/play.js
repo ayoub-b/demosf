@@ -41,7 +41,7 @@ export class Play {
       if (e.k === 'close' && this.near < 0 && Math.abs(b.v) > 4) { this.near = 3; audio.whoosh(e.pan); if (this.chat < 1) ui.toast(T.near, '', 1300); }
       else if (e.k === 'crash') { audio.crash(e.v, e.pan); b.bump = Math.min(1, e.v / 8); navigator.vibrate?.(60); this.knock(e.v); if (this.chat < 2) this.say('crash', e); }
       else if (e.k === 'scare' && this.chat < 3.4) this.say('scare', e); else if (e.k === 'greet') this.say(e.say || 'greet', e); else if (e.k === 'wait' && this.chat < 0) this.say('driver', e); else if (e.k === 'kick') audio.kick(e.pan, e.far); }
-    if (b.hit > 2.5) { audio.thud(b.hit); navigator.vibrate?.(40); this.knock(b.hit); } else if (b.scrape > .5) audio.scrape(b.scrape); b.hit = b.scrape = 0;
+    if (b.hit > 2.5) { audio.thud(b.hit); navigator.vibrate?.(40); this.knock(b.hit); } else if (b.scrape > .5) audio.scrape(b.scrape); else if (b.skid > .3) audio.skid(Math.min(1, b.v / 8)); b.hit = b.scrape = 0;
     // cats
     let close = this.cats[0], cd = 1e9; for (const c of this.cats) { if (save.cats.includes(c.i)) continue; const d = Math.hypot(c.x - b.x, c.z - b.z); if (d < cd) { cd = d; close = c; } } this.cat = cd < (this.stops?.crumbs > 0 ? 420 : 150) && !save.cats.includes(close.i) ? close : null; if (this.tip && save.cats.includes(this.tip.i)) this.tip = null;
     if (this.cat && cd < 38 && (this.mew = (this.mew || 0) - dt) < 0) { this.mew = 3.4 + Math.random() * 3; const x = close.x - b.x, z = close.z - b.z; audio.meow((x * Math.cos(b.yaw) + z * Math.sin(b.yaw)) / Math.max(3, cd), cd / 60); }

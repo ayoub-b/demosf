@@ -42,6 +42,8 @@ export class Audio {
   ting() { for (const t of [0, .11, .24]) for (const [f, v] of [[2093, .11], [2131, .06], [4190, .05], [5630, .03], [7900, .012]]) this.tone(f * (1 + (R() - .5) * .002), t, 1.3 - t, v * (t ? .8 : 1), 'sine', this.world); this.tone(2093, .02, 1.2, .05, 'sine', this.echo); }
   thud(v) { this.hiss(120, 0, .25, Math.min(.9, v * .12), .8); this.tone(74, 0, .2, Math.min(.5, v * .06), 'sine', this.world, .6); for (const f of [1870, 2440, 3310]) this.tone(f, .015, .35, .018); this.hiss(3000, .03, .12, .08, 2); }
   kerb() { this.hiss(210, 0, .09, .34, 1); this.tone(92, 0, .1, .2, 'sine', this.world, .6); this.tone(2730, .01, .12, .012); }
+  /** A locked back wheel: rubber singing on the road, falling as it slows. */
+  skid(x) { const t = this.c?.currentTime; if (!t || t < (this.skd || 0)) return; this.skd = t + .07; this.hiss(620 + x * 520 + R() * 160, 0, .13, .13 * x + .02, 7); this.hiss(2300, 0, .1, .05 * x, 1.2); }
   scrape(x) { const t = this.c?.currentTime; if (!t || t < (this.scr || 0)) return; this.scr = t + .09; this.hiss(1700 + R() * 1300, 0, .14, .10 * x, 1.6); }
   crash(v, pan) { if (!this.c) return; const to = this.chain(1, pan, .05), k = Math.min(1, v / 9); this.hiss(170, 0, .3, .9 * k, .7, to); this.tone(68, 0, .26, .5 * k, 'sine', to, .6); for (const f of [523, 871, 1340, 2210, 3170]) this.tone(f * (1 + R() * .06), .01 + R() * .03, .35, .05 * k, 'triangle', to, .97); this.hiss(4200, .05, .35, .12 * k, 1.5, to); this.ting(); if (k > .6) for (let i = 0; i < 9; i++) this.tone(i % 2 ? 640 : 860, 1 + i * .28, .26, .035, 'square', to); }
   breath(x) { this.br = !this.br; this.hiss(this.br ? 1500 : 950, 0, .34, .03 + .05 * x, .9); }

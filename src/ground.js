@@ -72,9 +72,8 @@ export function buildGround(scene, city, time, dark) {
   // pavement runs up to the walls
   for (const b of city.buildings) { const p = b.rings[0]; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if (Math.hypot(p[i] - p[j], p[i + 1] - p[j + 1]) > 3) L.side.ribbon([p[j], p[j + 1], p[i], p[i + 1]], 2.4, 0); }
   for (let n = 0; n < rad.length; n++) { const x = city.nodes[n * 2], z = city.nodes[n * 2 + 1]; L[kin[n] === 6 ? 'foot' : kin[n] === 5 ? 'ped' : kin[n] === 4 ? 'lane' : 'road'].disc(x, z, rad[n]); if (sid[n] > rad[n] + .3 && kin[n] < 5) { L.side.disc(x, z, sid[n]); L.kerb.disc(x, z, rad[n] + .18); } }
-  for (const [x, z] of city.crossings) {
-    const s = city.nearestStreet(x, z, e => e.kind <= 3 && e.w > 5, 30); if (!s || s.d > 4) continue; const p = s.edge.path.at(s.s), w = s.edge.w / 2 - .4;
-    for (let o = -w + .25; o < w; o += 1) { const cx = s.x - p.dz * o, cz = s.z + p.dx * o; L.zebra.ribbon([cx - p.dx * 1.5, cz - p.dz * 1.5, cx + p.dx * 1.5, cz + p.dz * 1.5], .25); }
+  for (const [x, z, X, Z] of city.walks.zebra) { // white bars from kerb to kerb, along the way the cars go
+    const l = Math.hypot(X - x, Z - z), dx = (X - x) / l, dz = (Z - z) / l; for (let o = .55; o < l - .3; o += 1) { const cx = x + dx * o, cz = z + dz * o; L.zebra.ribbon([cx - dz * 1.5, cz + dx * 1.5, cx + dz * 1.5, cz - dx * 1.5], .25); }
   }
   for (const t of city.trams) { L.edge.ribbon(t.pts, 2.0); L.bed.ribbon(t.pts, 1.72); for (const o of [-.75, .75]) { L.slot.ribbon(t.pts, .06 - o, .06 + o); L.rail.ribbon(t.pts, .028 - o, .028 + o); } }
   const steel = new Flat(); for (const t of city.rails) { L.bed.ribbon(t.pts, 1.9); for (const o of [-.75, .75]) steel.ribbon(t.pts, .06 - o, .06 + o); }

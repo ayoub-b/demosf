@@ -1,4 +1,4 @@
-// Turn the .raw people from build_people.py into small files with three levels of detail.
+// Turn the .raw people from build_people.py into small files with four levels of detail.
 // usage: node scripts/pack_people.mjs <raw folder> <output folder> <path to meshoptimizer>
 import { readFileSync, writeFileSync, readdirSync, copyFileSync, mkdirSync } from 'node:fs'
 const [, , from, to, lib] = process.argv
@@ -16,8 +16,8 @@ for (const f of readdirSync(from).filter(f => f.endsWith('.raw'))) {
   const V = A.pos.length / 3, at = new Float32Array(V * 6)
   for (let i = 0; i < V; i++) { at.set(A.nrm.subarray(i * 3, i * 3 + 3), i * 6); at.set(A.uv.subarray(i * 2, i * 2 + 2), i * 6 + 3); at[i * 6 + 5] = A.tint[i] / 255 }
   const cut = (idx, tris, err, flags) => tris * 3 >= idx.length ? idx : M.simplifyWithAttributes(idx, A.pos, 3, at, 6, [.3, .3, .3, 1.2, 1.2, 1], null, Math.floor(tris) * 3, err, flags)[0]
-  const fine = h.name === 'rider', want = fine ? [24000] : [12000, 4000, 900]
-  const lods = want.map((t, i) => cut(A.idx, t, [.01, .03, .15][i], i > 1 ? ['Prune', 'Permissive'] : []))
+  const fine = h.name === 'rider', want = fine ? [24000] : [12000, 4000, 900, 260]
+  const lods = want.map((t, i) => cut(A.idx, t, [.01, .03, .15, .5][i], i > 1 ? ['Prune', 'Permissive'] : []))
   // keep only the vertices that are used, in order of use
   const map = new Int32Array(V).fill(-1), old = []; for (const l of lods) for (const i of l) if (map[i] < 0) { map[i] = old.length; old.push(i) }
   const N = old.length, out = { pos: new Int16Array(N * 4), nrm: new Int8Array(N * 4), uv: new Uint16Array(N * 2), bone: new Uint8Array(N * 4), wgt: new Uint8Array(N * 4) }
