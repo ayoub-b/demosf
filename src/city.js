@@ -48,7 +48,7 @@ export class City {
     this.edges = d.edges.map(([a, b, kind, w, side, one, name, pts], id) => { const path = new Path(decode(pts)); return { id, a, b, kind, w: w / 10, side: side / 10, one, name, path, pts: path.pts, len: path.length }; });
     this.adj = Array.from({ length: this.nodes.length / 2 }, () => []);
     for (const e of this.edges) { this.adj[e.a].push(e); this.adj[e.b].push(e); }
-    this.buildings = d.buildings.map(([h, style, seed, rings]) => ({ h: h / 10, style, seed: seed / 256, rings: rings.map(decode) }));
+    this.buildings = d.buildings.concat(d.infill || []).map(([h, style, seed, rings]) => ({ h: h / 10, style, seed: seed / 256, rings: rings.map(decode) }));
     for (const [ids, o] of SPECIAL) for (const i of ids) Object.assign(this.buildings[i], o);
     this.ground = Object.fromEntries(Object.entries(d.ground).map(([k, v]) => [k, v.map(p => p.map(decode))]));
     const pt = l => l.map(p => [p[0] / 10, p[1] / 10]);
@@ -72,6 +72,12 @@ export class City {
     const seen = new Int32Array(this.adj.length).fill(-1); let best = 0, bestN = 0;
     for (let s = 0, c = 0; s < seen.length; s++) if (seen[s] < 0) { let n = 0; const st = [s]; seen[s] = c; while (st.length) { const u = st.pop(); n++; for (const e of this.adj[u]) { const v = e.a === u ? e.b : e.a; if (seen[v] < 0) { seen[v] = c; st.push(v); } } } if (n > bestN) { bestN = n; best = c; } c++; }
     this.main = Uint8Array.from(seen, c => +(c === best));
+  }
+  /** Height of the house standing at a point, 0 in the open: read from a map of one metre squares, drawn the first time it is asked for. */
+  roof(x, z) {
+    let m = this.roofs; if (!m) { const [x0, z0, x1, z1] = this.bounds, w = Math.ceil(x1 - x0), h = Math.ceil(z1 - z0); m = this.roofs = { x0, z0, w, h, a: new Uint8Array(w * h) }; const X = [];
+      for (const b of this.buildings) { let lo = 1e9, hi = -1e9; const r = b.rings[0]; for (let i = 1; i < r.length; i += 2) { lo = Math.min(lo, r[i]); hi = Math.max(hi, r[i]); } const v = Math.min(255, Math.max(1, b.h * 2)); for (let j = Math.max(0, Math.ceil(lo - z0 - .5)); j < Math.min(h, hi - z0 - .5); j++) { const y = z0 + j + .5; X.length = 0; for (const q of b.rings) for (let i = 0, k = q.length - 2; i < q.length; k = i, i += 2) if (q[i + 1] > y !== q[k + 1] > y) X.push(q[i] + (y - q[i + 1]) / (q[k + 1] - q[i + 1]) * (q[k] - q[i])); X.sort((a, b) => a - b); for (let i = 0; i + 1 < X.length; i += 2) for (let c = Math.max(0, Math.ceil(X[i] - x0 - .5)); c < Math.min(w, X[i + 1] - x0 - .5); c++) if (m.a[j * w + c] < v) m.a[j * w + c] = v; } } }
+    const i = Math.floor(x - m.x0), j = Math.floor(z - m.z0); return i < 0 || j < 0 || i >= m.w || j >= m.h ? 0 : m.a[j * m.w + i] / 2;
   }
   inSea(x, z) { return this.ground.sea.some(p => insideRings(x, z, p)); }
   /** Would something r metres thick standing from (x1, z1) to (x2, z2) leave every street open? foot: half the width kept on footways; lanes: also on roads that the map draws over the tracks. */

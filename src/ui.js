@@ -1,7 +1,8 @@
 // Screens and signs. It draws what it is told and calls back; it knows nothing about the city.
 import { W, LANGS, PLACES } from './words.js';
 import { STATIONS } from './radio.js';
-import { GOODS } from './play.js';
+import { GOODS, fur } from './play.js';
+import { CATS } from './talk.js';
 const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const el = (html, parent = $('ui')) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return parent.appendChild(t.content.firstChild); };
 export class UI {
@@ -19,12 +20,18 @@ export class UI {
   fail(m) { $('loadText').textContent = m; }
   title(on) { $('title').hidden = !on; $('langs').hidden = !on; if (on) $('hud')?.remove(); else this.hud(); }
   hud() {
-    if ($('hud')) return; const t = this.t; el(`<div id="hud"><div id="where"><canvas id="mini" role="button" aria-label="${t.map}"></canvas><div id="speed" dir="ltr"><span>0</span><small>km/h</small><i id="breath"><b></b></i></div><div id="street" class="plaque" style="opacity:0"><b lang="ar" dir="rtl"></b><span lang="fr" dir="ltr"></span></div></div><div id="tools"><button class="tool" id="bMap"></button><button class="tool" id="bMenu">${t.menu}</button></div><div id="job" hidden></div><div id="says"></div><div id="air"></div><div id="toast" class="plaque" role="status"></div>${this.touch ? `<button id="ring">${t.bell}</button><div id="stick" hidden><i></i></div>` : ''}</div>`);
-    $('mini').onclick = $('bMap').onclick = () => this.act.map(); $('bMenu').onclick = () => this.act.menu(); if (this.touch) $('ring').onpointerdown = () => this.act.bell(); this.lastName = this.lastN = undefined; this.jobKey = null;
+    if ($('hud')) return; const t = this.t; el(`<div id="hud"><div id="where"><canvas id="mini" role="button" aria-label="${t.map}"></canvas><div id="speed" dir="ltr"><span>0</span><small>km/h</small><i id="breath"><b></b></i></div><div id="street" class="plaque" style="opacity:0"><b lang="ar" dir="rtl"></b><span lang="fr" dir="ltr"></span></div></div><div id="tools"><button class="tool" id="bMap"></button><button class="tool" id="bMenu">${t.menu}</button></div><div id="job" hidden></div><div id="says"></div><div id="air"></div><div id="toast" class="plaque" role="status"></div><div id="note" role="status"></div><button id="stop" hidden></button>${this.touch ? `<button id="ring">${t.bell}</button><div id="stick" hidden><i></i></div>` : ''}</div>`);
+    $('mini').onclick = $('bMap').onclick = () => this.act.map(); $('bMenu').onclick = () => this.act.menu(); $('stop').onclick = () => { this.act.stop(); $('view').focus(); }; this.lastPrompt = null; if (this.touch) $('ring').onpointerdown = () => this.act.bell(); this.lastName = this.lastN = undefined; this.jobKey = null;
   }
   tick(kmh, name, n) { if (!$('hud')) return; $('speed').firstChild.textContent = Math.round(kmh); if (n !== this.lastN) { this.lastN = n; $('bMap').textContent = `${this.t.map} ${n}/10`; } const k = name ? name.join('|') : ''; if (k !== this.lastName) { this.lastName = k; const s = $('street'); s.style.opacity = k ? 1 : 0; if (k) { s.children[0].textContent = name[1]; s.children[1].textContent = name[0]; s.children[0].hidden = !name[1]; s.children[1].hidden = !name[0]; } } }
   job(j) { const b = $('job'); if (!b) return; if (!j) { b.hidden = true; this.jobKey = null; return; } const k = j.head + j.sub + j.link; if (k !== this.jobKey) { this.jobKey = k; b.hidden = false; b.innerHTML = `<div class="row"><div id="clock" hidden></div><div style="flex:1"><h2>${esc(j.head)}</h2><p>${esc(j.sub)}</p></div></div><button>${esc(j.link)}</button>`; b.querySelector('button').onclick = j.off; } const c = $('clock'); c.hidden = j.time === undefined; if (j.time !== undefined) { const s = Math.max(0, Math.ceil(j.time)); c.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); c.className = s < 15 ? 'hot' : ''; } }
   toast(h, p = '', ms = 4000) { const b = $('toast'); if (!b) return; b.innerHTML = `<h2>${esc(h)}</h2>${p ? `<p>${esc(p)}</p>` : ''}`; b.className = 'plaque on' + (p ? '' : ' small'); clearTimeout(this.tt); this.tt = setTimeout(() => b.classList.remove('on'), ms); }
+  /** The name of a place, large for a moment; then it moves to the corner with its story, out of the way of the street. */
+  place(name, text) { const b = $('toast'); if (!b) return; b.innerHTML = `<h2>${esc(name)}</h2>`; b.className = 'plaque on big'; clearTimeout(this.tt); this.busy = performance.now() + 14000; this.tt = setTimeout(() => { b.classList.remove('on'); this.note(name, text, 11000); }, 2300); }
+  note(head, text, ms = 9000) { const b = $('note'); if (!b) return; b.innerHTML = `<b>${esc(head)}</b><p>${esc(text)}</p>`; b.className = 'on'; this.busy = performance.now() + ms; clearTimeout(this.tn); this.tn = setTimeout(() => { b.className = ''; }, ms); }
+  get quiet() { return performance.now() > (this.busy || 0); }
+  /** What the E key would do here. */
+  prompt(s) { const b = $('stop'); if (!b || s === this.lastPrompt) return; this.lastPrompt = s; b.hidden = !s; if (s) b.innerHTML = `${this.touch ? '' : '<kbd>E</kbd>'}<span>${esc(s)}</span>`; }
   stick(p, q) { const s = $('stick'); if (!s) return; s.hidden = !p; if (p) { const r = s.parentNode.getBoundingClientRect(); s.style.left = p[0] - r.left + 'px'; s.style.top = p[1] - r.top + 'px'; s.firstChild.style.transform = `translate(${q[0]}px,${q[1]}px)`; } }
   /** What is left of the rider's breath; shown only while it is not full. */
   breath(k, tired) { const b = $('breath'); if (!b) return; const q = Math.round(k * 50); if (q === this.lastBreath && b.isConnected) return; this.lastBreath = q; b.style.opacity = k > .995 ? 0 : 1; b.firstChild.style.width = q * 2 + '%'; b.className = tired ? 'hot' : ''; }
@@ -40,7 +47,7 @@ export class UI {
   /** What the bike wears, and where the rest is to be found. */
   garage(save, has, wear) {
     const t = this.t, L = this.set.lang, v = this.veil(`<div class="sheet"><header><h2>${t.garage}</h2><button class="x">${t.close}</button></header><div id="wares"></div></div>`), box = $('wares'), from = by => by === 'cats' ? `${t.cat} ${save.cats.length}/30` : PLACES.find(p => p.id === by)[L];
-    const draw = f => { box.innerHTML = Object.entries(GOODS).map(([k, l]) => `<h3>${t.kinds[k]}</h3><div class="wares">${l.map(([id, by, c]) => { const ok = has(by), on = save.wear[k] === id; return `<button data-k="${k}" data-id="${id}" aria-pressed="${on}" ${ok ? '' : 'disabled'}>${c ? `<i style="background:${c}"></i>` : ''}<b>${t.goods[id]}</b><span>${on ? t.worn : ok ? t.use : `${t.lock} ${from(by)}`}</span></button>`; }).join('')}</div>`).join(''); if (f) box.querySelector(`[data-id=${f}]`).focus(); }; draw();
+    const draw = f => { box.innerHTML = Object.entries(GOODS).map(([k, l]) => `<h3>${t.kinds[k]}</h3><div class="wares">${l.map(([id, by, c]) => { const ok = has(by), on = save.wear[k] === id; return `<button data-k="${k}" data-id="${id}" aria-pressed="${on}" ${ok ? '' : 'disabled'}>${c ? `<i style="background:${c}"></i>` : ''}<b>${t.goods[id]}</b><span>${on ? t.worn : ok ? t.use : `${t.lock} ${from(by)}`}</span></button>`; }).join('')}</div>`).join('') + `<h3>${t.album} <small dir="ltr">${save.cats.length}/30</small></h3><ul class="cats">${CATS.map((n, i) => save.cats.includes(i) ? `<li><i style="background:${fur(i)}"></i>${n[L === 'ar' ? 1 : 0]}</li>` : `<li class="no" title="${t.unknown}"><i></i>· · ·</li>`).join('')}</ul>`; if (f) box.querySelector(`[data-id=${f}]`).focus(); }; draw();
     box.onclick = e => { const b = e.target.closest('button'); if (b && wear(b.dataset.k, b.dataset.id)) draw(b.dataset.id); }; v.querySelector('.x').focus();
   }
   close() { const v = $('veil'); if (!v) return false; v.remove(); this.last?.isConnected ? this.last.focus() : $('view').focus(); return true; }

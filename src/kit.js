@@ -66,7 +66,9 @@ export class Scatter {
   }
 }
 /** Hands a finished shape to the graphics card and lets go of the copy in memory. */
-export function release(g) { if (!g.boundingSphere) g.computeBoundingSphere(); for (const a of [...Object.values(g.attributes), g.index]) if (a && !a.isInstancedBufferAttribute && a.array) a.onUpload(function () { this.array = null; }); }
+const small = new WeakMap(); // directions fit in a quarter of the space
+export function release(g) { if (!g.boundingSphere) g.computeBoundingSphere(); const N = g.attributes.normal; if (N && N.itemSize === 3 && N.array instanceof Float32Array && !N.isInstancedBufferAttribute) { let q = small.get(N); if (!q) { const a = N.array, n = a.length / 3, o = new Int8Array(n * 4); for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) o[i * 4 + k] = Math.round(Math.max(-1, Math.min(1, a[i * 3 + k])) * 127); small.set(N, q = new THREE.BufferAttribute(o, 4, true)); } g.setAttribute('normal', q); }
+  for (const a of [...Object.values(g.attributes), g.index]) if (a && !a.isInstancedBufferAttribute && a.array) a.onUpload(function () { this.array = null; }); }
 /** How far detail reaches, set by the picture quality. */
 Scatter.reach = 1;
 /** Writes one instance matrix. yaw 0 faces north (-z) and grows clockwise, as on a compass. */

@@ -9,7 +9,7 @@ export class Audio {
   }
   build(c) {
     this.c = c; const gain = (v, to) => { const g = c.createGain(); g.gain.value = v; g.connect(to); return g; }; this.gain = gain;
-    const lim = c.createDynamicsCompressor(); lim.threshold.value = -12; lim.ratio.value = 5; lim.attack.value = .004; lim.release.value = .18; lim.connect(c.destination); this.out = gain(this.on ? .8 : 0, lim); this.world = gain(1.5, this.out); this.music = gain(0, this.out);
+    const lim = c.createDynamicsCompressor(); lim.threshold.value = -12; lim.ratio.value = 5; lim.attack.value = .004; lim.release.value = .18; lim.connect(c.destination); this.out = gain(this.on ? .8 : 0, lim); this.world = gain(1.5, this.out); this.ducker = gain(1, this.out); this.music = gain(0, this.ducker);
     // the echo of a street between two rows of houses
     const n = c.sampleRate * 1.9 | 0, ir = c.createBuffer(2, n, c.sampleRate); for (let k = 0; k < 2; k++) { const d = ir.getChannelData(k); let q = 0; for (let i = 0; i < n; i++) { const t = i / c.sampleRate; q += ((R() * 2 - 1) - q) * (.55 - .2 * Math.min(1, t)); d[i] = q * Math.exp(-t * 3.6) * (t < .012 ? 0 : 1); } for (const [t, a] of [[.019, .7], [.031, .5], [.047, .42], [.073, .3]]) d[(t + k * .004) * c.sampleRate | 0] += a; } const cv = c.createConvolver(); cv.buffer = ir; cv.connect(gain(.55, this.out)); this.echo = gain(1, cv);
     const b = this.noise = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = R() * 2 - 1; const br = this.brown = c.createBuffer(1, c.sampleRate * 6, c.sampleRate), e = br.getChannelData(0); let q = 0; for (let i = 0; i < e.length; i++) { q = (q + .02 * (R() * 2 - 1)) / 1.02; e[i] = q * 3.2; } for (let i = 0; i < 4000; i++) { const k = i / 4000; e[i] = e[i] * k + e[e.length - 4000 + i] * (1 - k); }
@@ -21,7 +21,10 @@ export class Audio {
     this.radio = new Radio(c, this.music, this.echo); this.tuneTo(this.station, true); this.last = c.currentTime;
   }
   mute(m) { this.on = !m; if (this.c) this.out.gain.setTargetAtTime(m ? 0 : .8, this.c.currentTime, .1); }
-  tuneTo(i, quiet) { this.station = i; if (!this.c) return; this.music.gain.setTargetAtTime(i ? .34 : 0, this.c.currentTime, .25); this.radio.play(i); if (!quiet) { this.hiss(1800, 0, .22, .10, .5); this.hiss(3200, .12, .16, .07, 2); } }
+  tuneTo(i, quiet) { this.station = i; if (!this.c) return; this.music.gain.setTargetAtTime([0, .29, .27, .45, .47][i] || 0, this.c.currentTime, .25); this.radio.play(i); if (!quiet) { this.hiss(1800, 0, .22, .10, .5); this.hiss(3200, .12, .16, .07, 2); } }
+
+  /** Turns the radio down while something in the street deserves to be heard. */
+  duck(sec, to = .32) { if (!this.c) return; const t = this.c.currentTime, g = this.ducker.gain; if (to > (this.deep || 9) && t < this.until) to = this.deep; this.deep = to; this.until = Math.max(this.until || 0, t + sec); g.cancelScheduledValues(t); g.setTargetAtTime(to, t, .09); g.setTargetAtTime(1, this.until, .55); }
 
   // building blocks. pan -1 left, 1 right; far 0 near, 1 a street away
   chain(vol, pan = 0, far = 0, at = 0) { const c = this.c, g = c.createGain(), p = c.createStereoPanner(), l = c.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = 16000 * (1 - far) ** 2 + 700; p.pan.value = Math.max(-1, Math.min(1, pan)); g.connect(l).connect(p); const dry = this.gain(1 - far * .6, this.world), wet = this.gain(.10 + far * .55, this.echo); p.connect(dry); p.connect(wet); g.gain.value = vol; setTimeout(() => { p.disconnect(); dry.disconnect(); wet.disconnect(); }, (at + 9) * 1000); return g; }
@@ -44,22 +47,30 @@ export class Audio {
   breath(x) { this.br = !this.br; this.hiss(this.br ? 1500 : 950, 0, .34, .03 + .05 * x, .9); }
   whoosh(pan) { if (!this.c) return; const to = this.chain(1, pan, 0); this.hiss(700, 0, .22, .35, .7, to); this.hiss(1500, .05, .3, .16, .8, to); }
   kick(pan, far) { if (!this.c) return; const to = this.chain(1, pan, Math.min(.9, far)); this.tone(150, 0, .12, .5, 'sine', to, .55); this.hiss(900, 0, .04, .3, 1, to); if (R() < .22) this.call(pan, Math.min(.9, far + .1)); }
-  meow(pan, far) { const f = 520 + R() * 140; this.voice([[0, f * .8, .1], [.1, f * 1.35, .22], [.34, f * .95, .28]], .16, pan, Math.min(.8, far), 'iao', 0); }
-  purr() { for (let i = 0; i < 34; i++) this.hiss(230 + (i % 12 < 6 ? 60 : 0), i * .045, .035, .30 * Math.sin((i + 1) / 35 * Math.PI), 2); this.meow(0, 0); }
-  fanfare() { const st = .13; [[0, 294], [1, 370], [2, 440], [3, 587], [5, 554], [6, 587], [8, 740], [9, 587], [10, 740], [11, 880], [14, 880]].forEach(([i, f]) => { this.radio?.pluck(f, i * st, .4, this.world); this.radio?.pluck(f / 2, i * st, .25, this.world); }); if (this.radio && this.c) for (let i = 0; i < 18; i++) { const t = this.c.currentTime + i * st; this.radio.hit(i % 3 ? 'tak' : 'dum', t, i % 3 ? .3 : .6, 1, this.world); if (i % 3 === 2) this.radio.hit('clap', t, .3, 1, this.world); } this.youyou(.2, .1, 1.1); }
+  meow(pan, far) { const f = 520 + R() * 140; this.voice([[0, f * .8, .1], [.1, f * 1.35, .22], [.34, f * .95, .28]], .34, pan, Math.min(.75, far), 'iao', 0); this.duck(1.1, .4); }
+  purr() { this.duck(2.6, .25); for (let i = 0; i < 46; i++) this.hiss(230 + (i % 12 < 6 ? 60 : 0), i * .045, .035, .55 * Math.sin((i + 1) / 47 * Math.PI), 2); this.meow(0, 0); }
+  fanfare() { const st = .13; [[0, 294], [1, 370], [2, 440], [3, 587], [5, 554], [6, 587], [8, 740], [9, 587], [10, 740], [11, 880], [14, 880]].forEach(([i, f]) => { this.radio?.pluck(f, i * st, .15, this.world); this.radio?.pluck(f / 2, i * st, .09, this.world); }); if (this.radio && this.c) for (let i = 0; i < 18; i++) { const t = this.c.currentTime + i * st; this.radio.hit(i % 3 ? 'tak' : 'dum', t, i % 3 ? .11 : .22, 1, this.world); if (i % 3 === 2) this.radio.hit('clap', t, .11, 1, this.world); } this.youyou(.2, .3, 1.1); this.duck(3.4, .3); }
   /** The high trill women give at a wedding or for good news. */
   youyou(pan, far, at = 0) { const n = []; for (let i = 0; i < 22; i++) n.push([at + i * .062, i % 2 ? 1180 : 990, .06]); this.voice(n, .10, pan, far, 'ui', 0); }
   wedding(pan) { const far = .55; for (let k = 0; k < 3; k++) [0, .28, .56, .72, .88].forEach((t, i) => setTimeout(() => this.on && this.c && this.beep(pan * (1 - k * .5), far, .13, k), (k * 1.5 + t) * 1000)); this.youyou(pan, far, 1.2); }
   beep(pan, far, l, k) { const to = this.chain(.8, pan, far); for (const f of [415 + k * 20, 523 + k * 24]) this.tone(f, 0, l, .06, 'sawtooth', to); }
   /** Mumbles a line of Darija: one sung vowel per syllable, rising for a question. */
-  mutter(text, pan, far, woman) { const v = text.toLowerCase().match(/[aeiou]+/g) || ['a'], f = (woman ? 212 : 128) * (.93 + R() * .16), up = /\?/.test(text), loud = /!/.test(text), n = []; let t = 0; v.slice(0, 9).forEach((q, i, l) => { const e = i / Math.max(1, l.length - 1), len = q.length > 1 ? .2 : .115; n.push([t, f * (1.12 - .2 * e + (up && e > .7 ? .42 : 0) + (i % 2 ? .06 : 0) + (loud && !i ? .18 : 0)), len]); t += len + .035; }); this.voice(n, loud ? .30 : .22, pan, far, v.map(q => q[0]).join(''), .25); }
-  chime() { [294, 370, 440, 587, 740].forEach((f, i) => this.radio?.pluck(f, i * .085, .32, this.world)); this.tone(1175, .42, 1.2, .04); this.tone(1480, .5, 1.1, .03); }
+  mutter(text, pan, far, woman) { const v = text.toLowerCase().match(/[aeiou]+/g) || ['a'], f = (woman ? 212 : 128) * (.93 + R() * .16), up = /\?/.test(text), loud = /!/.test(text), n = []; let t = 0; v.slice(0, 9).forEach((q, i, l) => { const e = i / Math.max(1, l.length - 1), len = q.length > 1 ? .2 : .115; n.push([t, f * (1.12 - .2 * e + (up && e > .7 ? .42 : 0) + (i % 2 ? .06 : 0) + (loud && !i ? .18 : 0)), len]); t += len + .035; }); this.voice(n, loud ? .60 : .46, pan, far, v.map(q => q[0]).join(''), .25); this.duck(t + .7); }
+  chime() { [294, 370, 440, 587, 740].forEach((f, i) => this.radio?.pluck(f, i * .085, .2, this.world)); this.tone(1175, .42, 1.2, .04); this.tone(1480, .5, 1.1, .03); }
+  /** Something new for the bike: two warm strings and the bell. */
+  gift() { [440, 554, 659].forEach((f, i) => this.radio?.pluck(f, i * .11, .2, this.world)); this.tone(1760, .4, 1.2, .035); this.duck(1.6, .4); }
+  /** Tea falling from a height: the note climbs as the glass fills. */
+  pour(sec) { if (!this.c) return; this.duck(sec + .4, .3); for (let t = 0; t < sec; t += .028) { const k = t / sec; this.tone(620 + 900 * k * k + R() * 420, t, .045, .030 + .02 * R(), 'sine', this.world, 1.25); if (R() < .55) this.hiss(2600 + 1500 * k + R() * 900, t, .04, .085, 1.6); } this.hiss(3800, sec, .5, .02, 1); }
+  sip() { this.hiss(1900, 0, .32, .12, 2.4); this.hiss(3100, .05, .26, .08, 3); this.tone(1320, .62, .5, .018, 'triangle'); this.hiss(420, .5, .09, .16, 1.2); }
+  /** Oranges halved and pressed on a lever. */
+  press() { this.duck(2.2, .4); for (const t of [0, .5, 1]) { this.hiss(700, t, .05, .34, 1); this.hiss(1300, t + .14, .26, .16, 1.4); this.tone(210, t + .1, .2, .05, 'triangle', this.world, .7); this.tone(1150, t + .4, .1, .02, 'triangle'); } }
+  crunch() { for (let b = 0; b < 3; b++) for (let i = 0; i < 9; i++) this.hiss(1500 + R() * 2600, .5 + b * .8 + i * .028 + R() * .012, .022, .20 * (1 - i / 11), 1.4); }
   click() { this.tone(1250, 0, .06, .05, 'triangle'); this.hiss(2600, 0, .02, .06, 2); }
 
   // what passes by
   tram(pan = 0) { const to = this.chain(1, pan, .15); for (const t of [0, .3, .6]) for (const [f, v] of [[784, .12], [1175, .07], [1976, .035], [3140, .012]]) this.tone(f, t, 1.1, v, 'sine', to); }
   horn(pan = 0, far = 0, kind = Math.floor(R() * 3)) { if (!this.c) return; const to = this.chain(1, pan, far), [a, b] = [[415, 523], [349, 440], [466, 587]][kind]; const beats = pick([[[0, .22]], [[0, .11], [.17, .28]], [[0, .09], [.14, .09], [.28, .2]]]); for (const [t, l] of beats) { const c = this.c, s = c.currentTime + t, g = c.createGain(), f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = .5; g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(.07, s + .01); g.gain.setValueAtTime(.07, s + l); g.gain.linearRampToValueAtTime(0, s + l + .03); g.connect(f).connect(to); for (const q of [a, b]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = q; o.connect(g); o.start(s); o.stop(s + l + .05); } } }
-  flutter() { for (let i = 0; i < 22; i++) this.hiss(700 + R() * 900, i * .045 + R() * .03, .06, .13 * Math.exp(-i * .07), .9, i % 3 ? this.world : this.echo); }
+  flutter() { for (let i = 0; i < 22; i++) this.hiss(700 + R() * 900, i * .045 + R() * .03, .06, .72 * Math.exp(-i * .07), .9, i % 3 ? this.world : this.echo); this.duck(1.4, .3); }
   gull(pan, far) { const to = this.chain(.09, pan, far), n = 2 + R() * 4 | 0; for (let i = 0; i < n; i++) { const t = i * (.24 + R() * .06), f = 1150 + R() * 250; this.tone(f, t, .2, .8, 'sawtooth', to, .62); this.tone(f * 1.5, t, .16, .25, 'triangle', to, .66); } }
   sparrow(pan, far) { const to = this.chain(.05, pan, far), n = 2 + R() * 6 | 0; for (let i = 0; i < n; i++) this.tone(3300 + R() * 1500, i * (.09 + R() * .06), .05, .8, 'sine', to, .75 + R() * .6); }
   dove(pan, far) { const to = this.chain(.12, pan, far); [[0, 470, .16], [.24, 520, .34], [.72, 455, .22]].forEach(([t, f, l]) => this.tone(f, t, l, .7, 'sine', to, .96)); }
@@ -68,7 +79,7 @@ export class Audio {
   /** Someone calls out: a street seller, a greeting, children. */
   call(pan, far) { const k = R(), m = R() < .6, f = (m ? 150 : 250) * (.9 + R() * .25); if (k < .35) this.voice([[0, f, .18], [.2, f * 1.34, .5], [.74, f * 1.26, .16], [.92, f * 1.12, .5]], .26, pan, far, 'aoia'); else if (k < .7) this.voice([[0, f * 1.2, .12], [.16, f * 1.05, .14], [.36, f * 1.3, .13], [.52, f, .22]], .17, pan, far, pick(['aeia', 'iaua', 'eoai'])); else this.voice([[0, f * 1.9, .1], [.14, f * 2.3, .12], [.3, f * 1.8, .1], [.44, f * 2.5, .2]], .10, pan, far, 'iaei'); }
   /** Heard now and then near the great mosque: a far voice, no words, a slow line that climbs and settles. */
-  minaret(far) { const f = 196, n = (t, r, l) => [t, f * r, l]; this.voice([n(0, 1, 1.1), n(1.15, 1.5, 2.6), n(3.8, 1.587, .3), n(4.1, 1.5, .3), n(4.4, 1.335, .5), n(4.95, 1.5, 2.2)], .20, .1, far, 'aaaoaa', 0); setTimeout(() => this.c && this.on && this.voice([n(0, 1.335, .7), n(.75, 1.26, .4), n(1.2, 1.335, .5), n(1.75, 1.26, .4), n(2.2, 1.06, .5), n(2.75, 1, 2.6)], .18, .1, far, 'aoaaaa', 0), 9000); }
+  minaret(far) { this.duck(19, .10); const f = 196, n = (t, r, l) => [t, f * r, l]; this.voice([n(0, 1, 1.1), n(1.15, 1.5, 2.6), n(3.8, 1.587, .3), n(4.1, 1.5, .3), n(4.4, 1.335, .5), n(4.95, 1.5, 2.2)], .34, .1, far, 'aaaoaa', 0); setTimeout(() => this.c && this.on && this.voice([n(0, 1.335, .7), n(.75, 1.26, .4), n(1.2, 1.335, .5), n(1.75, 1.26, .4), n(2.2, 1.06, .5), n(2.75, 1, 2.6)], .31, .1, far, 'aoaaaa', 0), 9000); }
   bark(pan, far) { const to = this.chain(.14, pan, far); for (let i = 0; i < 2 + R() * 3; i++) { this.tone(420, i * .33, .13, .7, 'sawtooth', to, .55); this.hiss(900, i * .33, .09, .5, 1, to); } }
 
   /** w: { dt, v, pedal, brake, coast, tram: {d, pan}, cars: [{d, pan, v, close}], ground, crowd, green, night, mosque, fountain, medina } */

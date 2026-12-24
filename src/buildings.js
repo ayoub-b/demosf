@@ -53,7 +53,9 @@ void facade(inout vec3 c){
   float damp=1.-smoothstep(.1,2.2,v+1.5*hn(vec2(u*.7,sd*30.))-.4);c*=mix(vec3(1.),vec3(.64,.60,.56),damp*.7);
   float bare=smoothstep(.0,.03,hn(vF*.45+sd*133.)*.7+hn(vF*2.6+sd*17.)*.22+hn(vF*9.)*.08-(.90-.13*age*age-.05*damp));c=mix(c,vec3(.42,.34,.27)*(.8+.4*hn(vF*24.)),bare*.85);
   vec3 base=c;
-  if(st>5.5){return;}
+  if(st>5.5){if(L>1.01){ // a blind wall between two houses: rough render, the floors showing through, patches of block and old paint
+    float fy=v/3.2,fl2=bx(fract(fy),0.,.09,wv/3.2),pt=smoothstep(.52,.60,hn(vF*.16+sd*70.)*.75+hn(vF*.9+sd*9.)*.25);c*=.90-.10*fl2;c=mix(c,vec3(.50,.45,.39)*(.85+.3*hn(vF*3.)),pt*.55*step(.35,fract(sd*31.)));vec2 bl=vec2(u*2.5+.5*step(.5,fract(v*2.5)),v*5.);float jt=max(1.-smoothstep(.03,.07,abs(fract(bl.x)-.5)),1.-smoothstep(.05,.12,abs(fract(bl.y)-.5)))*(1.-smoothstep(.1,.5,fv*5.));c*=1.-.22*jt*pt*step(.35,fract(sd*31.));
+    float px=abs(u-L*(.2+.6*fract(sd*53.)));c=mix(c,vec3(.42,.43,.42),bx(px,-1.,.055,w)*.9);c*=1.-.25*bx(px,.055,.13,w);}return;}
   if(st<-.5){
     if(st<-4.5){c*=.80+.25*smoothstep(.2,.7,hn(vec2(u*1.6,v*.05)))-.12*bx(fract(v/4.),0.,.02,wv);return;}
     if(st<-3.5){bool wide=abs(N.x)<.5;float a=wide?.10:.36,z=(u/L-a)/(1.-2.*a),fy=v/3.75,n=wide?9.:3.;c*=1.-.10*bx(fract(fy),0.,.03,wv);if(z>0.&&z<1.&&v>9.&&v<H-5.){vec2 q=vec2(fract(z*n),fract(fy));float cwd=L*(1.-2.*a)/n,g=bx(q.x,.07,.93,fu/cwd)*bx(q.y,.20,.88,fv/3.75),m=g*(1.-bx(abs(q.x-.5),-1.,.02,fu/cwd));vec2 id=vec2(floor(z*n),floor(fy));float r=hh(id+sd*31.),lod=smoothstep(.6,2.,max(fu,fv));c=mix(c*(1.-.25*(1.-g)*bx(q.y,.10,.20,.04)),mix(vec3(.05,.085,.11),vec3(.10,.15,.18),r),m*mix(1.,.8,lod));facRough=mix(.8,.12,m*(1.-lod));facEmit=vec3(1.,.8,.55)*uNight*m*step(.62,r)*.5;}
@@ -74,7 +76,7 @@ void facade(inout vec3 c){
   vec3 q=c,em=vec3(0.);float ro=pl.a,in0=0.;
   if(glass){float mu=bx(abs(x),cw*.5-.06,cw,w),sp=bx(y,0.,.75,wv);vec3 gl=mix(vec3(.02,.04,.055),vec3(.05,.08,.10),r);q=mix(gl,base*.6,max(mu,sp));ro=mix(.05,.5,max(mu,sp));in0=1.-max(mu,sp);em=night*lit*in0*.45;}
   else if(fl<.5){
-    bool shop=(deco||flats)&&fract(sd*7.)>.35&&L>6.,walk=shop&&deco&&H>13.5;
+    bool shop=(medina?fract(sd*7.)>.5&&L>4.5:(deco||flats)&&fract(sd*7.)>.35&&L>6.),walk=shop&&deco&&H>13.5;
     if(walk){ // a covered walk, three metres deep, with the shops at the back of it
       vec4 b=vec4(-cw*.5+.36,0.,cw*.5-.36,g-.75);float op=bx(x,b.x,b.z,w)*step(y,b.w-.35*smoothstep(b.z-.5,b.z,abs(x)));float kd=floor(fract(r*5.7)*8.),va=floor(fract(r*37.)*4.);
       if(op>0.){vec3 V3=rd;float tb=3.1/V3.z;vec2 e=vec2(x,y)+V3.xy*tb;float ty=V3.y>0.?(b.w-y)/max(V3.y,1e-4):-y/min(V3.y,-1e-4);vec3 o;float dz;
@@ -171,14 +173,16 @@ export function buildBuildings(scene, city, sky) {
       const ccw = area(r) > 0; // walls always face away from the building
       for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
         let [x1, z1, x2, z2] = [r[j], r[j + 1], r[i], r[i + 1]]; if (ccw === (ri > 0)) [x1, z1, x2, z2] = [x2, z2, x1, z1];
-        wall(t, x1, z1, x2, z2, 0, H + par, H + .5, b.seed, b.style, col);
-        const len = Math.hypot(x2 - x1, z2 - z1), n = b.style >= 0 && b.style < 4 && b.style !== 3 ? bays(b.style, len) : 0; if (n < 1 || ri) continue;
+        const len = Math.hypot(x2 - x1, z2 - z1); if (len < .05) continue; let low = 0; // how high the neighbour stands against this wall along its whole length
+        if (b.style >= 0 && b.style < 4 && !ri) { low = 99; const k = Math.max(2, Math.ceil(len / 2)), a = (z2 - z1) / len * .9, c = -(x2 - x1) / len * .9; for (let i = 0; i < k && low > 0; i++) { const f = (i + .5) / k; low = Math.min(low, city.roof(x1 + (x2 - x1) * f + a, z1 + (z2 - z1) * f + c)); } if (low >= H + par) continue; }
+        if (low > 2.5) { wall(t, x1, z1, x2, z2, low, H + par, H + .5, b.seed, 6, col); continue; } // a party wall: blind
+        wall(t, x1, z1, x2, z2, 0, H + par, H + .5, b.seed, b.style, col); const n = b.style >= 0 && b.style < 4 && b.style !== 3 ? bays(b.style, len) : 0; if (n < 1 || ri) continue;
         if (H > 7 && (b.style === 1 || b.style === 2) && len > 2) { const ux = (x2 - x1) / len, uz = (z2 - z1) / len, ox = uz, oz = -ux; ledge(t, x1, z1, x2, z2, ox, oz, H + .05, .30, .42, b.seed, col); if (b.style === 1) { ledge(t, x1, z1, x2, z2, ox, oz, GROUND[1] - .16, .18, .22, b.seed, col); if (H > 14) ledge(t, x1, z1, x2, z2, ox, oz, H - 3.3, .14, .16, b.seed, col); } }
         const cw = len / n, dx = (x2 - x1) / len, dz = (z2 - z1) / len, nx = dz, nz = -dx, yaw = Math.atan2(nx, -nz);
         if (b.style === 1 || b.style === 2) {
           const g = GROUND[b.style], top = Math.floor((H + .5 - g) / 3.2 + .1), solid = (b.seed * 23) % 1 >= .5;
           for (let c = 0; c < n; c++) {
-            const u = (c + .5) * cw, x = x1 + dx * u, z = z1 + dz * u;
+            const u = (c + .5) * cw, x = x1 + dx * u, z = z1 + dz * u; if (city.roof(x + nx * 1.6, z + nz * 1.6)) continue;
             if (Math.abs((c + Math.floor(b.seed * 3)) % 3 - 1) < .5) for (let f = 1; f <= top; f++) bal.push({ x, z, y: g + (f - 1) * 3.2, yaw, s: cw - .24, sy: 1, sz: 1, color: solid ? col.clone() : IRON, solid });
             for (let f = 1; f <= top; f++) if (rnd() < .07) units.push({ x: x + dx * cw * .36, z: z + dz * cw * .36, y: g + (f - 1) * 3.2 + .55, yaw, s: .95 });
             if ((b.seed * 7) % 1 > .35 && len > 6 && rnd() < .13) { const px = x + nx * 1.5, pz = z + nz * 1.5, q = city.nearestStreet(px, pz, e => e.kind <= 5, 30); if ((!q || q.d > q.edge.w / 2 + .9) && city.clearance(px, pz, 1.2) >= .9) { cafes.push({ x: px, z: pz, yaw: yaw + (rnd() - .5) * .3, s: 1 }); city.addSolid(px - dx * .6, pz - dz * .6, px + dx * .6, pz + dz * .6, .4); } }

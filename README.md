@@ -7,6 +7,7 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 ## What you can do
 
 - **Ride** anywhere in a 4.6 × 4.4 km area and find ten places. Pick one on the map and follow the painted line. Each place has something for your bike.
+- **Stop somewhere**: mint tea at a café table, a bench in the shade, orange juice or warm bread from a cart (E).
 - **Look around**: stroke the thirty cats, knock a football back to the players, ring at people, change the radio, slip past the traffic.
 - **Sit back** and let the bike visit the ten places by itself.
 - Any hour of the day, two cameras, photos, English, French and Arabic. Keyboard, touch and gamepad.
@@ -23,17 +24,20 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 | File | |
 |---|---|
 | `src/city.js` | decodes the map; street graph, routes, collisions |
-| `src/ground.js`, `src/buildings.js`, `src/sky.js` | streets and sea, 12,500 buildings, daylight |
+| `src/ground.js`, `src/buildings.js`, `src/sky.js` | streets and sea, the buildings, daylight |
 | `src/mosque.js`, `src/landmarks.js` | the Hassan II Mosque; the other monuments |
 | `src/civic.js` | Place Mohammed V (courthouse, Wilaya, post office, Grand Théâtre), the old town wall, the port |
 | `src/tramway.js`, `src/props.js`, `src/plants.js` | tram stops, wires and fences; lamps, parked cars and mopeds; trees |
+| `src/street.js` | shop goods on the pavement, vendors' carts, market stalls, flags |
 | `src/cars.js`, `src/people.js`, `src/life.js` | vehicles; people; everything that moves by itself |
-| `src/bike.js`, `src/rider.js`, `src/play.js` | the bike, its rider, and things to do |
+| `src/bike.js`, `src/rider.js`, `src/play.js`, `src/stops.js` | the bike, its rider, and things to do |
 | `src/audio.js`, `src/radio.js` | synthesised sound and music |
 | `src/surface.js`, `src/post.js`, `src/kit.js` | materials, image finishing, small tools |
-| `src/ui.js`, `src/map.js`, `src/words.js` | screens, maps, all texts in three languages |
+| `src/ui.js`, `src/map.js`, `src/words.js` | screens, maps, texts in three languages |
+| `src/talk.js` | what people say in Darija, notes on the streets |
 | `scripts/fetch_layer.py`, `scripts/build_city.py` | map layers from Overture Maps to `data/city.json` |
-| `scripts/build_textures.py`, `scripts/build_people.py`, `scripts/pack_people.mjs` | pictures and people in `assets/` |
+| `scripts/infill.mjs` | houses along the street fronts the map leaves empty; run after `build_city.py` |
+| `scripts/build_textures.py`, `scripts/build_people.py`, `scripts/plain_clothes.py`, `scripts/pack_people.mjs` | pictures and people in `assets/` |
 | `scripts/check.mjs` | browser tests: `node scripts/check.mjs [screenshot folder] [test names]` (needs Playwright) |
 
 To rebuild the map: `pip install pyarrow shapely`, run `fetch_layer.py <theme> <type> <folder>/<type>.parquet` for `buildings building`, `transportation segment`, `base water`, `base land`, `base land_use`, `base infrastructure`, then `build_city.py <folder>`.

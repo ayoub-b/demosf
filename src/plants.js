@@ -24,10 +24,10 @@ export function leafMat(time) {
 export function barkMat(name, sx, sy) { const o = { map: picture(name + '_c.webp', true), normalMap: picture(name + '_n.webp') }; return new THREE.MeshStandardMaterial({ ...o, roughness: .9 }); }
 
 /** Fronds of a date palm, crown at height H. */
-export function fronds(count, seg, H, wide = 1) {
+export function fronds(count, seg, H, wide = 1, long = 1) {
   const g = new Cards(), r = seeded(9);
   for (let i = 0; i < count; i++) {
-    const t = i / count, yaw = i * 2.39996 + r() * .3, up = 1.42 - t * 2.25 + (r() - .5) * .16, L = 3.5 + r() * .7 - (t < .15 ? .9 : 0), sag = 1.9 + t * .7, W = 1.02 * wide, out = V(Math.cos(yaw), 0, Math.sin(yaw)), side = V(-out.z, 0, out.x), P = [], tone = .72 + .42 * (1 - Math.abs(t - .35)) + (t > .9 ? .1 : 0);
+    const t = i / count, yaw = i * 2.39996 + r() * .3, up = 1.42 - t * 2.25 + (r() - .5) * .16, L = (3.5 + r() * .7 - (t < .15 ? .9 : 0)) * long, sag = (1.9 + t * .7) * long, W = 1.02 * wide, out = V(Math.cos(yaw), 0, Math.sin(yaw)), side = V(-out.z, 0, out.x), P = [], tone = .72 + .42 * (1 - Math.abs(t - .35)) + (t > .9 ? .1 : 0);
     for (let k = 0; k <= seg; k++) { const q = k / seg, h = Math.cos(up) * L * q * (1 - .12 * q), y = H + .15 + Math.sin(up) * L * q - sag * q * q * (.55 + .45 * Math.cos(up)); P.push(out.clone().multiplyScalar(.12 + h).setY(y)); }
     for (let k = 0; k < seg; k++) for (const s of [-1, 1]) {
       const at = (j, e) => { const q = j / seg, d = P[Math.min(seg, j + 1)].clone().sub(P[Math.max(0, j - 1)]).normalize(), nrm = side.clone().cross(d).normalize(); if (nrm.y < 0 && up < 1) nrm.negate(); const pos = P[j].clone().addScaledVector(side, s * e * W).addScaledVector(nrm, -e * .34 - e * q * .18); const nn = nrm.clone().addScaledVector(side, s * .5).add(pos.clone().sub(V(0, H - .6, 0)).normalize().multiplyScalar(.6)).normalize(); return [pos, nn, .505 + q * .487, .5 + s * e * .47, .35 + q * 1.6, tone * (.62 + .38 * q)]; };
@@ -36,8 +36,8 @@ export function fronds(count, seg, H, wide = 1) {
   }
   return g.build();
 }
-export function palmTrunk(H, n) {
-  const pts = [[.46, 0], [.36, .5], [.30, 1.6], [.27, H * .55], [.27, H - 1.1], [.36, H - .6], [.44, H - .15], [.34, H + .15], [.05, H + .4]].map(p => new THREE.Vector2(...p)), g = new THREE.LatheGeometry(pts, n), u = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * 1, p.getY(i) / 1.9); return g;
+export function palmTrunk(H, n, slim = 1) {
+  const pts = [[.46, 0], [.36, .5], [.30, 1.6], [.27, H * .55], [.27, H - 1.1], [.36, H - .6], [.44, H - .15], [.34, H + .15], [.05, H + .4]].map(p => new THREE.Vector2(p[0] * slim, p[1])), g = new THREE.LatheGeometry(pts, n), u = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * 1, p.getY(i) / 1.9); return g;
 }
 /** A street ficus: round head of overlapping sprays. */
 export function ficus(count, size) {
@@ -52,4 +52,10 @@ export function ficusTrunk(n) {
   const list = [], add = (pts, r0, r1) => { const c = new THREE.CatmullRomCurve3(pts), S = 6, g = new THREE.TubeGeometry(c, S, 1, n), p = g.attributes.position, u = g.attributes.uv, q = V(0, 0, 0); for (let i = 0; i <= S; i++) { const o = c.getPointAt(i / S), k = r0 + (r1 - r0) * i / S; for (let j = 0; j <= n; j++) { const m = i * (n + 1) + j; q.fromBufferAttribute(p, m).sub(o).multiplyScalar(k * (1 + (i === 0 ? .25 * Math.sin(j / n * 12.57) ** 2 : 0))).add(o); p.setXYZ(m, q.x, q.y, q.z); u.setXY(m, j / n, i / S * 1.6); } } list.push(g.toNonIndexed()); };
   add([V(0, -.05, 0), V(.03, 1, .02), V(-.02, 2.3, 0), V(.02, 3, 0)], .21, .15); for (let i = 0; i < 5; i++) { const a = i * 1.257 + .4, c = Math.cos(a), s = Math.sin(a); add([V(0, 2.35 + i * .06, 0), V(c * .35, 2.9, s * .35), V(c * .95, 3.6 + i % 2 * .3, s * .95), V(c * 1.35, 4.4 + i % 2 * .4, s * 1.35)], .10, .03); }
   const g = new THREE.BufferGeometry(); for (const [k, n2] of [['position', 3], ['normal', 3], ['uv', 2]]) g.setAttribute(k, new THREE.Float32BufferAttribute(list.flatMap(q => [...q.attributes[k].array]), n2)); return g;
+}
+
+/** One metre of clipped hedge, .9 high: leaf sprays over a dark core. */
+export function hedge(n) {
+  const g = new Cards(), r = seeded(5); for (let i = 0; i < n; i++) { const f = i % 5, u = r() - .5, v = r(), o = f < 2 ? V(.36, .1 + v * .8, u) : f < 4 ? V(-.36, .1 + v * .8, u) : V((v - .5) * .7, .92, u), N = f < 2 ? V(1, .3, 0) : f < 4 ? V(-1, .3, 0) : V(0, 1, 0), k = N.clone().add(V(r() - .5, r() - .5, r() - .5)).normalize(), x = V(r() - .5, r() - .5, r() - .5).cross(k).normalize(), z = k.clone().cross(x), S = .3 + r() * .12, t = .5 + .5 * o.y; const c = (p, q) => [o.clone().addScaledVector(x, p * S).addScaledVector(z, q * S), N, .25 + p * .245, .5 + q * .49, .15, t]; g.quad(c(-1, -1), c(1, -1), c(1, 1), c(-1, 1)); }
+  const d = [V(-.34, 0, -.5), V(.34, 0, -.5), V(.34, .88, -.5), V(-.34, .88, -.5), V(-.34, 0, .5), V(.34, 0, .5), V(.34, .88, .5), V(-.34, .88, .5)], q = (a, b, c, e, n) => g.quad(...[a, b, c, e].map(k => [d[k], n, .25, .5, 0, .3])); q(1, 5, 6, 2, V(1, 0, 0)); q(4, 0, 3, 7, V(-1, 0, 0)); q(3, 2, 6, 7, V(0, 1, 0)); return g.build();
 }
