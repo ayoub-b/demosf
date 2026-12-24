@@ -8,9 +8,9 @@ float gn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(gh(i)
 float joint(vec2 p,float w){vec2 f=abs(fract(p)-.5),a=fwidth(p);float fade=1.-smoothstep(.15,.6,max(a.x,a.y));return fade*max(smoothstep(.5-w-a.x,.5,f.x),smoothstep(.5-w-a.y,.5,f.y));}`;
 // picture, metres it covers, and what happens on top. w = place in metres, c = colour, h = height-ish value of the picture
 const LOOK = {
-  land: ['cement', 6, 'c*=.80+.34*gn(w*.07);c=mix(c,c*vec3(1.08,.96,.80),smoothstep(.55,.85,gn(w*.045+9.))*.6);c*=1.-.3*smoothstep(.62,.7,gn(w*.21+40.));'], dirt: ['sand', 4, ''],
+  land: ['cement', 6, 'c*=.80+.34*gn(w*.07);c=mix(c,c*vec3(1.08,.96,.80),smoothstep(.55,.85,gn(w*.045+9.))*.6);c*=1.-.3*smoothstep(.62,.7,gn(w*.21+40.));'], bed: ['sand', 2.2, 'c=(mix(vec3(dot(c,vec3(.33))),c,.35)*.45+.30)*(.9+.14*gn(w*.3)+.12*gn(w*23.));'], dirt: ['sand', 4, ''],
   asphalt: ['asphalt', 4, 'c=mix(vec3(.05),c,.72)*2.1*(.84+.32*gn(w*.07));c*=1.-.22*smoothstep(.62,.66,gn(w*.19+40.));c*=1.-.35*smoothstep(.70,.9,gn(w*vec2(.9,.9)+7.))*smoothstep(.5,.7,gn(w*.05));'],
-  paving: ['slabs', 2.4, 'c*=.84+.3*gn(w*.16);c*=1.-.25*smoothstep(.66,.8,gn(w*1.3+20.));'], setts: ['setts', 2.4, 'c*=.85+.28*gn(w*.12);'],
+  paving: ['slabs', 2.4, 'c=mix(vec3(dot(c,vec3(.34,.40,.26))),c,.5);c*=.84+.3*gn(w*.16);c*=1.-.25*smoothstep(.66,.8,gn(w*1.3+20.));'], setts: ['setts', 2.4, 'c*=.85+.28*gn(w*.12);'],
   plaza: ['esplanade', 12, 'c*=.88+.2*gn(w*.09);c*=.93+.12*gn(w*.9);'], green: ['grass', 2, 'c*=.75+.5*gn(w*.16);c=mix(c,c*vec3(1.5,1.15,.8),smoothstep(.55,.85,gn(w*.05+3.))*.6);'], pitch: ['grass', 2, 'c*=.95+.2*step(.5,fract(w.x/11.));'],
   kerb: ['plaster', 3, 'c*=vec3(.62,.59,.54)*(.85+.3*gn(w*.8));c*=1.-.35*smoothstep(.95,.98,fract(vS.x));'], line: ['asphalt', 4, 'float wear=smoothstep(.30,.62,gn(w*2.3)*.55+gn(w*9.)*.35+gn(w*.3)*.2);c=mix(c*2.,vec3(.62,.60,.55)*(.8+c*2.4),wear);'], plain: ['asphalt', 4, ''] };
 let night = { value: 0 }; const flat = { depthWrite: false };
@@ -56,7 +56,7 @@ export function buildGround(scene, city, time, dark) {
   const area = (k, color, det) => { const f = new Flat(); for (const p of city.ground[k] || []) f.poly(p); put(f, groundMat(color, det)); };
   area('dirt', '#ffffff', 'dirt'); area('plaza', '#ffffff', 'plaza'); area('green', '#ffffff', 'green'); area('pitch', '#e8ffe8', 'pitch'); area('parking', '#ffffff', 'asphalt'); area('pool', '#3aa9c4', 'plain');
 
-  for (const k of ['side', 'kerb', 'foot', 'ped', 'lane', 'road', 'line', 'zebra', 'rail', 'bed']) L[k] = new Flat();
+  for (const k of ['side', 'kerb', 'foot', 'ped', 'lane', 'road', 'line', 'zebra', 'rail', 'bed', 'edge', 'slot']) L[k] = new Flat();
   const deg = city.adj.map(l => l.filter(e => e.kind <= 4).length);
   const rad = new Float32Array(city.adj.length), sid = new Float32Array(city.adj.length), kin = new Uint8Array(city.adj.length).fill(9);
   for (const e of city.edges) {
@@ -76,11 +76,11 @@ export function buildGround(scene, city, time, dark) {
     const s = city.nearestStreet(x, z, e => e.kind <= 3 && e.w > 5, 30); if (!s || s.d > 4) continue; const p = s.edge.path.at(s.s), w = s.edge.w / 2 - .4;
     for (let o = -w + .25; o < w; o += 1) { const cx = s.x - p.dz * o, cz = s.z + p.dx * o; L.zebra.ribbon([cx - p.dx * 1.5, cz - p.dz * 1.5, cx + p.dx * 1.5, cz + p.dz * 1.5], .25); }
   }
-  for (const t of city.trams) { L.bed.ribbon(t.pts, 1.45); for (const o of [-.75, .75]) L.rail.ribbon(t.pts, .05 - o, .05 + o); }
+  for (const t of city.trams) { L.edge.ribbon(t.pts, 2.0); L.bed.ribbon(t.pts, 1.72); for (const o of [-.75, .75]) { L.slot.ribbon(t.pts, .06 - o, .06 + o); L.rail.ribbon(t.pts, .028 - o, .028 + o); } }
   const steel = new Flat(); for (const t of city.rails) { L.bed.ribbon(t.pts, 1.9); for (const o of [-.75, .75]) steel.ribbon(t.pts, .06 - o, .06 + o); }
   put(L.side, groundMat('#fff8ee', 'paving')); put(L.foot, groundMat('#fff4e4', 'paving')); put(L.ped, groundMat('#fff0dc', 'setts')); put(L.kerb, groundMat('#ffffff', 'kerb'));
   put(L.lane, groundMat('#f4ece0', 'setts')); put(L.road, groundMat('#ffffff', 'asphalt')); put(L.line, groundMat('#ffffff', 'line')); put(L.zebra, groundMat('#ffffff', 'line'));
-  put(L.bed, groundMat('#e8e0d4', 'setts')); put(L.rail, groundMat('#c9c9cc', 'plain', { metalness: .9 })); put(steel, groundMat('#c9c9cc', 'plain', { metalness: .9 }));
+  put(L.edge, groundMat('#c9c8c6', 'kerb')); put(L.bed, groundMat('#d2c6b6', 'bed')); put(L.slot, groundMat('#2c2a29', 'plain')); put(L.rail, groundMat('#c9c9cc', 'plain', { metalness: .9 })); put(steel, groundMat('#c9c9cc', 'plain', { metalness: .9 }));
 
   // a soft dark hem where walls meet the ground
   const hem = new Flat(500);

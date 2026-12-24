@@ -4,6 +4,7 @@ import { Shape, paint } from './kit.js';
 import { groundMat } from './ground.js';
 import { buildMosque, slab, strip, rect, move, hip as greenHip, arch as horseshoe, spandrel, column } from './mosque.js';
 import { Parts, surface, picture, twin } from './surface.js';
+import { buildCivic } from './civic.js';
 import { insideRings, seeded } from './city.js';
 const D = Math.PI / 180;
 
@@ -30,7 +31,7 @@ const textures = () => ({
 export function buildLandmarks(scene, city, time, night) {
   const T = textures(), root = new THREE.Group(); scene.add(root); const mats = {};
   const std = (k, o) => mats[k] ||= new THREE.MeshStandardMaterial({ roughness: .82, ...o });
-  const stone = weather(std('stone', { color: '#d9c9ab' })), white = weather(std('white', { color: '#ece7dc' })), tile = std('tile', { map: T.tiles, roughness: .62, envMapIntensity: .5 }), glass = std('glass', { color: '#33505c', roughness: .08, metalness: .3 }), painted = weather(paint());
+  const stone = weather(std('stone', { color: '#d9c9ab' })), white = weather(std('white', { color: '#ece7dc' })), tile = std('tile', { map: T.tiles, roughness: .62, envMapIntensity: .5 }), glass = std('glass', { color: '#33505c', roughness: .08, metalness: .3 }), painted = weather(paint()), ochre = weather(std('ochre', { color: '#e0b884' }));
   const site = (x, z, deg) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = -deg * D; root.add(g); return g; };
   const mesh = (g, geo, mat, x = 0, y = 0, z = 0, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; m.renderOrder = 10; g.add(m); return m; };
   /** A box whose sides repeat a picture `uw` metres wide and `uh` high (0: stretched once). */
@@ -55,8 +56,8 @@ export function buildLandmarks(scene, city, time, night) {
     const laser = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 2600, 6).translate(0, 1300, 0), new THREE.MeshBasicMaterial({ color: '#7dffb0', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); laser.position.set(-1186, 211, -1440); laser.rotation.set(0, 0, -86 * D); laser.renderOrder = 30; root.add(laser); root.userData.laser = laser;
   }
   { // Clock tower and the gate to the old medina
-    const g = site(262, -214, 20); clad(g, 6.4, 17, 6.4, white, 0, 0, 0, 0); const s = new Shape(); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; for (let i = -1; i <= 1; i++) s.box(1.25, 1.5, .5, { at: [Math.cos(a) * 3 - Math.sin(a) * i * 2.3, 17.7, Math.sin(a) * 3 + Math.cos(a) * i * 2.3], rot: [0, -a + Math.PI / 2, 0], color: '#f3efe6' }); }
-    s.box(6.9, .5, 6.9, { at: [0, 11, 0], color: '#e3d8c2' }).box(6.9, .4, 6.9, { at: [0, 5.4, 0], color: '#e3d8c2' }).box(4, 3.4, 4, { at: [0, 18.7, 0], color: '#f3efe6' }).ball(2.1, { at: [0, 20.6, 0], color: '#f7f4ec' }, 16).cyl(.08, .12, 3, 6, { at: [0, 23.6, 0], color: '#c79b3a' }); mesh(g, s.build(), painted);
+    const g = site(262, -214, 20); clad(g, 6.4, 17, 6.4, ochre, 0, 0, 0, 0); const s = new Shape(); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; for (let i = -1; i <= 1; i++) s.box(1.25, 1.5, .5, { at: [Math.cos(a) * 3 - Math.sin(a) * i * 2.3, 17.7, Math.sin(a) * 3 + Math.cos(a) * i * 2.3], rot: [0, -a + Math.PI / 2, 0], color: '#e6c698' }); }
+    s.box(6.9, .5, 6.9, { at: [0, 11, 0], color: '#c99a62' }).box(6.9, .4, 6.9, { at: [0, 5.4, 0], color: '#c99a62' }).box(4, 3.4, 4, { at: [0, 18.7, 0], color: '#e6c698' }).ball(2.1, { at: [0, 20.6, 0], color: '#efe0c4' }, 16).cyl(.08, .12, 3, 6, { at: [0, 23.6, 0], color: '#c79b3a' }); mesh(g, s.build(), painted);
     for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2, f = mesh(g, new THREE.CircleGeometry(1.9, 32), std('clock', { map: T.clock, emissiveMap: T.clock, emissive: '#fff', emissiveIntensity: 0 }), Math.sin(a) * 3.24, 13.9, Math.cos(a) * 3.24, a); f.castShadow = false; } root.userData.clock = mats.clock; solid(262, -214, 20, 6.4, 6.4);
   }
   { // The Zevaco globe, United Nations Square: a walk-through ball of blue lattice
@@ -83,7 +84,6 @@ export function buildLandmarks(scene, city, time, night) {
     const s = new Shape().cyl(12, 12.4, .8, 48, { at: [0, .4, 0], color: '#d9c7a6' }).cyl(4.4, 4.8, 1.5, 32, { at: [0, .75, 0], color: '#e2d2b4' }).cyl(.7, 1, 2.6, 16, { at: [0, 2, 0], color: '#e2d2b4' }).cyl(2.4, .7, .6, 24, { at: [0, 3.2, 0], color: '#e2d2b4' }); mesh(g, s.build(), painted);
     const w = new THREE.Mesh(new THREE.CircleGeometry(11.5, 48).rotateX(-Math.PI / 2), std('pond', { color: '#2f8297', roughness: .1 })); w.position.y = .83; w.renderOrder = 11; g.add(w); root.userData.jets = [x, z];
     for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283, b = (i + 1) / 16 * 6.283; city.addSolid(x + Math.cos(a) * 12.2, z + Math.sin(a) * 12.2, x + Math.cos(b) * 12.2, z + Math.sin(b) * 12.2); }
-    const t = site(80, 488, 21); { const b = new Parts(), v = (x, y) => new THREE.Vector2(x, y); b.add('stone', slab(rect(8, 44), [-1.5, 0, 1.5].map(x => rect(.7, 24, x, 7)), .8)); for (const x of [-1.5, 0, 1.5]) b.box('dark', .8, 24, .1, x, 19, .7); for (let k = 0; k < 8; k++) b.box('stone', 4, .25, .3, 0, 9 + k * 3, .35); for (const x of [-3.7, 3.7]) b.box('stone', .7, 44, .3, x, 22, -.14); b.add('tint', strip([v(-2.7, 5), v(-2.7, 32), v(2.7, 32), v(2.7, 5)], .4, .2)).box('stone', 8.3, 1.2, .3, 0, .6, -.15); b.put(t, WALL, [0, 1, 2, 3].map(i => new THREE.Matrix4().makeRotationY(i * Math.PI / 2).multiply(new THREE.Matrix4().makeTranslation(0, 0, -4)))); } const c = new Shape().box(9, .8, 9, { at: [0, 34, 0], color: '#d9b98c' }).box(9, .8, 9, { at: [0, 44, 0], color: '#d9b98c' }).box(5.6, 5, 5.6, { at: [0, 47, 0], color: '#f3efe6' }).box(6.4, .5, 6.4, { at: [0, 49.6, 0], color: '#17694c' }).cyl(.1, .15, 6, 6, { at: [0, 52.5, 0], color: '#555' }); mesh(t, c.build(), painted); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; mesh(t, new THREE.CircleGeometry(2.5, 32), mats.clock, Math.sin(a) * 4.06, 39, Math.cos(a) * 4.06, a).castShadow = false; }
   }
   { // Sacré-Cœur: white concrete, half Gothic, half Art Deco
     const X = -417, Z = 423, A = 115, g = site(X, Z, A), v = (x, y) => new THREE.Vector2(x, y), M4 = THREE.Matrix4, H = Math.PI / 2, C = { ...WALL, glass: std('stained', { map: T.stained, emissiveMap: T.stained, emissive: '#fff', emissiveIntensity: 0, roughness: .25, side: THREE.DoubleSide }), door: std('oak', { color: '#3c281b', roughness: .6 }) }; root.userData.stained = C.glass;
@@ -102,16 +102,14 @@ export function buildLandmarks(scene, city, time, night) {
   { // The little concrete dome in the Arab League Park
     const g = site(-424, 594, 0), s = new Shape(); s.add(new THREE.SphereGeometry(12, 32, 10, 0, 7, 0, 1.05), { at: [0, -2.2, 0], color: '#eee7da' }); for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283; s.box(.7, 4.2, 1.4, { at: [Math.cos(a) * 10.6, 2, Math.sin(a) * 10.6], rot: [0, -a, 0], color: '#eee7da' }); } s.torus(10.6, .4, { rot: [Math.PI / 2, 0, 0], at: [0, 4, 0], color: '#2b6fb3' }, 6, 48); painted.side = THREE.DoubleSide; mesh(g, s.build(), painted);
   }
-  for (const [x, z, a, f] of [[-1166, 935, 84, 1], [-1120, 933, -82, -1]]) { // the slanted crowns of the Twin Center
-    const g = site(x, z, a), w = 27, p = new THREE.BufferGeometry(), h = 13, q = w / 2, a0 = f > 0 ? h : 2, a1 = f > 0 ? 2 : h, V = [[-q, 0, -q], [q, 0, -q], [q, 0, q], [-q, 0, q], [-q, a0, -q], [q, a0, -q], [q, a1, q], [-q, a1, q]]; p.setAttribute('position', new THREE.Float32BufferAttribute(V.flat(), 3)); p.setIndex([4, 7, 6, 4, 6, 5, 0, 4, 5, 0, 5, 1, 3, 2, 6, 3, 6, 7, 0, 3, 7, 0, 7, 4, 1, 5, 6, 1, 6, 2]); mesh(g, p.toNonIndexed(), std('crown', { color: '#c7b79c', side: THREE.DoubleSide }), 0, 115.5, 0).geometry.computeVertexNormals();
-  }
+  const civic = buildCivic(root, city, night, WALL);
   { // Boats in the marina
     const r = seeded(21), hull = new Shape().box(2.6, 1, 7, { at: [0, .4, 0], tint: 1 }).cone(1.3, 2.6, 4, { at: [0, .4, -4.7], rot: [-Math.PI / 2, Math.PI / 4, 0], scale: [1.38, 1, .55], tint: 1 }).box(1.8, .8, 2.6, { at: [0, 1.2, .6], color: '#e9eef0' }).box(1.84, .35, 2, { at: [0, 1.3, .4], color: '#1d2b36' }).cyl(.06, .08, 11, 6, { at: [0, 6.2, -1], color: '#e8e8e4' }).cyl(.05, .05, 4.4, 5, { at: [0, 2.3, 1.1], rot: [Math.PI / 2, 0, 0], color: '#e8e8e4' }).box(.26, .3, 4.2, { at: [0, 2.55, 1.1], color: '#2b5c94' }).build();
     const spots = []; for (let i = 0; i < 1500 && spots.length < 90; i++) { const x = 160 + r() * 330, z = -1230 + r() * 520; if (city.inSea(x, z) && city.clearance(x, z, 9) >= 7 && spots.every(s => Math.hypot(s[0] - x, s[1] - z) > 8)) spots.push([x, z, r()]); }
     const m = new THREE.InstancedMesh(hull, painted, spots.length), o = new THREE.Object3D(), c = new THREE.Color(); spots.forEach(([x, z, k], i) => { o.position.set(x, 0, z); o.rotation.set(0, .7 + (k < .5 ? Math.PI : 0), 0); o.scale.setScalar(.8 + k * .8); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.set(['#f7f7f4', '#24507e', '#f7f7f4', '#a5332b', '#dfe6e8'][Math.floor(k * 50) % 5])); }); m.renderOrder = 10; m.castShadow = true; root.add(m);
   }
   { const m = new THREE.Matrix4(), v = new THREE.Vector3(), fine = []; root.updateMatrixWorld(true); root.traverse(o => { if (o.userData.fine) { if (o.isInstancedMesh) { v.copy(o.boundingSphere.center); } else { o.geometry.computeBoundingSphere(); v.copy(o.geometry.boundingSphere.center); } v.applyMatrix4(o.matrixWorld); fine.push([o, v.x, v.z]); } }); root.userData.near = (x, z, k) => { for (const [o, X, Z] of fine) o.visible = Math.hypot(X - x, Z - z) < 420 * k; }; }
-  root.traverse(o => o.layers.enable(1)); root.userData.update = () => { const n = night.value; mats.clock.emissiveIntensity = n * .9; mats.lat.emissiveIntensity = n * .8; mats.stained.emissiveIntensity = n * 1.3; root.userData.stall.emissiveIntensity = n * .7; root.userData.laser.material.opacity = n * .28; };
+  root.traverse(o => o.layers.enable(1)); root.userData.update = () => { const n = night.value; civic.userData.theatre.emissiveIntensity = n * .9; mats.clock.emissiveIntensity = n * .9; mats.lat.emissiveIntensity = n * .8; mats.stained.emissiveIntensity = n * 1.3; root.userData.stall.emissiveIntensity = n * .7; root.userData.laser.material.opacity = n * .28; };
   return root.userData;
 }
 

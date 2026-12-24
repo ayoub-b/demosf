@@ -49,6 +49,7 @@ export class City {
     this.adj = Array.from({ length: this.nodes.length / 2 }, () => []);
     for (const e of this.edges) { this.adj[e.a].push(e); this.adj[e.b].push(e); }
     this.buildings = d.buildings.map(([h, style, seed, rings]) => ({ h: h / 10, style, seed: seed / 256, rings: rings.map(decode) }));
+    for (const [ids, o] of SPECIAL) for (const i of ids) Object.assign(this.buildings[i], o);
     this.ground = Object.fromEntries(Object.entries(d.ground).map(([k, v]) => [k, v.map(p => p.map(decode))]));
     const pt = l => l.map(p => [p[0] / 10, p[1] / 10]);
     for (const k of ['trees', 'signals', 'crossings', 'fountains', 'stops']) this[k] = pt(d[k]);
@@ -56,7 +57,7 @@ export class City {
     this.trams = d.trams.map(l => new Path(decode(l))); this.rails = d.rails.map(l => new Path(decode(l)));
 
     this.solid = new Grid(16); this.streets = new Grid(50);
-    for (const b of this.buildings) for (const r of b.rings) this.addSolidRing(r);
+    for (const b of this.buildings) if (!b.skip) for (const r of b.rings) this.addSolidRing(r);
     for (const p of this.ground.sea || []) for (const r of p) this.addSolidRing(r);
     for (const w of this.walls) for (let i = 2; i < w.pts.length; i += 2) this.addSolid(w.pts[i - 2], w.pts[i - 1], w.pts[i], w.pts[i + 1], .15);
     for (const e of this.edges) for (let i = 2; i < e.pts.length; i += 2) this.streets.addSegment(e.pts[i - 2], e.pts[i - 1], e.pts[i], e.pts[i + 1], [e, i], 0);
@@ -71,6 +72,12 @@ export class City {
     this.main = Uint8Array.from(seen, c => +(c === best));
   }
   inSea(x, z) { return this.ground.sea.some(p => insideRings(x, z, p)); }
+  /** Would something r metres thick standing from (x1, z1) to (x2, z2) leave every street open? */
+  open(x1, z1, x2 = x1, z2 = z1, r = .2) {
+    const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / .8)); let ok = true;
+    for (let i = 0; i <= n && ok; i++) { const x = x1 + (x2 - x1) * i / n, z = z1 + (z2 - z1) * i / n; this.streets.near(x, z, 9, ([e, k]) => { if (ok && e.kind <= 6 && closest(x, z, e.pts[k - 2], e.pts[k - 1], e.pts[k], e.pts[k + 1]).d < (e.kind < 5 ? e.w / 2 : Math.min(e.w / 2, 1.6)) + r + .12) ok = false; }); }
+    return ok;
+  }
   /** Distance to the nearest wall, up to r. */
   clearance(x, z, r) { let d = r; this.solid.near(x, z, r, s => { d = Math.min(d, closest(x, z, s[0], s[1], s[2], s[3]).d - s[4]); }); return d; }
   nearestStreet(x, z, ok = () => true, max = 400) {
@@ -107,3 +114,6 @@ const clean = p => { const o = [p[0], p[1]]; for (let i = 2; i < p.length; i += 
 
 /** Repeatable randomness, so the city is the same city every time. */
 export const seeded = s => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+/** Buildings known from photographs: places in the list, and what sets them apart. Style -1 is a plain wall that src/civic.js dresses, -4 the Twin Center, -5 bare concrete. */
+const SPECIAL = [[[7043], { style: -1, h: 12.4, color: '#e9e2d4' }], [[7035], { style: -1, h: 13.4, color: '#d9cfc0' }], [[7014, 7015], { style: -1, h: 13.8, color: '#b5503e' }], [[7029, 7030, 7033], { style: -1, h: 11.6, color: '#eae4d8' }], [[7018], { style: 2, h: 36 }], [[7150], { style: 2, h: 30, color: '#4a6660' }], [[7021, 7022, 7023, 7024, 7025, 7026, 7027, 7028, 7031, 7032], { skip: true }], [[3405, 3446], { style: -4, color: '#f3f0e8' }], [[8463, 8464, 8465, 8466, 8468, 8469, 8470, 8471, 8472], { style: -5, h: 44, color: '#bdb3a4' }]];

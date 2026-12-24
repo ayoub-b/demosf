@@ -6,9 +6,9 @@ import { Shape, Scatter, paint } from './kit.js';
 import { picture } from './surface.js';
 
 const PAL = [
-  ['#f3efe6', '#ece4d4', '#f6f3ec', '#e4d9c6', '#e9dfd0', '#dfe4e4'],  // medina: lime wash
-  ['#e9e3d6', '#e3d9c6', '#ece8de', '#dccfb6', '#e2d8c8', '#d8ccb8'],  // centre: the white city
-  ['#efe6d6', '#e5d2b8', '#dcc0a0', '#f1ece3', '#d9b596', '#e8dccb', '#cfd3cf'],
+  ['#f8f6f1', '#f4f0e8', '#fbfaf6', '#f2ece0', '#f6f3ec', '#eef2f1', '#f0d9b4', '#f7f4ee'],  // medina: lime wash
+  ['#f5f2ea', '#f1ecdf', '#f8f6f0', '#ece4d2', '#f3eee4', '#e8dcc6', '#f7f4ec'],  // centre: the white city
+  ['#f4eee2', '#efe3cf', '#e6cdac', '#f7f3ea', '#e9c9a4', '#f2e9db', '#e4e6e2', '#f6f1e7'],
   ['#a9b7bf', '#c9c2b4', '#8fa3b0', '#b7b9b5'], ['#b9bdbd', '#a7b2b8', '#c4b8a4', '#9fb0ae'], ['#f4efe6', '#efe3cf', '#e9d3b9', '#f5f2ec']];
 const BAY = [3.9, 3.2, 3.4, 1.6, 6, 4], GROUND = [3.2, 4.4, 3.9, 4.5, 3.2, 3.2];
 export const bays = (style, len) => Math.floor(len / BAY[style]);
@@ -48,12 +48,19 @@ void facade(inout vec3 c){
   vec3 N=normalize(vWn),T=vec3(-N.z,0.,N.x),V=normalize(vP-cameraPosition);rd=vec3(dot(V,T),V.y,max(-dot(V,N),.06));sl=vec3(dot(uSun,T),uSun.y,dot(uSun,N));
   float fu=fwidth(u),fv=fwidth(v),w=max(fu,.004)*.8,wv=max(fv,.004)*.8;
   // weather: rain streaks from the parapet, damp and soot at the foot, patches where the render has come off
-  c*=pl.rgb/.9;facN=vec3(pn.xy*near,1.);c*=.86+.2*hn(vF*.22+sd*50.);
-  float age=.35+.65*fract(sd*41.),streak=hn(vec2(u*2.3+sd*90.,v*.07))*hn(vec2(u*7.+sd*30.,v*.15));c*=1.-(.55*age*smoothstep(.28,.62,streak)*smoothstep(H-9.,H,v));c=mix(c,c*vec3(.80,.74,.66),age*.55*smoothstep(.42,.75,hn(vec2(u*.8+sd*70.,v*.13))));
-  float damp=1.-smoothstep(.1,2.2,v+1.5*hn(vec2(u*.7,sd*30.))-.4);c*=mix(vec3(1.),vec3(.58,.54,.50),damp*.8);
-  float bare=smoothstep(.0,.03,hn(vF*.45+sd*133.)*.7+hn(vF*2.6+sd*17.)*.22+hn(vF*9.)*.08-(.86-.13*age*age-.05*damp));c=mix(c,vec3(.42,.34,.27)*(.8+.4*hn(vF*24.)),bare*.85);
+  c*=pl.rgb/.9;facN=vec3(pn.xy*near,1.);c*=.92+.12*hn(vF*.22+sd*50.);
+  float age=.35+.65*fract(sd*41.),streak=hn(vec2(u*2.3+sd*90.,v*.07))*hn(vec2(u*7.+sd*30.,v*.15));c*=1.-(.38*age*smoothstep(.28,.62,streak)*smoothstep(H-9.,H,v));c=mix(c,c*vec3(.80,.74,.66),age*.34*smoothstep(.42,.75,hn(vec2(u*.8+sd*70.,v*.13))));
+  float damp=1.-smoothstep(.1,2.2,v+1.5*hn(vec2(u*.7,sd*30.))-.4);c*=mix(vec3(1.),vec3(.64,.60,.56),damp*.7);
+  float bare=smoothstep(.0,.03,hn(vF*.45+sd*133.)*.7+hn(vF*2.6+sd*17.)*.22+hn(vF*9.)*.08-(.90-.13*age*age-.05*damp));c=mix(c,vec3(.42,.34,.27)*(.8+.4*hn(vF*24.)),bare*.85);
   vec3 base=c;
   if(st>5.5){return;}
+  if(st<-.5){
+    if(st<-4.5){c*=.80+.25*smoothstep(.2,.7,hn(vec2(u*1.6,v*.05)))-.12*bx(fract(v/4.),0.,.02,wv);return;}
+    if(st<-3.5){bool wide=abs(N.x)<.5;float a=wide?.10:.36,z=(u/L-a)/(1.-2.*a),fy=v/3.75,n=wide?9.:3.;c*=1.-.10*bx(fract(fy),0.,.03,wv);if(z>0.&&z<1.&&v>9.&&v<H-5.){vec2 q=vec2(fract(z*n),fract(fy));float cwd=L*(1.-2.*a)/n,g=bx(q.x,.07,.93,fu/cwd)*bx(q.y,.20,.88,fv/3.75),m=g*(1.-bx(abs(q.x-.5),-1.,.02,fu/cwd));vec2 id=vec2(floor(z*n),floor(fy));float r=hh(id+sd*31.),lod=smoothstep(.6,2.,max(fu,fv));c=mix(c*(1.-.25*(1.-g)*bx(q.y,.10,.20,.04)),mix(vec3(.05,.085,.11),vec3(.10,.15,.18),r),m*mix(1.,.8,lod));facRough=mix(.8,.12,m*(1.-lod));facEmit=vec3(1.,.8,.55)*uNight*m*step(.62,r)*.5;}
+      if(v>H-7.&&v<H-2.5&&wide)c=mix(c,vec3(.13,.03,.16),bx(u/L,.0,1.,.002)*step(.5,sd));return;}
+    float bay=5.,X=(fract(u/bay)-.5)*bay,rr=hh(vec2(floor(u/bay),sd*41.));c*=.62-.22*smoothstep(1.,4.6,v)*step(v,5.4);
+    if(v<5.4){float dr=bx(X,-.95,.95,w)*bx(v,-1.,3.1,wv),fr=bx(X,-1.12,1.12,w)*bx(v,-1.,3.3,wv);vec3 dc=rr<.5?vec3(.16,.09,.05):vec3(.05,.07,.09);dc*=1.-.5*bx(abs(X),-1.,.03,w);c=mix(c,vec3(.55,.52,.47),fr);c=mix(c,dc,dr);facRough=mix(.85,.25,dr*step(.5,rr));facEmit=vec3(1.,.72,.42)*uNight*(.10+.5*dr*step(.5,rr));}
+    return;}
   if(st>3.5&&st<4.5){float cor=sin(u*14.)*(1.-smoothstep(.1,.5,fu));c*=.86+.12*cor;facN.x+=.5*cos(u*14.)*(1.-smoothstep(.1,.5,fu));float n=max(1.,floor(L/6.)),cw=L/n,x=fract(u/cw)*cw-cw*.5;float d=bx(x,-1.8,1.8,w)*bx(v,-1.,4.,wv)*step(.6,hh(vec2(floor(u/cw),sd*99.)));c=mix(c,vec3(.17,.23,.26)*(.85+.2*step(.5,fract(v*4.))),d);return;}
   bool medina=st<.5,deco=st>.5&&st<1.5,flats=st>1.5&&st<2.5,glass=st>2.5&&st<3.5;
   float bw=medina?3.9:deco?3.2:flats?3.4:glass?1.6:4.,g=deco?4.4:flats?3.9:glass?4.5:3.2;
@@ -63,11 +70,21 @@ void facade(inout vec3 c){
   if(deco){float bandy=bx(y,0.,.16,wv)*step(.5,fl);c=mix(c,base*1.06,bandy*.8);c*=1.-.3*bx(y,2.98,3.2,wv)*step(.5,fl);}
   if(n<1.||fl>top)return;
   float cw=L/n,co=floor(u/cw),x=(fract(u/cw)-.5)*cw,r=hh(vec2(co+sd*311.,fl+sd*77.)),lod=smoothstep(.35,1.3,max(fu,fv*.8));
-  vec3 wood=paintOf(fract(sd*13.7));vec3 night=mix(vec3(1.,.56,.24),vec3(1.,.78,.52),fract(r*7.));float lit=step(1.-.42,fract(r*3.7+.13))*uNight;
+  vec3 wood=medina&&fract(sd*9.)<.7?mix(vec3(.20,.47,.47),vec3(.10,.30,.52),fract(sd*5.)):paintOf(fract(sd*13.7));vec3 night=mix(vec3(1.,.56,.24),vec3(1.,.78,.52),fract(r*7.));float lit=step(1.-.42,fract(r*3.7+.13))*uNight;
   vec3 q=c,em=vec3(0.);float ro=pl.a,in0=0.;
   if(glass){float mu=bx(abs(x),cw*.5-.06,cw,w),sp=bx(y,0.,.75,wv);vec3 gl=mix(vec3(.02,.04,.055),vec3(.05,.08,.10),r);q=mix(gl,base*.6,max(mu,sp));ro=mix(.05,.5,max(mu,sp));in0=1.-max(mu,sp);em=night*lit*in0*.45;}
   else if(fl<.5){
-    bool shop=(deco||flats)&&fract(sd*7.)>.35&&L>6.;
+    bool shop=(deco||flats)&&fract(sd*7.)>.35&&L>6.,walk=shop&&deco&&H>13.5;
+    if(walk){ // a covered walk, three metres deep, with the shops at the back of it
+      vec4 b=vec4(-cw*.5+.36,0.,cw*.5-.36,g-.75);float op=bx(x,b.x,b.z,w)*step(y,b.w-.35*smoothstep(b.z-.5,b.z,abs(x)));float kd=floor(fract(r*5.7)*8.),va=floor(fract(r*37.)*4.);
+      if(op>0.){vec3 V3=rd;float tb=3.1/V3.z;vec2 e=vec2(x,y)+V3.xy*tb;float ty=V3.y>0.?(b.w-y)/max(V3.y,1e-4):-y/min(V3.y,-1e-4);vec3 o;float dz;
+        if(ty<tb){dz=ty*V3.z;vec2 f=vec2(x+V3.x*ty+co*cw,dz);o=V3.y>0.?vec3(.66,.64,.60)*(1.-.4*bx(abs(f.x-co*cw),cw*.5-.2,cw,.02)):mix(vec3(.46,.43,.38),vec3(.24,.17,.14),mod(floor(f.x/.4)+floor(f.y/.4),2.)*(1.-smoothstep(.05,.3,fu)));}
+        else{dz=3.1;float k=floor(e.x/cw+.5),ex=e.x-k*cw,r2=hh(vec2(co+k+sd*311.,sd*77.));kd=floor(fract(r2*5.7)*8.);va=floor(fract(r2*37.)*4.);vec4 cell=vec4(mod(kd,4.)*.25,kd<4.?.5:0.,.25,.5);float in1=bx(ex,-cw*.5+.22,cw*.5-.22,w);
+          if(e.y<2.6){bool sh=r2>.78;o=sh?vec3(.40,.41,.41)*(1.-.35*step(.75,fract(e.y*11.))):pic(tShop,vec2(ex/cw+.5,e.y/2.6),cell,vec2(1./cw,1./2.6))*1.05;float fr=max(1.-in1,max(bx(abs(ex),-1.,.03,w),bx(e.y,2.5,2.6,wv)));o=mix(o,vec3(.10,.10,.10),fr);em=o*(1.-fr)*vec3(1.,.86,.66)*(sh?0.:.16+uNight*2.0);}
+          else{o=e.y<3.25?pic(tSign,vec2((cw*.5-.22-ex)/(cw-.44),(e.y-2.62)/.63),vec4(va*.25,1.-(kd+1.)*.125,.25,.125),vec2(1./cw,1.6))*.85:base*.55;if(e.y<3.25)em=o*uNight*.9;}}
+        float sun=sunAt(vec2(x,y)+V3.xy*(dz/V3.z),dz,vec4(b.x-1e-3,0.,b.z,b.w));o*=(.34+.66*exp(-dz*.9))*mix(1.,sun,.85);em+=o*vec3(1.,.72,.42)*uNight*.5;q=mix(q,o,op);ro=.7;}
+      float post=1.-op;q=mix(q,mix(q,base*.9,.4),post);q*=1.-.35*post*bx(fract(v/.55),0.,.05,wv*2.)*step(v,b.w)*(1.-lod);q=mix(q,vec3(.10,.10,.11),post*step(.62,fract(sd*29.))*step(v,b.w)*.85);
+    }else
     if(shop){vec4 b=vec4(-cw*.5+.26,0.,cw*.5-.26,g-1.25);float op=bx(x,b.x,b.z,w)*step(y,b.w),sg=bx(x,b.x,b.z,w)*bx(y,g-1.12,g-.42,wv);bool shut=r>.70;float kd=floor(fract(r*5.7)*8.),va=floor(fract(r*37.)*4.);
       if(op>.0){vec3 o;
         if(shut){vec4 h=hole(vec2(x,y),b,.16);float rib=y*11.,k=1.-smoothstep(.15,.6,fv*11.);vec3 sh=mix(paintOf(fract(r*15.3)),vec3(.40,.41,.41),.55)*(.85+.3*hn(vec2(u*.9,v*.9)));sh*=1.-k*.35*smoothstep(.75,1.,fract(rib));sh=mix(sh,sh*vec3(.62,.45,.32),smoothstep(.55,.8,hn(vec2(u*3.,v*.8)+sd*20.))*.8);
@@ -92,6 +109,10 @@ void facade(inout vec3 c){
           o*=sunAt(p,dr?.22:.16,b);}q=mix(q,o,d);}
       if(medina){float dado=bx(v,-1.,1.15,wv)*step(.5,fract(sd*5.));q=mix(q,q*vec3(.50,.68,.88),dado*(1.-d));}}
   }else{
+    if(deco&&fl==top&&H>13.5&&fract(sd*19.)>.45){ // a gallery of small arches under the roof, behind a balustrade
+      float hw=cw*.25-.13,X=(fract(u/cw*2.)-.5)*cw*.5,t=2.35-hw+sqrt(max(0.,hw*hw-X*X));float op=bx(X,-hw,hw,w)*bx(y,.95,t,wv),bl=bx(y,.12,.92,wv),ba=1.-smoothstep(.03,.06,abs(fract(u*5.5)-.5)/5.5-.035*(.6+.4*sin(y*9.)));
+      vec3 back=base*.50*(1.-.3*smoothstep(1.2,2.4,y));float dr=bx(X+rd.x/rd.z*1.2,-.45,.45,w)*step(y+rd.y/rd.z*1.2,2.2);back=mix(back,mix(wood*.6,vec3(.03),.5),dr);q=mix(q,back,op);q=mix(q,mix(back*.8,base*.98,ba),bl);q=mix(q,base*1.05,max(bx(y,.88,1.,wv),bx(y,.04,.14,wv)));q*=1.-.3*bx(abs(X),hw,hw+.05,w)*bx(y,1.,2.1,wv);em=night*op*lit*.25;ro=.85;
+    }else{
     bool bal=(deco||flats)&&abs(mod(co+floor(sd*3.),3.)-1.)<.5;
     float hw=medina?.42:deco?.62:flats?.7:.6;if(deco&&fract(sd*11.)>.6)hw=cw*.36;if(bal)hw=max(hw,.8);
     float s=bal?.08:medina?1.15:.95,t=2.45;bool blank=medina&&r<.45;
@@ -111,6 +132,7 @@ void facade(inout vec3 c){
         q=mix(q,o,d);}
       if(!bal&&!deco&&fract(sd*17.)>.45){float sh=bx(abs(x),hw+.03,hw+.46,w)*bx(y,s,t,wv),k=1.-smoothstep(.04,.12,fv),ss=fract(y*15.);q=mix(q,wood*(.95+.3*hn(vec2(u*4.,v)))*(1.-k*.5*smoothstep(.6,1.,ss)),sh);if(sh>.5){facN=vec3(0.,k*.6*(ss-.5),1.);ro=.6;}q*=1.-.35*(bx(abs(x),hw+.46,hw+.54,w)*bx(y,s-.1,t,wv));}
       if(bal)q*=1.-.35*bx(x,-cw*.5+.12,cw*.5-.12,w)*bx(y,2.6,3.2,wv);}
+    }
   }
   // the street lamps reach the lower floors
   em+=q*vec3(1.,.62,.32)*uNight*(.03+.34*exp(-v*.22)*(.35+.9*hn(vec2(vP.x+vP.z,vP.x-vP.z)*.06)));
@@ -144,13 +166,13 @@ export function buildBuildings(scene, city, sky) {
   const ledge = (t, x1, z1, x2, z2, ox, oz, y, h, d, seed, c) => { const ax = x1 + ox * d, az = z1 + oz * d, bx = x2 + ox * d, bz = z2 + oz * d; const quad = (p, n) => { const b = t.p.length / 3; t.p.push(...p); for (let k = 0; k < 4; k++) { t.n.push(...n); t.c.push(c.r, c.g, c.b); t.i4.push(y + 9, seed, 6, 1); t.f.push(p[k * 3] + p[k * 3 + 2], 3 + p[k * 3 + 1] * .2); } t.i.push(b, b + 2, b + 1, b, b + 3, b + 2); }; quad([x1, y - h * .6, z1, x2, y - h * .6, z2, bx, y, bz, ax, y, az], [ox * .5, -.87, oz * .5]); quad([ax, y, az, bx, y, bz, bx, y + h, bz, ax, y + h, az], [ox, 0, oz]); quad([ax, y + h, az, bx, y + h, bz, x2, y + h + .02, z2, x1, y + h + .02, z1], [0, 1, 0]); };
   const area = r => { let a = 0; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) a += r[j] * r[i + 1] - r[i] * r[j + 1]; return a / 2; };
   for (const b of city.buildings) {
-    const r0 = b.rings[0], t = tileAt(r0[0], r0[1]), pal = PAL[b.style]; col.set(pal[Math.floor(b.seed * 97) % pal.length]); const H = b.h, par = b.style === 4 ? .2 : .9;
+    if (b.skip) continue; const r0 = b.rings[0], t = tileAt(r0[0], r0[1]), pal = PAL[b.style]; col.set(b.color || pal[Math.floor(b.seed * 97) % pal.length]); const H = b.h, par = b.style === 4 ? .2 : .9;
     b.rings.forEach((r, ri) => {
       const ccw = area(r) > 0; // walls always face away from the building
       for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
         let [x1, z1, x2, z2] = [r[j], r[j + 1], r[i], r[i + 1]]; if (ccw === (ri > 0)) [x1, z1, x2, z2] = [x2, z2, x1, z1];
         wall(t, x1, z1, x2, z2, 0, H + par, H + .5, b.seed, b.style, col);
-        const len = Math.hypot(x2 - x1, z2 - z1), n = b.style < 4 && b.style !== 3 ? bays(b.style, len) : 0; if (n < 1 || ri) continue;
+        const len = Math.hypot(x2 - x1, z2 - z1), n = b.style >= 0 && b.style < 4 && b.style !== 3 ? bays(b.style, len) : 0; if (n < 1 || ri) continue;
         if (H > 7 && (b.style === 1 || b.style === 2) && len > 2) { const ux = (x2 - x1) / len, uz = (z2 - z1) / len, ox = uz, oz = -ux; ledge(t, x1, z1, x2, z2, ox, oz, H + .05, .30, .42, b.seed, col); if (b.style === 1) { ledge(t, x1, z1, x2, z2, ox, oz, GROUND[1] - .16, .18, .22, b.seed, col); if (H > 14) ledge(t, x1, z1, x2, z2, ox, oz, H - 3.3, .14, .16, b.seed, col); } }
         const cw = len / n, dx = (x2 - x1) / len, dz = (z2 - z1) / len, nx = dz, nz = -dx, yaw = Math.atan2(nx, -nz);
         if (b.style === 1 || b.style === 2) {
@@ -160,14 +182,14 @@ export function buildBuildings(scene, city, sky) {
             if (Math.abs((c + Math.floor(b.seed * 3)) % 3 - 1) < .5) for (let f = 1; f <= top; f++) bal.push({ x, z, y: g + (f - 1) * 3.2, yaw, s: cw - .24, sy: 1, sz: 1, color: solid ? col.clone() : IRON, solid });
             for (let f = 1; f <= top; f++) if (rnd() < .07) units.push({ x: x + dx * cw * .36, z: z + dz * cw * .36, y: g + (f - 1) * 3.2 + .55, yaw, s: .95 });
             if ((b.seed * 7) % 1 > .35 && len > 6 && rnd() < .13) { const px = x + nx * 1.5, pz = z + nz * 1.5, q = city.nearestStreet(px, pz, e => e.kind <= 5, 30); if ((!q || q.d > q.edge.w / 2 + .9) && city.clearance(px, pz, 1.2) >= .9) { cafes.push({ x: px, z: pz, yaw: yaw + (rnd() - .5) * .3, s: 1 }); city.addSolid(px - dx * .6, pz - dz * .6, px + dx * .6, pz + dz * .6, .4); } }
-            if ((b.seed * 7) % 1 > .35 && len > 6 && rnd() < .5) awn.push({ x, z, y: g - 1.15, yaw, s: cw - .5, sy: 1, sz: 1, color: awnCols[Math.floor(rnd() * awnCols.length)] });
+            if ((b.seed * 7) % 1 > .35 && len > 6 && rnd() < .5 && !(b.style === 1 && H > 13)) awn.push({ x, z, y: g - 1.15, yaw, s: cw - .5, sy: 1, sz: 1, color: awnCols[Math.floor(rnd() * awnCols.length)] });
           }
         }
       }
     });
     roof(t, b.rings, H, col.clone().multiplyScalar(.92), b.seed);
-    if (H > 5 && b.style < 3) for (let i = 0, j = r0.length - 2; i < r0.length; j = i, i += 2) if (rnd() < .42) { const k = .2 + rnd() * .6; dishes.push({ x: r0[j] + (r0[i] - r0[j]) * k, z: r0[j + 1] + (r0[i + 1] - r0[j + 1]) * k, y: H + (b.style === 0 ? .8 : .8), yaw: 2.35 + (rnd() - .5) * .3, s: .8 + rnd() * .5 }); }
-    if (H > 12 && Math.abs(area(r0)) > 130) { // the stair head, on almost every flat roof in the city
+    if (H > 5 && b.style < 3 && b.style >= 0) for (let i = 0, j = r0.length - 2; i < r0.length; j = i, i += 2) if (rnd() < .42) { const k = .2 + rnd() * .6; dishes.push({ x: r0[j] + (r0[i] - r0[j]) * k, z: r0[j + 1] + (r0[i + 1] - r0[j + 1]) * k, y: H + (b.style === 0 ? .8 : .8), yaw: 2.35 + (rnd() - .5) * .3, s: .8 + rnd() * .5 }); }
+    if (H > 12 && b.style >= 0 && Math.abs(area(r0)) > 130) { // the stair head, on almost every flat roof in the city
       let cx = 0, cz = 0; for (let i = 0; i < r0.length; i += 2) { cx += r0[i]; cz += r0[i + 1]; } cx /= r0.length / 2; cz /= r0.length / 2; if (rnd() < .6) tanks.push({ x: cx + 1, z: cz + .6, y: H + 2.6, yaw: 0, s: 1 }); const s = 1.7, q = [cx - s, cz - s, cx + s, cz - s, cx + s, cz + s, cx - s, cz + s];
       for (let i = 0; i < 8; i += 2) wall(t, q[i], q[i + 1], q[(i + 2) % 8], q[(i + 3) % 8], H, H + 2.6, H + 9, b.seed, 6, col); roof(t, [new Float32Array(q)], H + 2.6, col, b.seed);
     }

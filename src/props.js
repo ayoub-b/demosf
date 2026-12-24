@@ -3,14 +3,15 @@ import * as THREE from 'three';
 import { Shape, Scatter, paint } from './kit.js';
 import { seeded, Grid, closest } from './city.js';
 import { leafMat, barkMat, fronds, palmTrunk, ficus, ficusTrunk } from './plants.js';
+import { buildTramway } from './tramway.js';
 import { carShape, carMat, underShade } from './cars.js';
 
 /** Half car, half memory of every car parked in Casablanca. */
 export const CARS = ['#dcdcd8', '#e6e5e1', '#a4a8aa', '#565c60', '#141618', '#1b1d20', '#6d1713', '#16294a', '#8d8068', '#2c4438', '#7f8c94', '#0f2230'].map(c => new THREE.Color(c));
-export const TAXI = new THREE.Color('#a80f10');
+export const TAXI = new THREE.Color('#c8120f');
 
 export function buildProps(scene, city, time, night, marks) {
-  const r = seeded(11), trees = [], palms = [], lamps = [], cars = [];
+  const tramway = buildTramway(scene, city), r = seeded(11), trees = [], palms = [], lamps = [], cars = [];
   const leaf = leafMat(time), bark = barkMat('bark'), scars = barkMat('palmbark'), plain = paint();
   const clear = (x, z, d) => city.clearance(x, z, d) >= d, park = city.ground.green.map(p => p[0]);
   const treeAt = (x, z, p) => (p ? palms : trees).push({ x, z, yaw: r() * 6.28, s: p ? .85 + r() * .55 : .8 + r() * .5 });
@@ -29,7 +30,7 @@ export function buildProps(scene, city, time, night, marks) {
     for (let i = Math.min(130, Math.abs(a / 2) / 260); i > 0; i--) { const x = x0 + r() * (x1 - x0), z = z0 + r() * (z1 - z0); if (!inside(x, z) || !clear(x, z, 2)) continue; const s = city.nearestStreet(x, z, () => true, 30); if (s && s.d < s.edge.w / 2 + 1.5) continue; if (marks.every(m => Math.hypot(m[0] - x, m[1] - z) > m[2])) treeAt(x, z, r() < .4); }
   }
   for (const t of [...trees, ...palms]) city.addSolid(t.x, t.z, t.x + .01, t.z, .28);
-  const lamp = new Shape().cyl(.045, .08, 6.2, 12, { at: [0, 3.9, 0], color: '#26332f' }).cyl(.11, .15, .75, 12, { at: [0, .5, 0], color: '#26332f' }).cyl(.17, .20, .14, 12, { at: [0, .07, 0], color: '#26332f' }).cyl(.14, .14, .05, 12, { at: [0, .9, 0], color: '#26332f' }).cyl(.08, .08, .05, 12, { at: [0, 6.8, 0], color: '#26332f' }).box(.12, .3, .01, { at: [0, .5, -.145], color: '#1c2624' }).tube([[0, 6.8, 0], [0, 7.3, -.35], [0, 7.4, -1.5]], .035, { color: '#26332f' }).box(.26, .07, .72, { at: [0, 7.42, -1.72], color: '#39433f' }).build(), head = new Shape().box(.2, .04, .5, { at: [0, 7.37, -1.75] }).build();
+  const lamp = new Shape().cyl(.045, .08, 6.2, 12, { at: [0, 3.9, 0], color: '#6fa9c9' }).cyl(.11, .15, .75, 12, { at: [0, .5, 0], color: '#6fa9c9' }).cyl(.17, .20, .14, 12, { at: [0, .07, 0], color: '#6fa9c9' }).cyl(.14, .14, .05, 12, { at: [0, .9, 0], color: '#6fa9c9' }).cyl(.08, .08, .05, 12, { at: [0, 6.8, 0], color: '#6fa9c9' }).box(.12, .3, .01, { at: [0, .5, -.145], color: '#1c2624' }).tube([[0, 6.8, 0], [0, 7.3, -.35], [0, 7.4, -1.5]], .035, { color: '#6fa9c9' }).box(.26, .07, .72, { at: [0, 7.42, -1.72], color: '#86929a' }).build(), head = new Shape().box(.2, .04, .5, { at: [0, 7.37, -1.75] }).build();
   const headM = new THREE.MeshStandardMaterial({ color: '#dcd8cc', emissive: '#ffbf73', emissiveIntensity: 0 });
   const pool = new THREE.CircleGeometry(9, 28).rotateX(-Math.PI / 2).translate(0, .05, -1.7), poolM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uNight: night }, vertexShader: 'varying vec2 v;void main(){v=vec2(position.x,position.z+1.7)/9.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 v;uniform float uNight;void main(){float d=max(0.,1.-length(v));gl_FragColor=vec4(vec3(1.,.62,.27)*d*d*.42*uNight,1.);}' });
   const sig = new Shape().cyl(.05, .06, 3, 6, { at: [0, 1.5, 0], color: '#23282a' }).box(.26, .78, .2, { at: [0, 3, -.05], color: '#1a1d1f' }).ball(.09, { at: [0, 3.26, -.15], color: '#5a1512' }, 8).ball(.09, { at: [0, 3, -.15], color: '#5b4312' }, 8).ball(.1, { at: [0, 2.74, -.16], color: '#27e08a' }, 8).build();
@@ -43,9 +44,9 @@ export function buildProps(scene, city, time, night, marks) {
 ...FLEET.flatMap(([k, shape, tx]) => { const l = cars.filter(c => c.model === k).map(c => ({ ...c, s: 1 })), g = [0, 1, 2].map(i => carShape(shape, i, tx)); return [S(l, g[0], carMat(g[0], night), { max: 34, cap: 40, shadow: true, step: 6 }), S(l, g[1], carMat(g[1], night, false), { min: 34, max: 130, cap: 300, shadow: true, step: 6 }), S(l, g[2], carMat(g[2], night, false), { min: 130, max: 480, cap: 1200 })]; }), S(cars, ...underShade(1.75, 4.2), { max: 220, cap: 500 })];
   const hedge = [], wallS = []; for (const w of city.walls) for (let i = 2; i < w.pts.length; i += 2) { const x = w.pts[i - 2], z = w.pts[i - 1], X = w.pts[i], Z = w.pts[i + 1], l = Math.hypot(X - x, Z - z); (w.hedge ? hedge : wallS).push({ x: (x + X) / 2, z: (z + Z) / 2, yaw: Math.atan2(X - x, -(Z - z)), s: 1, sy: 1, sz: l }); }
   list.push(S(wallS, new Shape().box(.3, 2.2, 1, { at: [0, 1.1, 0], color: '#e9dfcc' }).box(.44, .14, 1, { at: [0, 2.26, 0], color: '#cdbb9b' }).build(), plain, { max: 900, shadow: true }), S(hedge, new Shape().box(.8, 1, 1, { at: [0, .5, 0], color: '#4c6e33' }).build(), plain, { max: 500, shadow: true }));
-  return { shiny: list.map(l => l.mesh.material).filter(m => m.userData.u), scatters: list, light: () => { headM.emissiveIntensity = night.value * 5; } };
+  list.push(...tramway.scatters); return { wires: tramway.wires, shiny: list.map(l => l.mesh.material).filter(m => m.userData.u), scatters: list, light: () => { headM.emissiveIntensity = night.value * 5; } };
 }
 /** Which cars one meets: name, body, taxi livery. */
-export const FLEET = [['taxi', 'hatch', 'petit'], ['grand', 'classic', 'grand'], ['sedan', 'sedan', ''], ['hatch', 'hatch', ''], ['van', 'van', ''], ['suv', 'suv', '']];
-const GRAND = new THREE.Color('#e4dcc4');
+export const FLEET = [['taxi', 'hatch', 'petit'], ['grand', 'lodgy', 'grand'], ['sedan', 'sedan', ''], ['hatch', 'hatch', ''], ['van', 'van', ''], ['suv', 'suv', '']];
+const GRAND = new THREE.Color('#efeee9');
 export function pick(r, taxi) { if (taxi) return r() < .85 ? { model: 'taxi', color: TAXI } : { model: 'grand', color: GRAND }; const q = r(), c = CARS[Math.floor(r() * CARS.length)]; return { model: q < .38 ? 'sedan' : q < .68 ? 'hatch' : q < .84 ? 'suv' : 'van', color: q > .84 && r() < .6 ? CARS[0] : c }; }
