@@ -1,13 +1,13 @@
 # Casablanca by bicycle
 
-A bicycle ride through the real streets of central Casablanca, in the browser. No build step, no server code, no recorded sounds or downloaded models: the city is generated from open map data when the page loads.
+A bicycle ride through the real streets of central Casablanca, in the browser. No build step and no server code: the city is made from open map data when the page loads.
 
 **Run it:** `python3 -m http.server` in this folder, then open http://localhost:8000. Any static host works, including GitHub Pages.
 
 ## What you can do
 
-- **Ride** anywhere in a 4.6 × 4.4 km area and find ten places. Pick one on the map and follow the painted line.
-- **Deliver** tea, sardines or oranges to real addresses against the clock.
+- **Ride** anywhere in a 4.6 × 4.4 km area and find ten places. Pick one on the map and follow the painted line. Each place has something for your bike.
+- **Look around**: stroke the thirty cats, knock a football back to the players, ring at people, change the radio, slip past the traffic.
 - **Sit back** and let the bike visit the ten places by itself.
 - Any hour of the day, two cameras, photos, English, French and Arabic. Keyboard, touch and gamepad.
 
@@ -15,7 +15,7 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 |---|---|
 | Arrows, WASD or ZQSD | ride |
 | Shift / Space | sprint / bell |
-| M, C, P, G | map, camera, photo, follow the way automatically |
+| M, C, P, G, R | map, camera, photo, follow the way automatically, radio |
 | Escape | menu |
 
 ## How it is made
@@ -23,17 +23,29 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 | File | |
 |---|---|
 | `src/city.js` | decodes the map; street graph, routes, collisions |
-| `src/ground.js`, `src/buildings.js`, `src/sky.js` | streets and sea, 12,500 procedural buildings, daylight |
-| `src/landmarks.js`, `src/props.js`, `src/life.js` | monuments; trees, lamps and parked cars; traffic, trams, people and birds |
-| `src/bike.js`, `src/audio.js` | the bike and rider; synthesised sound |
+| `src/ground.js`, `src/buildings.js`, `src/sky.js` | streets and sea, 12,500 buildings, daylight |
+| `src/mosque.js`, `src/landmarks.js` | the Hassan II Mosque; the other monuments |
+| `src/civic.js` | Place Mohammed V (courthouse, Wilaya, post office, Grand Théâtre), the old town wall, the port |
+| `src/tramway.js`, `src/props.js`, `src/plants.js` | tram stops, wires and fences; lamps, parked cars and mopeds; trees |
+| `src/cars.js`, `src/people.js`, `src/life.js` | vehicles; people; everything that moves by itself |
+| `src/bike.js`, `src/rider.js`, `src/play.js` | the bike, its rider, and things to do |
+| `src/audio.js`, `src/radio.js` | synthesised sound and music |
+| `src/surface.js`, `src/post.js`, `src/kit.js` | materials, image finishing, small tools |
 | `src/ui.js`, `src/map.js`, `src/words.js` | screens, maps, all texts in three languages |
 | `scripts/fetch_layer.py`, `scripts/build_city.py` | map layers from Overture Maps to `data/city.json` |
+| `scripts/build_textures.py`, `scripts/build_people.py`, `scripts/pack_people.mjs` | pictures and people in `assets/` |
 | `scripts/check.mjs` | browser tests: `node scripts/check.mjs [screenshot folder] [test names]` (needs Playwright) |
 
 To rebuild the map: `pip install pyarrow shapely`, run `fetch_layer.py <theme> <type> <folder>/<type>.parquet` for `buildings building`, `transportation segment`, `base water`, `base land`, `base land_use`, `base infrastructure`, then `build_city.py <folder>`.
 
 ## Credits
 
-Map data © OpenStreetMap contributors ([ODbL](https://www.openstreetmap.org/copyright)) and Overture Maps Foundation. [three.js](https://threejs.org) (MIT). Lalezar and Alexandria typefaces (SIL OFL). Landmarks are simplified models on their real footprints; the heights of most ordinary buildings are estimates.
+- Map data © OpenStreetMap contributors ([ODbL](https://www.openstreetmap.org/copyright)) and Overture Maps Foundation.
+- [three.js](https://threejs.org) (MIT). Lalezar and Alexandria typefaces (SIL OFL).
+- People: MakeHuman bodies, clothes and hair (CC0), taken from ara3d-data; items by Margaret Toigo, Elvaerwyn, culturalibre, RehmanPolanski, aethelraed, mindfront and wdg. meshoptimizer (MIT) and esbuild (MIT) are used only to prepare them.
+- Textures, vehicles, buildings, music, sounds and the walk were made for this project.
+- Photographs on Wikimedia Commons and Openverse were looked at to get the trams, buses, taxis and buildings right. None of them is part of the game.
+
+Landmarks are models on their real footprints; the heights of most ordinary buildings, and what their fronts look like, are estimates. The tram stops stand near their real places, moved to where the map leaves room.
 
 The idea comes from [Mastafa Foufa’s Casablanca ride](https://mastafafoufa.com/ride/casablanca/). This is an independent version: its code, models and design were written from scratch.

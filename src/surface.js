@@ -22,20 +22,20 @@ export function surface(name, size, { night, flood = 0, macro = .16, rough = 1, 
   const c = picture(name + '_c.webp', true), n = picture(name + '_n.webp'); c.repeat.set(1 / size, 1 / size); n.repeat.set(1 / size, 1 / size);
   const m = new THREE.MeshStandardMaterial({ map: c, normalMap: n, normalScale: new THREE.Vector2(bump, bump), ...o });
   m.onBeforeCompile = s => {
-    s.uniforms.uNight = night || { value: 0 }; s.vertexShader = 'varying vec3 vWp;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    s.uniforms.uNight = night || { value: 0 }; s.uniforms.uK = { value: new THREE.Vector3(macro, rough, flood) }; s.vertexShader = 'varying vec3 vWp;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       {vec4 wq=vec4(transformed,1.);
       #ifdef USE_INSTANCING
         wq=instanceMatrix*wq;
       #endif
       vWp=(modelMatrix*wq).xyz;}`);
-    s.fragmentShader = `varying vec3 vWp;uniform float uNight;float texR;
+    s.fragmentShader = `varying vec3 vWp;uniform float uNight;uniform vec3 uK;float texR;
       float sh(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
       float sn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(sh(i),sh(i+vec3(1,0,0)),f.x),mix(sh(i+vec3(0,1,0)),sh(i+vec3(1,1,0)),f.x),f.y),mix(mix(sh(i+vec3(0,0,1)),sh(i+vec3(1,0,1)),f.x),mix(sh(i+vec3(0,1,1)),sh(i+1.),f.x),f.y),f.z);}
-      \n` + s.fragmentShader.replace('#include <map_fragment>', `vec4 tq=texture2D(map,vMapUv);texR=tq.a;diffuseColor.rgb*=tq.rgb;diffuseColor.rgb*=1.+${macro.toFixed(2)}*(sn(vWp*.13)+.6*sn(vWp*vec3(.6,.09,.6))-.8);`)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor=clamp(texR*${rough.toFixed(2)},.04,1.);`)
-      .replace('#include <emissivemap_fragment>', flood ? `totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.70,.40)*uNight*${flood.toFixed(2)}*(.35+.9*exp(-mod(vWp.y,56.)*.045));` : '');
+      \n` + s.fragmentShader.replace('#include <map_fragment>', `vec4 tq=texture2D(map,vMapUv);texR=tq.a;diffuseColor.rgb*=tq.rgb;diffuseColor.rgb*=1.+uK.x*(sn(vWp*.13)+.6*sn(vWp*vec3(.6,.09,.6))-.8);`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor=clamp(texR*uK.y,.04,1.);`)
+      .replace('#include <emissivemap_fragment>', flood ? `totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.70,.40)*uNight*uK.z*(.35+.9*exp(-mod(vWp.y,56.)*.045));` : '');
   };
-  m.customProgramCacheKey = () => ['surface', macro, rough, flood].join(); return m;
+  m.customProgramCacheKey = () => 'surface' + !!flood; return m;
 }
 
 /** Texture coordinates in metres, read off the shape itself. Call before turning the shape. */
