@@ -124,17 +124,21 @@ def aim(a, b):
 curve = lambda k, t: np.interp(t % 1, [p[0] for p in k], [p[1] for p in k])
 HIP = [(0, 28), (.1, 25), (.2, 17), (.3, 7), (.4, -3), (.5, -10), (.6, -6), (.7, 12), (.8, 26), (.9, 31), (1, 28)]; KNEE = [(0, 4), (.07, 13), (.15, 18), (.3, 9), (.4, 5), (.5, 11), (.6, 34), (.68, 56), (.75, 59), (.85, 35), (.95, 7), (1, 4)]; ANK = [(0, 0), (.07, -6), (.3, 6), (.45, 10), (.55, -2), (.63, -17), (.75, -3), (.9, 1), (1, 0)]
 X = np.array([1., 0, 0]); Y = np.array([0, 1., 0]); Z = np.array([0, 0, 1.])
+# after the walking cycle: 0 stand, 1-2 wave, 3 stand, 4-5 talk with the hands, 6 sit, 7 sit and drink, 8 look at a phone.
+# each: (upper arm, forearm) directions for the left, then the right arm, x away from the body, y up, z forward; then hip and head angles
+A0 = ((.13, -1, .05), (.02, -1, .12)); POSES = [(A0, A0, 0, 0), (A0, ((.95, .25, .2), (.30, 1, .1)), 0, 0), (A0, ((.95, .32, .2), (-.35, 1, .1)), 0, 0), (A0, A0, 0, 0), (A0, ((.25, -1, .25), (.25, .15, .95)), 0, 4), (((.22, -1, .2), (.2, .1, .95)), ((.3, -1, .35), (.05, .55, .85)), 0, -4), (((.2, -1, .45), (-.25, -.02, 1)), ((.2, -1, .45), (-.2, -.02, 1)), 86, 3), (((.2, -1, .45), (-.25, -.02, 1)), ((.35, -.7, .6), (-.45, .8, .35)), 86, 0), (A0, ((.10, -1, .28), (-.30, .45, .85)), 0, 20)]
 def walk(J, ground, frames, swing=1.0):
-    """Skin matrices for one walking cycle, then one standing pose, from textbook joint angles."""
+    """Skin matrices for one walking cycle from textbook joint angles, then the poses in POSES."""
     ix = {b: i for i, b in enumerate(BONES)}; rows, feet = [], []
-    for f in range(frames + 1):
-        idle = f == frames; t = f / frames; R = [np.eye(3)] * NCROWD; c2 = 0 if idle else math.cos(2 * math.pi * t); sw = 0 if idle else 1
-        R[0] = rot(Y, 5 * c2) @ rot(X, -2); R[1] = rot(Y, 1 * c2) @ rot(X, -2.5); R[2] = rot(Y, -6 * c2) @ rot(X, -3); R[3] = rot(Y, -2 * c2); R[4] = np.eye(3)
+    for f in range(frames + len(POSES)):
+        idle = f >= frames; po = POSES[max(0, f - frames)]; t = f / frames; R = [np.eye(3)] * NCROWD; c2 = 0 if idle else math.cos(2 * math.pi * t); sw = 0 if idle else 1
+        R[0] = rot(Y, 5 * c2) @ rot(X, -2); R[1] = rot(Y, 1 * c2) @ rot(X, -2.5); R[2] = rot(Y, -6 * c2) @ rot(X, -3); R[3] = rot(Y, -2 * c2); R[4] = rot(X, -po[3]) if idle else np.eye(3)
         for s, ph in (('L', 0), ('R', .5)):
-            u = t + ph; h, k, a = (curve(HIP, u) * sw, curve(KNEE, u) * sw, curve(ANK, u) * sw) if not idle else (0, 2, 0); sg = np.sign(J[ix['uleg' + s]][0])
+            u = t + ph; h, k, a = (curve(HIP, u) * sw, curve(KNEE, u) * sw, curve(ANK, u) * sw) if not idle else (po[2], po[2] * 1.02 + 2, 0); sg = np.sign(J[ix['uleg' + s]][0])
             straight = aim(J[ix['lleg' + s]] - J[ix['uleg' + s]], np.array([-.03 * sg, -1, 0])); R[ix['uleg' + s]] = rot(X, h) @ straight; sl = aim(J[ix['foot' + s]] - J[ix['lleg' + s]], np.array([-.03 * sg, -1, .02])); R[ix['lleg' + s]] = rot(X, h - k) @ sl; fo = rot(X, h - k + a); R[ix['foot' + s]] = fo; R[ix['toe' + s]] = fo if .1 < 0 else rot(X, max(0, 0 - (h - k + a)) * .75) @ fo if (h - k + a) < -8 else fo
             arm = -curve(HIP, u) * .75 * swing * sw + 4; el = 14 + (0 if idle else max(0, arm) * .7 + 6); out = .13; R[ix['clav' + s]] = R[2]
             R[ix['uarm' + s]] = rot(X, arm) @ aim(J[ix['farm' + s]] - J[ix['uarm' + s]], np.array([out * sg, -1, 0.02])); R[ix['farm' + s]] = rot(X, arm + el) @ aim(J[ix['hand' + s]] - J[ix['farm' + s]], np.array([.02 * sg, -1, 0])); R[ix['hand' + s]] = R[ix['farm' + s]]
+            if idle: (ux, uy, uz), (fx, fy, fz) = po[0 if s == 'L' else 1]; R[ix['uarm' + s]] = aim(J[ix['farm' + s]] - J[ix['uarm' + s]], np.array([ux * sg, uy, -uz])); R[ix['farm' + s]] = aim(J[ix['hand' + s]] - J[ix['farm' + s]], np.array([fx * sg, fy, -fz])); R[ix['hand' + s]] = R[ix['farm' + s]]
         p = [None] * NCROWD; p[0] = J[0].copy()
         for i in range(1, NCROWD): q = PARENT[i]; p[i] = p[q] + R[q] @ (J[i] - J[q])
         lo = min(min((p[ix[b + s]] + R[ix[b + s]] @ (g - J[ix[b + s]]))[1] for g in ground[b + s]) for s in 'LR' for b in ('foot', 'toe')); 

@@ -1,6 +1,7 @@
 // People: real bodies (MakeHuman, CC0) with skin weights and a baked walking cycle.
 import * as THREE from 'three'
 
+const POSES = 9 // stand, wave 1-2, stand, talk 4-5, sit 6, drink 7, phone 8
 const loader = new THREE.TextureLoader(), at = f => new URL('../assets/people/' + f, import.meta.url).href
 export async function loadPerson(name) {
   const [buf, map] = await Promise.all([fetch(at(name + '.bin')).then(r => { if (!r.ok) throw new Error(name); return r.arrayBuffer() }), loader.loadAsync(at(name + '.webp'))])
@@ -19,8 +20,8 @@ export async function loadPerson(name) {
 /** A crowd that shares one body: every copy walks at its own point of the cycle. */
 export class Crowd {
   constructor(p, max) {
-    this.p = p; const B = p.anim.length / 12 / (p.frames + 1), data = new Float32Array(B * 3 * (p.frames + 1) * 4); data.set(p.anim)
-    const tex = new THREE.DataTexture(data, B * 3, p.frames + 1, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true
+    this.p = p; const rows = p.frames + POSES, B = p.anim.length / 12 / rows, data = new Float32Array(B * 3 * rows * 4); data.set(p.anim)
+    const tex = new THREE.DataTexture(data, B * 3, rows, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true
     this.meshes = p.lods.map((g0, l) => {
       const g = g0.clone(); g.boundingSphere = g0.boundingSphere; const w = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4), c = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3); w.setUsage(THREE.DynamicDrawUsage); c.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aWalk', w); g.setAttribute('aCloth', c)
       const mk = depth => { const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: p.map, alphaTest: .4 }) : new THREE.MeshStandardMaterial({ map: p.map, roughness: .82, alphaTest: .4, side: THREE.DoubleSide })
@@ -28,13 +29,14 @@ export class Crowd {
           s.vertexShader = `uniform sampler2D tBones;attribute vec4 aWalk;attribute vec3 aCloth;attribute float aTint;attribute vec4 skinIndex,skinWeight;varying vec3 vCloth;
 mat4 bone(float i,int f){int x=int(i)*3;vec4 a=texelFetch(tBones,ivec2(x,f),0),b=texelFetch(tBones,ivec2(x+1,f),0),c=texelFetch(tBones,ivec2(x+2,f),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}
 mat4 pose(int f){return bone(skinIndex.x,f)*skinWeight.x+bone(skinIndex.y,f)*skinWeight.y+bone(skinIndex.z,f)*skinWeight.z+bone(skinIndex.w,f)*skinWeight.w;}\n` + s.vertexShader
-          const sk = `float N=${p.frames}.;float ff=fract(aWalk.x)*N;int f0=int(ff);mat4 S=pose(f0)*(1.-fract(ff))+pose(int(mod(float(f0+1),N)))*fract(ff);S=S*(1.-aWalk.y)+pose(int(N))*aWalk.y;`
+          const sk = `float N=${p.frames}.;float ff=fract(aWalk.x)*N;int f0=int(ff);mat4 S=pose(f0)*(1.-fract(ff))+pose(int(mod(float(f0+1),N)))*fract(ff);S=S*(1.-aWalk.y)+(pose(int(N)+int(aWalk.z))*(1.-fract(aWalk.z))+pose(int(N)+int(ceil(aWalk.z)))*fract(aWalk.z))*aWalk.y;`
           s.vertexShader = depth ? s.vertexShader.replace('#include <begin_vertex>', sk + 'vec3 transformed=(S*vec4(position,1.)).xyz;') : s.vertexShader.replace('#include <beginnormal_vertex>', sk + 'vec3 objectNormal=mat3(S)*normal;').replace('#include <begin_vertex>', 'vec3 transformed=(S*vec4(position,1.)).xyz;vCloth=mix(vec3(1.),aCloth,aTint);')
           if (!depth) s.fragmentShader = 'varying vec3 vCloth;\n' + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb*=vCloth;') }
         return m }
       const m = new THREE.InstancedMesh(g, mk(false), max); m.customDepthMaterial = mk(true); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = l < 2; m.receiveShadow = l === 0; m.renderOrder = 12; m.count = 0; m.userData = { w, c }; return m })
   }
   begin() { for (const m of this.meshes) m.count = 0 }
-  add(lod, matrix, phase, still, cloth) { const m = this.meshes[Math.min(lod, this.meshes.length - 1)], i = m.count; if (i >= m.instanceMatrix.count) return; m.setMatrixAt(i, matrix); m.userData.w.setXYZW(i, phase, still, 0, 0); m.userData.c.setXYZ(i, cloth.r, cloth.g, cloth.b); m.count++ }
+  /** still: 0 walks, 1 holds `pose` (see build_people.py; fractions blend two neighbours) */
+  add(lod, matrix, phase, still, cloth, pose = 0) { const m = this.meshes[Math.min(lod, this.meshes.length - 1)], i = m.count; if (i >= m.instanceMatrix.count) return; m.setMatrixAt(i, matrix); m.userData.w.setXYZW(i, phase, still, pose, 0); m.userData.c.setXYZ(i, cloth.r, cloth.g, cloth.b); m.count++ }
   end() { for (const m of this.meshes) { m.visible = m.count > 0; if (m.count) { m.instanceMatrix.needsUpdate = m.userData.w.needsUpdate = m.userData.c.needsUpdate = true } } }
 }

@@ -63,19 +63,24 @@ export class Bike {
     for (let j = 0; j < 3; j++) { const y = -.02 + j * .06, col = ['#d1a368', '#c4935a', '#d9ae75'][j]; for (const s of [-1, 1]) { slat(.36, .05, .009, 0, y, -.27 + .125 * s, col); slat(.009, .05, .24, .177 * s, y, -.27, col); } } for (const a of [-1, 1]) for (const b of [-1, 1]) slat(.02, .185, .02, a * .162, .04, -.27 + b * .109, '#a9763f'); slat(.35, .008, .24, 0, -.04, -.27, '#a9763f');
     const load = new Shape(), or = [[-.12, .03, -.19], [-.045, .03, -.2], [-.12, .03, -.27], [-.04, .03, -.275], [-.115, .03, -.345], [-.08, .088, -.235], [-.04, .035, -.35], [-.095, .086, -.31], [-.02, .08, -.31]]; or.forEach((o, i) => load.ball(.0385, { at: o, color: ['#e8741a', '#ee8420', '#e36c12'][i % 3] }, 22).cyl(.004, .004, .004, 6, { at: [o[0] + .01, o[1] + .037, o[2]], color: '#5d6b2a' }));
     for (let i = 0; i < 170; i++) { const a = i * 2.39996, r = .008 + .062 * Math.sqrt(i / 170), y = .13 + (i * 7 % 11) * .008 - r * .5; const leaf = new THREE.CircleGeometry(.015, 6); load.add(leaf, { at: [.095 + Math.cos(a) * r, y, -.24 + Math.sin(a) * r], rot: [-1.1 + Math.sin(i) * .9, a, Math.cos(i * 1.7)], scale: [.62, 1.15, 1], color: ['#4c9440', '#5fae4c', '#3b7d35', '#74bb58'][i % 4] }); } for (let i = 0; i < 14; i++) { const a = i * 2.4, r = .02; load.cyl(.0022, .0022, .13, 5, { at: [.095 + Math.cos(a) * r, .06, -.24 + Math.sin(a) * r], rot: [Math.sin(a) * .2, 0, -Math.cos(a) * .2], color: '#5b8a45' }); }
-    load.box(.1, .014, .19, { at: [.1, .07, -.335], rot: [.5, 0, .1], color: '#ece8dc' }); soft.side = THREE.DoubleSide; M(load.build(), soft, box);
+    load.box(.1, .014, .19, { at: [.1, .07, -.335], rot: [.5, 0, .1], color: '#ece8dc' }); soft.side = THREE.DoubleSide; this.crate = M(load.build(), soft, box);
     this.wheelF = W(this.front); this.wheelF.position.set(0, -.585, -.255);
-    this.lamp = new THREE.SpotLight('#ffe2b0', 0, 38, .5, .7, 1.3); this.lamp.position.set(0, -.05, -.5); this.lamp.target.position.set(0, -1.6, -8); this.front.add(this.lamp, this.lamp.target); this.rider = null; this.first = true;
+    this.lamp = new THREE.SpotLight('#ffe2b0', 0, 38, .5, .7, 1.3); this.lamp.position.set(0, -.05, -.5); this.lamp.target.position.set(0, -1.6, -8); this.front.add(this.lamp, this.lamp.target); this.rider = null; this.first = true; this.lack = lack; this.load = { oranges: this.crate }; this.box = box; this.soft = soft; this.tired = this.sprinting = false; this.hit = this.scrape = 0;
+  }
+  /** Colour of the frame, and what lies in the crate. */
+  paint(color, load) {
+    const old = new THREE.Color(FRAME), now = new THREE.Color(color); this.group.traverse(o => { if (o.material !== this.lack) return; const c = o.geometry.attributes.color, m = o.userData.mask ||= Uint8Array.from({ length: c.count }, (_, i) => Math.abs(c.getX(i) - old.r) + Math.abs(c.getY(i) - old.g) + Math.abs(c.getZ(i) - old.b) < .004); for (let i = 0; i < c.count; i++) if (m[i]) c.setXYZ(i, now.r, now.g, now.b); c.needsUpdate = true; });
+    if (!this.load[load]) { const s = LOADS[load](), m = new THREE.Mesh(s.build(), this.soft); m.castShadow = m.receiveShadow = true; m.renderOrder = 10; this.box.add(m); this.load[load] = m; } for (const k in this.load) this.load[k].visible = k === load;
   }
   /** input: {go: -1..1, turn: -1..1, sprint} */
-  update(dt, input, audio) {
-    const top = input.sprint ? 12.5 : 8, go = input.go; let v = this.v;
+  update(dt, input) {
+    this.sprinting = input.sprint && !this.tired && input.go > 0 && this.v > 2; const top = this.sprinting ? 12.5 : 8, go = input.go; let v = this.v;
     if (go > 0) v += (v < top ? 3.4 * (1 - v / (top * 1.12)) + .5 : -1.2) * go * dt; else if (go < 0) v += (v > .3 ? -9 : -1.6) * dt; else v -= Math.sign(v) * Math.min(Math.abs(v), (.35 + .012 * v * v) * dt);
-    v = Math.max(-1.6, Math.min(13, v)); const lim = .62 / (1 + Math.abs(v) * .16), k = 1 - Math.exp(-dt * 6); this.steer += (input.turn * lim - this.steer) * k;
+    v = Math.max(-1.6, Math.min(13, v)); const lim = Math.min(.62 / (1 + Math.abs(v) * .16), Math.atan(7 / Math.max(1, v * v))), k = 1 - Math.exp(-dt * (input.turn ? 4.4 : 7.5)); // no more than 7 m/s² sideways this.steer += (input.turn * lim - this.steer) * k;
     const turn = v * Math.tan(this.steer) / 1.02 * (Math.abs(v) < 1 ? 1.4 : 1); this.yaw += turn * dt; this.lean += (Math.atan(v * turn / 9.8) * .75 - this.lean) * (1 - Math.exp(-dt * 7));
     const n = Math.ceil(Math.abs(v) * dt / .25) || 1; let hit = 0;
     for (let i = 0; i < n; i++) { this.x += Math.sin(this.yaw) * v * dt / n; this.z -= Math.cos(this.yaw) * v * dt / n; hit = Math.max(hit, this.collide()); }
-    if (hit) { const loss = hit * Math.min(1, 6 * dt + (hit > .75 ? .7 : .05)); if (hit > .7 && v > 3) { this.bump = .5; audio?.thud(v); } v *= 1 - loss; }
+    if (hit) { const loss = hit * Math.min(1, 6 * dt + (hit > .75 ? .7 : .05)); if (hit > .7 && v > 2.5) { this.bump = .5; this.hit = v; } else if (hit > .08 && v > 1.5) this.scrape = Math.min(1, v / 6); v *= 1 - loss; }
     const [x0, z0, x1, z1] = this.city.bounds; this.x = Math.max(x0 + 40, Math.min(x1 - 40, this.x)); this.z = Math.max(z0 + 40, Math.min(z1 - 40, this.z));
     this.dist += Math.abs(v) * dt; this.v = v; this.spin -= v * dt / .335; this.pedal = go > 0 && v > -.1; if (this.pedal) this.crank -= Math.max(1.5, v * 1.05) * dt; this.bump *= Math.exp(-dt * 6); this.clock += dt; this.brake += ((go < 0 && v > .1 ? 1 : 0) - this.brake) * (1 - Math.exp(-dt * 12)); this.pose(dt);
   }
@@ -87,3 +92,8 @@ export class Bike {
     this.levers.forEach((l, i) => { l.rotation.y = (i ? 1 : -1) * -.3 * this.brake; }); this.rider?.pose(this, dt);
   }
 }
+
+const LOADS = {
+  bread() { const s = new Shape(); s.box(.34, .012, .23, { at: [0, .035, -.27], color: '#e7e0cf', rot: [.03, 0, .02] }); [[-.09, .055, -.27, 0], [.085, .055, -.29, .1], [-.07, .09, -.25, -.1], [.075, .092, -.265, .12], [0, .125, -.27, .08]].forEach(([x, y, z, a], i) => { s.ball(.078, { at: [x, y, z], rot: [a, 0, a], scale: [1, .30, 1], color: ['#c98d45', '#d49a52', '#bd8039'][i % 3] }, 22).ball(.06, { at: [x, y + .008, z], rot: [a, 0, a], scale: [1, .30, 1], color: '#e2b777' }, 18); for (let k = 0; k < 5; k++) s.ball(.004, { at: [x + Math.cos(k * 1.3) * .035, y + .026, z + Math.sin(k * 1.3) * .035], color: '#7d4a1c' }, 5); }); return s; },
+  flowers() { const s = new Shape(), C = ['#c81e3a', '#e8657f', '#f3e9e0', '#e9b53a', '#b3204e', '#d96a2c']; for (let i = 0; i < 44; i++) { const a = i * 2.4, r = .15 * Math.sqrt(i / 44), x = Math.cos(a) * r, z = -.27 + Math.sin(a) * r * .7, y = .19 - r * .35 + (i * 7 % 5) * .008; s.cyl(.002, .002, y, 4, { at: [x * .8, y / 2, -.27 + (z + .27) * .8], color: '#4b7a38' }); for (let k = 0; k < 3; k++) s.ball(.021 - k * .005, { at: [x, y + k * .006, z], scale: [1, .75, 1], color: C[i % 6] }, 9); if (i % 2) s.add(new THREE.CircleGeometry(.022, 6), { at: [x * 1.06, y - .025, z], rot: [-1, a, 0], scale: [.6, 1.3, 1], color: '#4f8a3f' }); } return s; },
+  radio() { const s = new Shape(); s.box(.30, .17, .11, { at: [0, .075, -.27], rot: [-.12, 0, 0], color: '#8a4b26' }).box(.27, .14, .004, { at: [0, .078, -.215], rot: [-.12, 0, 0], color: '#d9c9a2' }); for (let i = 0; i < 11; i++) s.box(.003, .10, .004, { at: [-.115 + i * .012, .085, -.2125], rot: [-.12, 0, 0], color: '#5d3a1e' }); s.box(.10, .035, .004, { at: [.07, .115, -.209], rot: [-.12, 0, 0], color: '#f2e6b8' }).box(.002, .034, .005, { at: [.085, .115, -.208], rot: [-.12, 0, 0], color: '#c4211d' }); for (const x of [.04, .10]) s.cyl(.015, .015, .02, 16, { at: [x, .055, -.21], rot: [Math.PI / 2 - .12, 0, 0], color: '#3a2413' }); s.tube([[.13, .155, -.29], [.17, .42, -.33]], .0022, { color: '#dfe2e3' }).tube([[-.11, .16, -.27], [-.10, .2, -.27], [.10, .2, -.27], [.11, .16, -.27]], .005, { color: '#3a2413' }, 20); return s; } };
