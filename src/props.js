@@ -5,14 +5,16 @@ import { seeded, Grid, closest, insideRings } from './city.js';
 import { Kerbs } from './kerbs.js';
 import { leafMat, barkMat, fronds, palmTrunk, ficus, ficusTrunk, hedge } from './plants.js';
 import { buildTramway } from './tramway.js';
+import { Clutter } from './clutter.js';
 import { buildStreet } from './street.js';
-import { carShape, carMat, underShade } from './cars.js';
+import { carsReady, carShape, carMat, underShade } from './cars.js';
 
 /** Half car, half memory of every car parked in Casablanca. */
 export const CARS = ['#dcdcd8', '#e6e5e1', '#a4a8aa', '#565c60', '#141618', '#1b1d20', '#6d1713', '#16294a', '#8d8068', '#2c4438', '#7f8c94', '#0f2230'].map(c => new THREE.Color(c));
 export const TAXI = new THREE.Color('#c8120f');
 
-export async function buildProps(scene, city, time, night, marks) {
+export async function buildProps(scene, city, time, night, marks, cafes = []) {
+  const clutter = new Clutter(city);
   const tramway = buildTramway(scene, city), r = seeded(11), trees = [], palms = [], talls = [], benches = [], GREENS = ['#ffffff', '#e6f0d2', '#f4e9c8', '#d5e4d8', '#fff4da'].map(c => new THREE.Color(c)), lamps = [], cars = [];
   const leaf = leafMat(time), bark = barkMat('bark'), scars = barkMat('palmbark'), plain = paint();
   const clear = (x, z, d) => city.clearance(x, z, d) >= d, park = city.ground.green.map(p => p[0]);
@@ -43,7 +45,8 @@ export async function buildProps(scene, city, time, night, marks) {
   const sig = new Shape().cyl(.05, .06, 3, 6, { at: [0, 1.5, 0], color: '#23282a' }).box(.26, .78, .2, { at: [0, 3, -.05], color: '#1a1d1f' }).ball(.09, { at: [0, 3.26, -.15], color: '#5a1512' }, 8).ball(.09, { at: [0, 3, -.15], color: '#5b4312' }, 8).ball(.1, { at: [0, 2.74, -.16], color: '#27e08a' }, 8).build();
   const stop = new Shape().box(3.6, .1, 1.5, { at: [0, 2.5, 0], color: '#23486f' }).box(3.4, 1.9, .05, { at: [0, 1.4, .65], color: '#a9c0c6' }).box(2.6, .08, .45, { at: [0, .5, .35], color: '#8a6a45' }).cyl(.05, .05, 2.5, 6, { at: [-1.7, 1.25, .6], color: '#333' }).cyl(.05, .05, 2.5, 6, { at: [1.7, 1.25, .6], color: '#333' }).build();
   const beside = (l, out) => l.map(([x, z]) => { const s = city.nearestStreet(x, z, e => e.kind <= 3, 40); if (!s) return null; const p = s.edge.path.at(s.s), k = (x - p.x) * -p.dz + (z - p.z) * p.dx >= 0 ? 1 : -1, o = (s.edge.w / 2 + out) * k; return { x: p.x - p.dz * o, z: p.z + p.dx * o, yaw: Math.atan2(p.dz * k, p.dx * k) }; }).filter(t => t && clear(t.x, t.z, .3));
-  await rest(); const models = []; for (const [k, shape, tx] of FLEET) { const g = []; for (const i of [0, 1, 2]) { g.push(carShape(shape, i, tx)); if (due()) await rest(); } models.push([k, g]); }
+  const covered = cars.filter((_, i) => i % 19 === 7); for (const c of covered) cars.splice(cars.indexOf(c), 1);
+  await rest(); await carsReady; const models = []; for (const [k, shape, tx] of FLEET) { const g = []; for (const i of [0, 1, 2]) { g.push(carShape(shape, i, tx, true)); if (due()) await rest(); } models.push([k, g]); }
   const S = (i, g, m, o) => new Scatter(scene, i, g, m, o), list = [
     S(palms, fronds(52, 7, 8), leaf, { max: 60, cap: 120, shadow: true, step: 8 }), S(palms, fronds(34, 4, 8, 1.15), leaf, { min: 60, max: 240, cap: 900, shadow: true }), S(palms, fronds(17, 3, 8, 1.7), leaf, { min: 240, max: 1500, cap: 3500 }), S(palms, palmTrunk(8, 14), scars, { max: 150, cap: 600, shadow: true }), S(palms, palmTrunk(8, 5), scars, { min: 150, max: 1100, cap: 3000 }),
     S(talls, fronds(44, 5, 13, 1, .62), leaf, { max: 60, cap: 120, shadow: true, step: 8 }), S(talls, fronds(30, 3, 13, 1.2, .62), leaf, { min: 60, max: 240, cap: 900, shadow: true }), S(talls, fronds(14, 2, 13, 1.8, .62), leaf, { min: 240, max: 1500, cap: 3000 }), S(talls, palmTrunk(13, 10, .62), bark, { max: 150, cap: 500, shadow: true }), S(talls, palmTrunk(13, 5, .62), bark, { min: 150, max: 1100, cap: 2500 }),
@@ -55,7 +58,11 @@ export async function buildProps(scene, city, time, night, marks) {
   const hedges = [], wallS = []; for (const w of city.walls) for (let i = 2; i < w.pts.length; i += 2) { const x = w.pts[i - 2], z = w.pts[i - 1], X = w.pts[i], Z = w.pts[i + 1], l = Math.hypot(X - x, Z - z); if (w.hedge) { const n = Math.max(1, Math.round(l)); for (let k = 0; k < n; k++) hedges.push({ x: x + (X - x) * (k + .5) / n, z: z + (Z - z) * (k + .5) / n, yaw: Math.atan2(X - x, -(Z - z)) + (k % 2) * Math.PI, s: 1, sy: .92 + r() * .16, sz: l / n }); } else wallS.push({ x: (x + X) / 2, z: (z + Z) / 2, yaw: Math.atan2(X - x, -(Z - z)), s: 1, sy: 1, sz: l }); }
   list.push(S(wallS, new Shape().box(.3, 2.2, 1, { at: [0, 1.1, 0], color: '#e9dfcc' }).box(.44, .14, 1, { at: [0, 2.26, 0], color: '#cdbb9b' }).build(), plain, { max: 900, shadow: true }), S(hedges, hedge(30), leaf, { max: 45, cap: 500, shadow: true, step: 8 }), S(hedges, hedge(9), leaf, { min: 45, max: 420, cap: 3500, shadow: true }));
   list.push(new Kerbs(scene, city));
-  const street = buildStreet(scene, city, time, lamps); list.push(...street.scatters, ...tramway.scatters, S(mopeds, mopedShape(true), paint({ roughness: .4, metalness: .15, side: THREE.DoubleSide }), { max: 95, cap: 160, shadow: true, step: 6 })); return { wires: tramway.wires, carts: street.carts, benches, shiny: list.map(l => l.mesh.material).filter(m => m.userData.u), scatters: list, light: () => { headM.emissiveIntensity = night.value * 5; } };
+  for (const e of city.edges) { if (due()) await rest(); if (e.kind < 1 || e.kind > 5 || !city.main[e.a] || e.len < 24 || Math.abs(e.pts[0]) > 1700 || Math.abs(e.pts[1]) > 1700) continue; const q = clutter.r;
+    for (let s = 10 + q() * 40; s < e.len - 9; s += 45 + q() * 70) { const p = e.path.at(s), k = q() < .5 ? 1 : -1, o = (e.w / 2 + .75) * k, x = p.x - p.dz * o, z = p.z + p.dx * o; if (q() < .6 && clear(x, z, 1) && !near(x, z, e) && !track(x, z) && city.open(x, z, x, z, .35)) clutter.byKerb(x, z, Math.atan2(p.dz * k, -p.dx * k)); }
+    for (let s = q() * 40; s < e.len - 6; s += 50 + q() * 40) { const p = e.path.at(s), o = (q() - .5) * e.w * .5; if (!track(p.x - p.dz * o, p.z + p.dx * o)) clutter.put('lid', p.x - p.dz * o, p.z + p.dx * o, q() * 6, { y: .035 }); } }
+  for (const t of cafes) clutter.cafe(t); for (const c of covered) clutter.put('car', c.x, c.z, c.yaw, { color: ['#ffffff', '#cfd3d8', '#b9a88c'][Math.floor(clutter.r() * 3)] });
+  const street = buildStreet(scene, city, time, lamps, clutter); list.push(await clutter.build(scene)); list.push(...street.scatters, ...tramway.scatters, S(mopeds, mopedShape(true), paint({ roughness: .4, metalness: .15, side: THREE.DoubleSide }), { max: 95, cap: 160, shadow: true, step: 6 })); return { clutter: clutter.list, parked: cars, wires: tramway.wires, carts: street.carts, benches, shiny: list.flatMap(l => l.mesh.material).filter(m => m.userData.u), scatters: list, light: () => { headM.emissiveIntensity = night.value * 5; } };
 }
 /** A step-through moped, as they lean along every pavement. The panels take the instance colour. */
 export function mopedShape(stand) {
@@ -68,6 +75,6 @@ export function mopedShape(stand) {
 export function helmet() { return new Shape().add(new THREE.SphereGeometry(.142, 18, 10, 0, 6.2832, 0, 1.5), { at: [0, .03, 0], scale: [.92, 1.04, 1.1], tint: 1 }).add(new THREE.CylinderGeometry(.142, .132, .11, 16, 1, true, .95 - Math.PI / 2 - .35, 4.0 + .5), { at: [0, -.015, 0], rot: [0, Math.PI / 2 - .05, 0], scale: [.92, 1, 1.1], tint: 1 }).torus(.142, .008, { at: [0, .038, 0], rot: [Math.PI / 2, 0, 0], scale: [.92, 1.1, 1], color: '#17181a' }, 5, 20).box(.17, .012, .07, { at: [0, .055, -.165], rot: [.18, 0, 0], color: '#17181a' }).build(); }
 export const MOPEDS = ['#a3221c', '#1f4e86', '#1c1d20', '#c9c7c0', '#2c6a4a', '#d08a1e', '#5a6066'].map(c => new THREE.Color(c));
 /** Which cars one meets: name, body, taxi livery. */
-export const FLEET = [['taxi', 'hatch', 'petit'], ['uno', 'box', 'petit'], ['box', 'box', ''], ['grand', 'lodgy', 'grand'], ['sedan', 'sedan', ''], ['hatch', 'hatch', ''], ['van', 'van', ''], ['suv', 'suv', '']];
+export const FLEET = [['taxi', 'sedan', 'petit'], ['uno', 'box', 'petit'], ['box', 'box', ''], ['grand', 'lodgy', 'grand'], ['sedan', 'sedan', ''], ['hatch', 'hatch', ''], ['van', 'van', ''], ['suv', 'suv', '']];
 const GRAND = new THREE.Color('#efeee9');
 export function pick(r, taxi) { if (taxi) return r() < .82 ? { model: r() < .62 ? 'taxi' : 'uno', color: TAXI } : { model: 'grand', color: GRAND }; const q = r(), c = CARS[Math.floor(r() * CARS.length)]; return { model: q < .34 ? 'sedan' : q < .58 ? 'hatch' : q < .68 ? 'box' : q < .84 ? 'suv' : 'van', color: q > .84 && r() < .6 ? CARS[0] : c }; }

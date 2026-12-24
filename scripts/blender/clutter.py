@@ -7,7 +7,7 @@ src, dst, sheet, bumps = sys.argv[1:5]; SIZE = 2048; U = 256; random.seed(4)
 # name: model, which of its objects (prefixes; None is all), triangles near and far, tiles on the sheet (2 is twice as fine)
 A = dict(chair=('plastic_monobloc_chair_01', None, 1100, 220, 2), table=('round_wooden_table_02', None, 700, 160, 1), tea=('tea_set_01', None, 1500, 0, 1), crateb=('plastic_crate_02', None, 1000, 60, 1),
   box=('cardboard_box_01', None, 500, 60, 2), bag=('trashbag', None, 900, 120, 2), bin=('metal_trash_can', ('metal_trash_can', 'metal_trash_can_ha', 'metal_trash_can_li'), 900, 90, 1), power=('power_box_01', None, 900, 60, 1), util=('utility_box_01', None, 700, 50, 1), utilb=('utility_box_02', None, 800, 50, 1), gas=('small_lpg_tank', None, 900, 130, 1),
-  basket=('wicker_basket_01', None, 1400, 90, 1), barrier=('concrete_road_barrier', None, 700, 60, 1), car=('covered_car', None, 5200, 900, 2), lid=('water_manhole_cover', None, 260, 0, 1), planter=('planter_box_02', None, 700, 60, 1), plant=('potted_plant_02', None, 4600, 800, 1), sprig=('potted_plant_04', None, 1400, 200, 1), cement=('cement_bag', None, 500, 60, 1),
+  basket=('wicker_basket_01', None, 1400, 90, 1), barrier=('concrete_road_barrier', None, 700, 60, 1), car=('covered_car', None, 5200, 900, 2), planter=('planter_box_02', None, 700, 60, 1), plant=('potted_plant_02', None, 4600, 800, 1), sprig=('potted_plant_04', None, 1400, 200, 1), cement=('cement_bag', None, 500, 60, 1),
   wood=('wooden_crate_01', ('wooden_crate_01',), 900, 60, 1), truck=('hand_truck', None, 1500, 150, 1), tyre=('old_tyre', None, 900, 120, 1), jerry=('plastic_jerrycan', None, 700, 70, 1), jug=('plastic_bottle_gallon', None, 420, 50, 1), broom=('plastic_broom', None, 700, 60, 1), barrel=('barrel_03', None, 900, 90, 1), stool=('painted_wooden_stool', None, 500, 60, 1), bench=('painted_wooden_bench', None, 630, 90, 1),
   board=('standing_chalkboard_01', None, 700, 60, 1), ladder=('wooden_ladder_02', None, 900, 110, 1), ball=('dirty_football', None, 420, 60, 1), apple=('food_apple_01', None, 90, 0, 1), lime=('food_lime_01', None, 80, 0, 1), pome=('food_pomegranate_01', None, 110, 0, 1), lemon=('lemon', None, 80, 0, 1), onion=('yellow_onion', None, 80, 0, 1), banana=('bananas', ('bananas_bunch',), 700, 90, 1), pot=('ceramic_pot', None, 700, 90, 1), wiremesh=('metal_stool_02', None, 900, 110, 1))
 free = np.zeros((SIZE // U, SIZE // U), bool); albedo = np.zeros((SIZE, SIZE, 4), 'u1'); albedo[..., 3] = 255; nr = np.zeros((SIZE, SIZE, 3), 'u1'); nr[...] = (128, 128, 200); tiles = {}
@@ -34,6 +34,7 @@ def lay(mat, k):
     if c is None: v = [int(255 * q ** .4545) for q in b.inputs['Base Color'].default_value[:3]] if b else [180] * 3; c = np.zeros((s, s, 4), 'u1'); c[...] = (*v, 255)
     c = c.astype(float); ao = r[..., :1] / 255. if r is not None else 1; c[..., :3] *= .45 + .55 * ao
     if not cut: c[..., 3] = 255
+    if mat.name.startswith('covered_car'): g = c[..., :3].mean(2, keepdims=True); c[..., :3] = np.clip(58 + g * 2.6, 0, 235) * [1.0, .97, .91]  # a pale dust sheet
     X, Y = x * U, y * U; albedo[Y:Y + s, X:X + s] = np.clip(c, 0, 255); 
     if n is not None: nr[Y:Y + s, X:X + s, :2] = n[..., :2]
     if r is not None: nr[Y:Y + s, X:X + s, 2] = np.clip(r[..., 1], 60, 255)
@@ -55,7 +56,15 @@ def load(name):
 def slim(o, want):
     n = len(o.data.polygons); m = o.modifiers.new('d', 'DECIMATE'); m.ratio = min(1, want / n); dg = bpy.context.evaluated_depsgraph_get(); e = o.evaluated_get(dg); me = e.to_mesh(); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.set_sharp_from_angle(angle=math.radians(50)) if hasattr(me, 'set_sharp_from_angle') else None
     v = np.zeros(len(me.vertices) * 3); me.vertices.foreach_get('co', v); v = v.reshape(-1, 3); L = np.zeros(len(me.loops), int); me.loops.foreach_get('vertex_index', L); t = np.array([p.loop_indices[:] for p in me.polygons if p.loop_total == 3]); uv = np.zeros(len(me.loops) * 2); me.uv_layers[0].data.foreach_get('uv', uv); N = np.array([c.vector[:] for c in me.corner_normals]); t = t.ravel(); out = (v[L[t]], N[t], uv.reshape(-1, 2)[t], np.ones((len(t), 4))); o.modifiers.remove(m); return out
-G = {}
+def lid():
+    """A cast-iron cover is flat: a picture of it from above on a disc."""
+    bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=f'{src}/water_manhole_cover/water_manhole_cover.gltf'); sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 48; sc.cycles.use_denoising = True; sc.render.resolution_x = sc.render.resolution_y = U; sc.render.film_transparent = True; sc.view_settings.view_transform = 'Standard'; w = bpy.data.worlds.new('w'); sc.world = w; w.color = (.9, .9, .9)
+    c = bpy.data.objects.new('c', bpy.data.cameras.new('c')); c.data.type = 'ORTHO'; c.data.ortho_scale = .72; c.location = (0, 0, 2); sc.collection.objects.link(c); sc.camera = c; l = bpy.data.objects.new('l', bpy.data.lights.new('l', 'SUN')); l.data.energy = 1.6; l.rotation_euler = (.7, .5, 0); sc.collection.objects.link(l); p = os.path.splitext(dst)[0] + '-lid.png'; sc.render.filepath = p; bpy.ops.render.render(write_still=True)
+    a = np.asarray(Image.open(p).convert('RGBA')); os.remove(p); (x, y, k), _ = tile('lid', 1); X, Y = x * U, y * U; albedo[Y:Y + U, X:X + U] = a; albedo[Y:Y + U, X:X + U, 3] = 255; nr[Y:Y + U, X:X + U] = (128, 128, 150); P, V = [], []
+    for i in range(28):
+        for q in ((0, 0), (math.cos(i / 28 * math.tau), math.sin(i / 28 * math.tau)), (math.cos((i + 1) / 28 * math.tau), math.sin((i + 1) / 28 * math.tau))): P.append((q[0] * .345, q[1] * .345, 0)); V.append(((x + .5 + q[0] * .47) * U / SIZE, (y + .5 - q[1] * .47) * U / SIZE))
+    return np.array(P), np.tile([0, 0, 1.], (len(P), 1)), np.array(V), np.ones((len(P), 4))
+G = {'lid': lid(), 'lid0': None}
 for name in A: o, near, far = load(name); G[name] = slim(o, near); G[name + '0'] = slim(o, far) if far else None; print(name, len(G[name][0]) // 3, len(G[name + '0'][0]) // 3 if far else 0, flush=True)
 def put(q, m, tint=(1, 1, 1)): P, N, V, C = q; R = np.array(m.to_3x3()); s = m.median_scale; return P @ R.T + np.array(m.translation), N @ (R / s).T, V, C * np.array([*tint, 1])
 def join(*l): return tuple(np.concatenate(z) for z in zip(*[q for q in l if q is not None]))
@@ -94,6 +103,6 @@ def pack(name, q):
     b = np.concatenate([u[:, :3], np.zeros((n, 1), int)], 1).astype('<i2').tobytes() + np.concatenate([u[:, 3:6], np.zeros((n, 1), int)], 1).astype('i1').tobytes() + u[:, 6:8].astype('<u2').tobytes() + u[:, 8:12].astype('u1').tobytes() + I.astype('<u2').tobytes(); b += b'\0' * (-len(b) % 4); head[name] = [len(blob), n, I.size, float(S)]; blob += b
 for k, (a, b) in O.items():
     pack(k, a)
-    if b is not None: pack(k + '0', b)
+    if b is not None and len(b[0]): pack(k + '0', b)
 j = json.dumps(head).encode(); j += b' ' * (-len(j) % 4); open(dst, 'wb').write(struct.pack('<I', len(j)) + j + blob); Image.fromarray(albedo).save(sheet, quality=82, method=6); Image.fromarray(nr).save(bumps, quality=80, method=6)
 print(os.path.getsize(dst), os.path.getsize(sheet), os.path.getsize(bumps), 'bytes;', len(O), 'things;', int(free.sum()), 'tiles of', free.size, {k: len(a[0]) // 3 for k, (a, b) in O.items()})

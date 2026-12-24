@@ -38,7 +38,7 @@ export class Post {
         c+=texture2D(tB,vUv).rgb*uBloom;gl_FragColor=vec4(max(c,0.),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-        c=gl_FragColor.rgb;float l=dot(c,vec3(.2126,.7152,.0722));c=max(mix(vec3(l),c,1.30),0.);c=mix(c,c*c*(3.-2.*c),.48);c*=mix(vec3(.985,1.,1.03),vec3(1.015,1.,.975),smoothstep(.15,.75,l));
+        c=gl_FragColor.rgb;float l=dot(c,vec3(.2126,.7152,.0722));c=max(mix(vec3(l),c,mix(.72,1.26,smoothstep(.03,.34,l))),0.);c=mix(c,c*c*(3.-2.*c),.40);c*=mix(vec3(1.,1.,1.01),vec3(1.015,1.,.975),smoothstep(.15,.75,l));
         vec2 v=vUv-.5;c*=1.-dot(v,v)*.30;float n=fract(sin(dot(gl_FragCoord.xy+uSeed,vec2(12.9898,78.233)))*43758.5453)-.5;c+=n*(.014+.012*uNight);gl_FragColor=vec4(c,1.);
       }`, { tC: { value: this.main.texture }, tA: { value: null }, tB: { value: null }, tDepth: dep, uInv: inv, uNF: nf, uAO: { value: 1 }, uBloom: { value: .5 }, uSeed: { value: 0 }, uNight: { value: 0 }, uPx: V2(), uSunV: { value: new THREE.Vector3() }, uSunC: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() }, uMe: { value: new THREE.Vector3(0, -99, 0) }, uWas: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Matrix4() }, uShut: { value: 0 } });
     this.mOut.toneMapped = true; this.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); this.white.needsUpdate = true; this.size = new THREE.Vector2(); this.full = this.glow = true; this.black = new THREE.DataTexture(new Uint8Array(4), 1, 1); this.black.needsUpdate = true;
@@ -60,13 +60,13 @@ export class Post {
 
 /** The city as the cars see it: a small cube picture taken at the rider, renewed one side at a time. */
 export class Probe {
-  constructor(r, scene, pm) { this.r = r; this.scene = scene; this.pm = pm; this.rt = new THREE.WebGLCubeRenderTarget(256, { type: HF, generateMipmaps: false }); this.cam = new THREE.CubeCamera(.6, 1500, this.rt); this.side = -1; this.at = null; this.users = []; this.rest = 0; for (const c of this.cam.children) c.layers.set(1); }
+  constructor(r, scene, pm) { this.r = r; this.scene = scene; this.pm = pm; this.rt = new THREE.WebGLCubeRenderTarget(256, { type: HF, generateMipmaps: false }); this.one = new THREE.WebGLRenderTarget(256, 256, { type: HF, generateMipmaps: false }); this.calm = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: this.one.texture } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'varying vec2 v;uniform sampler2D t;void main(){vec3 c=texture2D(t,v).rgb;gl_FragColor=vec4(c.r+c.g+c.b<1e6?min(c,vec3(9.)):vec3(1.),1.);}' }); this.cam = new THREE.CubeCamera(.6, 1500, this.rt); this.side = -1; this.at = null; this.users = []; this.rest = 0; for (const c of this.cam.children) c.layers.set(1); }
   /** env: what they mirror until the first picture is ready; it has the same size, so no shader changes later. */
   use(env, ...m) { this.users.push(...m); for (const q of m) q.envMap = env; }
   update(x, z, hour) {
     if (this.rest-- > 0) return;
     if (this.side < 0) { if (this.at && Math.hypot(x - this.at[0], z - this.at[1]) < 18 && Math.abs(hour - this.at[2]) < .12) return; this.at = [x, z, hour]; this.cam.position.set(x, 1.5, z); this.cam.updateMatrixWorld(true); if (this.cam.coordinateSystem !== this.r.coordinateSystem) { this.cam.coordinateSystem = this.r.coordinateSystem; this.cam.updateCoordinateSystem(); this.cam.updateMatrixWorld(true); } this.side = 0; }
-    const r = this.r; this.rest = 2; r.setRenderTarget(this.rt, this.side); r.render(this.scene, this.cam.children[this.side]); r.setRenderTarget(null);
+    const r = this.r; this.rest = 2; r.setRenderTarget(this.one); r.render(this.scene, this.cam.children[this.side]); r.setRenderTarget(this.rt, this.side); quad.material = this.calm; r.render(qs, qcam); r.setRenderTarget(null); // one glint thousands of times brighter than white would set every car alight
     if (++this.side < 6) return; this.side = -1; const old = this.env; this.env = this.pm.fromCubemap(this.rt.texture); for (const m of this.users) m.envMap = this.env.texture; old?.dispose();
   }
 }

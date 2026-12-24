@@ -1,8 +1,9 @@
-// Cars, vans, taxis, buses and trams. Bodies are filleted boxes pulled into shape by profile curves;
-// windows, lamps, seams and grilles are worked out per pixel, so they stay sharp however close the rider gets.
+// Cars, vans, taxis, buses and trams. Car bodies come from Blender; panel gaps, plates and lettering are worked out per pixel,
+// so they stay sharp however close the rider gets. Coaches are filleted boxes with everything drawn per pixel.
 import * as THREE from 'three';
+import { grab } from './kit.js';
 const PI = Math.PI, { lerp, smoothstep: ss, clamp } = THREE.MathUtils;
-const K = { body: 0, cabin: 1, dark: 2, metal: 3, chrome: 4, lamp: 5, tail: 6, print: 7, coach: 8 };
+const K = { paint: 9, dark: 2, metal: 3, chrome: 4, lamp: 5, tail: 6, print: 7, coach: 8 };
 
 /** Smoothed reading of a table [[x, y], …]. */
 const table = t => { const f = x => { if (x <= t[0][0]) return t[0][1]; for (let i = 1; i < t.length; i++) if (x <= t[i][0]) return lerp(t[i - 1][1], t[i][1], (x - t[i - 1][0]) / (t[i][0] - t[i - 1][0])); return t.at(-1)[1]; }; return x => { let s = 0; for (let i = -3; i <= 3; i++) s += f(x + i * .035); return s / 7; }; };
@@ -40,43 +41,39 @@ function wheel(m, x, y, z, R, W, idx, lod, style) {
   if (!lod) L([[.001, 0], [r * .62, 0], [r * .62, -.012]].reverse(), K.metal, '#77706a');
 }
 
-/** Everything that makes one model of car. z runs from the nose (-) to the tail (+). */
-export const MODELS = {
-  sedan: { L: 4.34, W: 1.74, H: 1.52, R: .315, ax: [-1.36, 1.27], top: [[-2.17, .72], [-1.95, .82], [-1.5, .9], [-.95, .965], [.2, .985], [1.3, 1.0], [1.9, 1.02], [2.17, .98]], cab: [-1.12, 1.66, -.36, 1.0], wb: .775, wt: .585, nose: .1, win: [-.80, .02, .60, .80], rim: 'cap', lampY: [.60, .78] },
-  hatch: { L: 3.92, W: 1.70, H: 1.50, R: .30, ax: [-1.22, 1.24], top: [[-1.96, .70], [-1.75, .81], [-1.35, .90], [-.9, .965], [.3, .985], [1.2, 1.01], [1.96, 1.02]], cab: [-1.08, 1.93, -.33, 1.60], wb: .765, wt: .585, nose: .1, win: [-.80, -.04, .50, .74], rim: 'five', lampY: [.58, .77] },
-  box: { L: 3.70, W: 1.57, H: 1.40, R: .28, ax: [-1.18, 1.24], top: [[-1.85, .70], [-1.74, .76], [-1.3, .84], [-.86, .895], [.3, .92], [1.3, .94], [1.85, .93]], cab: [-.98, 1.76, -.40, 1.36], wb: .715, wt: .575, nose: .04, win: [-.80, -.04, .50, .72], rim: 'steel', bump: 1, lampY: [.56, .70] },
-  van: { L: 4.24, W: 1.80, H: 1.82, R: .32, ax: [-1.38, 1.30], top: [[-2.12, .78], [-1.95, .90], [-1.6, 1.0], [-1.15, 1.08], [.5, 1.09], [2.12, 1.10]], cab: [-1.36, 2.10, -.72, 1.98], wb: .81, wt: .70, nose: .12, win: [-.84, -.22, .38, .80], rim: 'cap', lampY: [.66, .88] },
-  suv: { L: 4.34, W: 1.82, H: 1.68, R: .355, ax: [-1.36, 1.30], top: [[-2.17, .86], [-1.98, .97], [-1.5, 1.04], [-1.0, 1.09], [.3, 1.11], [1.3, 1.13], [2.17, 1.12]], cab: [-1.12, 2.10, -.42, 1.62], wb: .81, wt: .635, nose: .08, win: [-.80, -.04, .50, .74], rim: 'five', clad: 1, lift: .06, lampY: [.72, .90] },
-  lodgy: { L: 4.50, W: 1.76, H: 1.68, R: .32, ax: [-1.42, 1.39], top: [[-2.25, .76], [-2.12, .88], [-1.75, .97], [-1.2, 1.03], [.5, 1.05], [2.25, 1.06]], cab: [-1.42, 2.20, -.62, 1.92], wb: .79, wt: .64, nose: .08, win: [-.76, .06, .92, .80], rim: 'cap', lampY: [.66, .86] },
-  classic: { L: 4.70, W: 1.76, H: 1.43, R: .325, ax: [-1.50, 1.32], top: [[-2.35, .76], [-2.2, .84], [-1.6, .885], [-1.05, .92], [.2, .93], [1.3, .935], [2.1, .92], [2.35, .84]], cab: [-1.14, 1.50, -.52, .98], wb: .775, wt: .60, nose: .02, win: [-.82, .0, .62, .82], rim: 'cap', old: 1, lampY: [.58, .76] } };
-
-const made = new Map();
-/** Moving and parked cars share one set of shapes; each user gets its own shell around the same buffers. */
-export function carShape(name, lod = 0, taxi = '') { const k = name + lod + taxi, a = made.get(k) || makeCar(name, lod, taxi), g = new THREE.BufferGeometry(); made.set(k, a); for (const q in a.attributes) g.setAttribute(q, a.attributes[q]); g.setIndex(a.index); Object.assign(g.userData, a.userData); return g; }
+/** Bodies modelled by scripts/blender/cars.py: three versions of each, with the cabin and a driver in the finest. */
+const BODY = {}, MODELS = {}, made = new Map();
+export const carsReady = (async () => {
+  const b = await (await grab(new URL('../assets/cars.bin', import.meta.url).href)).arrayBuffer(), n = new Uint32Array(b, 0, 1)[0], h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))); Object.assign(MODELS, h.models);
+  for (const [k, [o, N, I, s, who, glass]] of Object.entries(h.shapes)) { const a = 4 + n + o; BODY[k] = { N, s, who, glass, p: new Int16Array(b, a, N * 4), n: new Int8Array(b, a + N * 8, N * 4), c: new Uint8Array(b, a + N * 12, N * 4), i: new Uint16Array(b, a + N * 16, I) }; }
+})(); carsReady.catch(() => {});
+/** Moving and parked cars share one set of shapes; each user gets its own shell around the same buffers. A parked car has nobody in it. */
+export function carShape(name, lod = 0, taxi = '', parked = false) {
+  const k = name + lod + taxi, a = made.get(k) || makeCar(name, lod, taxi), g = new THREE.BufferGeometry(); made.set(k, a); for (const q in a.attributes) g.setAttribute(q, a.attributes[q]); g.setIndex(a.index); Object.assign(g.userData, a.userData);
+  const { who, glass } = a.userData, n = a.index.count, from = parked ? who : 0; if (glass && !lod) { g.addGroup(from, n - glass - from, 0); g.addGroup(n - glass, glass, 1); } else if (from) g.setDrawRange(from, n - from); return g;
+}
 function makeCar(name, lod, taxi) {
-  const c = MODELS[name], m = new Mesh3(), hz = c.L / 2, hw = c.W / 2, T = table(c.top), lift = c.lift || 0, B = table([[-hz, .27 + lift], [-hz + .35, .20 + lift], [hz - .5, .20 + lift], [hz, .30 + lift]]), plan = table(c.old ? [[-hz, .90], [-hz + .15, .97], [-hz + .8, 1], [hz - .8, 1], [hz - .15, .97], [hz, .91]] : [[-hz, .74], [-hz + .16, .88], [-hz + .45, .965], [-hz + .95, 1], [hz - .9, 1], [hz - .35, .965], [hz, .85]]), Ra = c.R + .055;
-  const [g, q] = filleted(...[[12, 14, 72], [6, 8, 26], [4, 4, 12]][lod], [.17, .24, .085], (a, b, d) => {
-    let z = d * hz, t = (b + 1) / 2; const lo = B(z), hi = T(z); let y = lo + (hi - lo) * t, w = hw * plan(z); w *= 1 - .055 * ss(t, .55, 1) ** 1.5 - .045 * (1 - ss(t, 0, .35)); let x = a * w;
-    y += .03 * (1 - a * a) * ss(t, .8, 1) * (c.old ? .4 : 1); if (d < -.8) z += c.nose * ss(-d, .8, 1) * (t * t * 1.2 - .1) + .02 * ss(-d, .9, 1) * a * a; if (d > .8) z -= .07 * ss(d, .8, 1) * ss(t, .55, 1) - .02 * a * a * 0;
-    if (Math.abs(a) > .9) for (const ax of c.ax) { const r = Math.hypot(z - ax, y - c.R); x += Math.sign(a) * .028 * Math.exp(-(((r - Ra - .02) / .075) ** 2)); } if (Math.abs(a) > .9 && !c.old) x -= Math.sign(a) * .012 * Math.exp(-(((t - .74) / .05) ** 2)) * ss(z, -hz + .5, -hz + 1);
-    return [x, y, z]; }, lod ? ['bottom'] : []); m.add(g, K.body, '#fff', null, 0, q);
-  const [z0, z1, r0, r1] = c.cab, [h, u] = filleted(...[[14, 12, 40], [6, 5, 16], [4, 3, 8]][lod], [.17, .2, .07], (a, b, d) => { const v = (b + 1) / 2, k = (d + 1) / 2, vz = Math.pow(v, 1.06); const z = lerp(lerp(z0, r0, vz), lerp(z1, r1, vz), k), base = T(z) - .055, roof = c.H - .035 * (d * d) - .03 * Math.max(0, d) ** 3; return [a * lerp(c.wb, c.wt, v * (.86 + .14 * v)) * (1 - .05 * Math.max(0, -d) ** 4 - .05 * Math.max(0, d) ** 4), lerp(base, roof, v) + .03 * (1 - a * a) * v * v, z - .03 * (1 - a * a) * (d < 0 ? ss(-d, .8, 1) : -ss(d, .8, 1) * .6)]; }, ['bottom']); m.add(h, K.cabin, '#fff', null, 0, u.map((x, i) => i % 3 === 1 ? (x + 1) / 2 : x));
-  for (const z of c.ax) { const i = z < 0 ? 1 : 2; for (const s of [-1, 1]) wheel(m, (hw - .115) * s, c.R, z, c.R, .2, i, lod, taxi === 'petit' ? 'steel' : c.rim); if (lod < 2) for (const s of [-1, 1]) { m.add(new THREE.CylinderGeometry(Ra + .012, Ra + .012, .32, lod ? 12 : 26, 1, true, -PI / 2 - .06, PI + .12), K.dark, '#0c0c0d', at(s * (hw - .19), c.R, z, 0, 0, PI / 2)); if (!lod) m.add(new THREE.TorusGeometry(Ra + .004, .0105, 6, 30, PI + .12), c.clad ? K.dark : K.body + .4, c.clad ? '#1d1e1f' : '#fff', at(s * (hw * plan(z) - .012), c.R, z, 0, PI / 2, 0).multiply(new THREE.Matrix4().makeRotationZ(-.06))); } }
-  m.box(c.W - .5, .1, c.L - .5, K.dark, '#0b0b0c', 0, .2 + lift, 0);
-  const col = c.old ? K.chrome : K.body + .4;
-  if (lod < 2) { // door mirrors, handles, wipers, plates
-    for (const s of [-1, 1]) { const mz = z0 + .36, my = T(mz) + .07; const [mg] = filleted(4, 4, 4, [.5, .5, .5], (a, b, d) => [s * (c.wb + .115) + a * .09, my + b * .062, mz + d * .05]); m.add(mg, c.clad || taxi || c.bump || name === 'van' ? K.dark : K.body + .4, c.clad || taxi || c.bump || name === 'van' ? '#1b1c1d' : '#fff'); m.box(.13, .1, .004, K.chrome, '#dfe6ea', s * (c.wb + .115), my, mz + .053); m.box(.08, .025, .05, K.dark, '#141414', s * (c.wb + .02), my - .045, mz);
-      if (!lod) { const win = c.win, zc = k => lerp(z0, z1, (k + 1) / 2); for (const k of [win[1], win[2] + .06]) { const hzz = zc(k) - .14, y = T(hzz) - .13, e = hw * plan(hzz) * .995; m.add(new THREE.CapsuleGeometry(.0125, .15, 3, 8), col, '#fff', at(s * (e + .006), y, hzz, PI / 2, 0, 0)); } m.box(.5, .012, .016, K.dark, '#111', s * .3, T(z0) + .045, z0 + .06, 0, s * .1, 0); m.add(new THREE.CylinderGeometry(.022, .022, .1, 8), K.chrome, '#8a8c8e', at(-.45, .26 + lift, hz - .03, PI / 2, 0, 0)); } }
-    const pl = (z, y, f) => { const p = new THREE.PlaneGeometry(.5, .11); m.add(p, K.print, '#fff', at(0, y, z, 0, f ? PI : 0, 0)); }; pl(-hz - .022 - (c.old ? .05 : 0), .43 + lift, 1); pl(hz + .016 + (c.old ? .05 : 0), (name === 'van' || c.old ? .5 : .74) + lift, 0);
+  const c = MODELS[name], B = BODY[name + lod], m = new Mesh3(), hw = c.W / 2, Ra = c.R + .055, black = c.clad || c.boxy || taxi, shell = black ? [K.dark, '#1b1c1d'] : [K.paint, '#fff'];
+  for (const z of c.ax) { const i = z < 0 ? 1 : 2; for (const s of [-1, 1]) wheel(m, (hw - .118) * s, c.R, z, c.R, .2, i, lod, taxi === 'petit' || c.boxy ? 'steel' : { sedan: 'cap', van: 'cap', lodgy: 'seven' }[name] || 'five'); if (lod < 2) for (const s of [-1, 1]) m.add(new THREE.CylinderGeometry(Ra + .006, Ra + .006, .30, lod ? 12 : 26, 1, true, -PI / 2 - .02, PI + .04), K.dark, '#0c0c0d', at(s * (hw - .20), c.R, z, 0, 0, PI / 2)); }
+  if (lod < 2) { // door mirrors, handles, wipers, exhaust, plates
+    const [my0, mz] = c.mirror, my = my0 + .075; for (const s of [-1, 1]) {
+      const [g] = filleted(...(lod ? [3, 3, 3] : [6, 6, 6]), [.6, .6, .6], (a, b, d) => [s * (c.wb + .125) + a * .092, my + b * .066 + a * s * .008, mz + d * .05 * (1 - .25 * a * s)]); m.add(g, ...shell); m.box(.142, .098, .004, K.chrome, '#cfd8dc', s * (c.wb + .125), my, mz + .049, 0, 0, s * .06); m.box(.09, .028, .055, K.dark, '#141414', s * (c.wb + .03), my - .05, mz);
+      if (!lod) { for (const [x, y, z] of c.handles) { m.add(new THREE.CapsuleGeometry(.012, .13, 4, 8).scale(.8, 1, 1.25), ...shell, at(s * (x + .020), y, z, PI / 2, 0, 0)); for (const e of [-1, 1]) m.add(new THREE.SphereGeometry(.014, 6, 5), ...shell, at(s * (x + .006), y, z + e * .066)); m.add(new THREE.SphereGeometry(1, 10, 6).scale(.006, .026, .052), K.dark, '#101010', at(s * (x - .001), y, z)); }
+        m.box(.56, .010, .014, K.dark, '#111', s * .30 - .08, my0 + .036, c.cab[0] + .10, 0, s * .05, 0); m.box(.05, .02, .16, K.dark, '#141414', s * .30, my0 + .028, c.cab[0] + .06); } }
+    if (!lod) { m.add(new THREE.CylinderGeometry(.022, .022, .12, 10, 1, true), K.metal, '#6a6c6e', at(-.45, .29 + c.lift, c.L / 2 - .13, PI / 2, 0, 0)); m.add(new THREE.CylinderGeometry(.002, .003, .42, 5), K.dark, '#111', at(0, c.H + .16, c.cab[3] - .06, .7, 0, 0)); }
+    for (const [f, [y, z, t]] of [[1, c.front], [0, c.back]]) { const d = f ? -1 : 1, M = new THREE.Matrix4().makeTranslation(0, y, z + d * .008).multiply(new THREE.Matrix4().makeRotationX(-d * t)); m.add(new THREE.BoxGeometry(.53, .125, .014), K.dark, '#111', M); m.add(new THREE.PlaneGeometry(.51, .11).applyMatrix4(at(0, 0, d * .010, 0, f ? PI : 0)), K.print, '#fff', M); }
   }
-  if (c.old) for (const e of [-1, 1]) { const [bg] = filleted(8, 4, 3, [.12, .5, .5], (a, b, d) => [a * hw * .97, .5 + b * .06, e * (hz + .03) + d * .05 - e * .07 * a * a * a * a]); m.add(bg, K.chrome, '#e4e8ea'); }
   if (taxi === 'petit') { // roof rack and sign
-    const y = c.H + .07; for (const s of [-1, 1]) { m.box(.02, .02, 1.25, K.dark, '#17181a', s * .47, y, .55); m.box(.02, .02, 1.25, K.dark, '#17181a', s * .47, y + .08, .55); for (let i = 0; i < 4; i++) m.box(.016, .15, .016, K.dark, '#17181a', s * .47, y, -.05 + i * .4); } for (let i = 0; i < 6; i++) m.box(.94, .014, .025, K.dark, '#17181a', 0, y, -.05 + i * .24); for (const z of [-.06, 1.16]) m.box(.94, .02, .02, K.dark, '#17181a', 0, y + .08, z);
+    const y = c.H + .07; for (const s of [-1, 1]) { m.box(.02, .02, 1.25, K.dark, '#17181a', s * .47, y, .55); m.box(.02, .02, 1.25, K.dark, '#17181a', s * .47, y + .08, .55); for (let i = 0; i < 4; i++) m.box(.016, .15, .016, K.dark, '#17181a', s * .47, y, -.05 + i * .4); } if (lod < 2) for (let i = 0; i < 6; i++) m.box(.94, .014, .025, K.dark, '#17181a', 0, y, -.05 + i * .24); for (const z of [-.06, 1.16]) m.box(.94, .02, .02, K.dark, '#17181a', 0, y + .08, z);
     m.box(.98, .2, .035, K.dark, '#121110', 0, y + .05, -.1); for (const f of [0, 1]) { const p = new THREE.PlaneGeometry(.96, .19), U = p.attributes.uv; for (let i = 0; i < 4; i++) U.setXY(i, U.getX(i) * .5, 2 + U.getY(i)); m.add(p, K.print, '#fff', at(0, y + .05, -.1 + (f ? -.02 : .02), 0, f ? PI : 0, 0)); }
-    for (const s of [-1, 1]) { const p = new THREE.PlaneGeometry(.26, .26), U = p.attributes.uv; for (let i = 0; i < 4; i++) U.setXY(i, .5 + U.getX(i) * .125, 2 + U.getY(i)); m.add(p, K.print, '#fff', at(s * (hw + .013), .70, -.27, 0, s * PI / 2, 0)); }
   }
   if (taxi === 'grand') m.box(.5, .13, .13, K.lamp + .4, '#f4efe0', 0, c.H + .08, -.2);
-  const o = m.build(); o.userData.car = c; return o;
+  // the body first (driver, body, glass), then what was added here, moved in front of the glass
+  const N = B.N, X = m.k.length, T = N + X, f = (n, k = 3) => new n(T * k), p = f(Float32Array), n = f(Int8Array), l = f(Uint8Array), q = f(Float32Array), kind = f(Float32Array, 1), w = f(Float32Array, 1);
+  for (let i = 0; i < N; i++) { for (let j = 0; j < 3; j++) { p[i * 3 + j] = B.p[i * 4 + j] * B.s; n[i * 3 + j] = B.n[i * 4 + j] * 2; q[i * 3 + j] = B.n[i * 4 + j] / 63; l[i * 3 + j] = B.c[i * 4 + j]; } kind[i] = B.c[i * 4 + 3]; }
+  for (let i = 0; i < X; i++) { const o = N + i, u = m.k[i] === K.paint ? m.n : m.q; for (let j = 0; j < 3; j++) { p[o * 3 + j] = m.p[i * 3 + j]; n[o * 3 + j] = m.n[i * 3 + j] * 126; q[o * 3 + j] = u[i * 3 + j]; l[o * 3 + j] = m.c[i * 3 + j] * 255; } kind[o] = m.k[i]; w[o] = m.w[i]; }
+  const ix = new (T < 65536 ? Uint16Array : Uint32Array)(B.i.length + m.i.length), e = B.i.length - B.glass; ix.set(B.i.subarray(0, e)); for (let i = 0; i < m.i.length; i++) ix[e + i] = m.i[i] + N; ix.set(B.i.subarray(e), e + m.i.length);
+  const g = new THREE.BufferGeometry(), a = (k, v, z, norm) => g.setAttribute(k, new THREE.BufferAttribute(v, z, norm)); a('position', p, 3); a('normal', n, 3, true); a('color', l, 3, true); a('aQ', q, 3); a('aKind', kind, 1); a('aWheel', w, 1); g.setIndex(new THREE.BufferAttribute(ix, 1)); Object.assign(g.userData, { car: c, taxi, who: B.who, glass: B.glass }); return g;
 }
 
 /** A long coach: tram cars and city buses. */
@@ -98,8 +95,8 @@ function prints() {
 }
 
 const HEAD = `varying vec3 vP;varying vec3 vQ;varying float vK;varying vec3 vN;varying vec2 vId;flat varying vec4 vCar;`;
-const FRAG = `uniform float uNight;uniform sampler2D tPrint;uniform vec4 uSize,uAxle,uWin,uCab;uniform vec3 uStyle;
-float R_,M_,C_;vec3 E_;
+const FRAG = `uniform float uNight;uniform sampler2D tPrint;uniform vec4 uSize,uAxle,uWin,uCab,uStyle;
+float R_,M_,C_,A_;vec3 E_;
 float bnd(float x,float a,float b){float w=max(fwidth(x),1e-4)*.75;return smoothstep(a-w,a+w,x)-smoothstep(b-w,b+w,x);}
 float edge(float d){return 1.-smoothstep(-.5,.5,d/max(fwidth(d),1e-5));}
 float seam(float d,float w){float f=max(fwidth(d),1e-5);return (1.-smoothstep(w,w+f,abs(d)))*clamp(w*2./f,.0,1.);}
@@ -109,43 +106,41 @@ float hq(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract(
 void vehicle(inout vec3 c){
   R_=.42;M_=.12;C_=1.;E_=vec3(0.);float k=floor(vK+.05),sub=fract(vK+.05);vec3 paint=c,black=vec3(.012,.013,.014);bool boxy=uStyle.y>.2&&uStyle.y<.4;float hz=uSize.x*.5,hw=uSize.y*.5,ax=abs(vP.x);
   float dirt=.5*(1.-smoothstep(.2,.62,vP.y))*(.5+.5*hq(floor(vP.zy*90.)));
-  if(k<.5){
-    if(sub>.2)return;
-    float fr=step(vP.z,0.),sd=step(.88,abs(vQ.x));
-    for(int i=0;i<2;i++){float az=i==0?uAxle.x:uAxle.y;if(length(vec2(vP.z-az,vP.y-uAxle.z))<uAxle.z+.055&&ax>hw-.4)discard;}
-    // seams: doors, bonnet, boot, bumpers
-    float zA=mix(uCab.x,uCab.y,.16),zB=mix(uCab.x,uCab.y,(uWin.y+1.)*.5+.005),zC=mix(uCab.x,uCab.y,(uWin.z+1.)*.5+.045),s=0.,up=step(.27,vP.y);
-    float rr=length(vec2(vP.z-uAxle.y,vP.y-uAxle.z))-(uAxle.z+.13);float cz=vP.z-zC;float rear=max(cz,-rr);
-    s=max(s,sd*up*max(seam(vP.z-zA-.06*(vP.y-.6),.0035),seam(vP.z-zB,.0035)));s=max(s,sd*up*seam(rear,.0035)*step(vP.z,uAxle.y+.5));s=max(s,sd*seam(vP.y-.285,.004)*step(zA,vP.z)*step(vP.z,zC));
-    s=max(s,seam(vQ.x*sign(vQ.x)-.80,.006)*step(vP.z,uCab.x+.12)*step(.8,vQ.y)*step(-hz+.2,vP.z)*.9);s=max(s,(1.-sd)*seam(vP.z+hz-.17,.0035)*step(.55,vP.y)*step(ax,hw*.8));
-    s=max(s,seam(vP.z-(hz-.30),.0035)*step(.55,vP.y)*sd*0.);s=max(s,step(.6,abs(vP.z)/hz)*seam(vP.y-.565,.0035)*max(step(hz-.42,abs(vP.z)),1.-sd));
-    c=mix(c,black,s*.92);R_=mix(R_,.9,s);C_*=1.-s;
-    // lower plastics, sill, rubbing strip
-    float low=1.-smoothstep(-.004,.004,vP.y-(uStyle.y>.5?.46:.262));if(uStyle.y>.5){float a1=min(length(vec2(vP.z-uAxle.x,vP.y-uAxle.z)),length(vec2(vP.z-uAxle.y,vP.y-uAxle.z)))-(uAxle.z+.125);low=max(low,edge(a1)*sd);}if(boxy){low=max(low,max(step(hz-.24,abs(vP.z)),1.-sd)*bnd(vP.y,.2,.53));low=max(low,sd*bnd(vP.y,.50,.545));}over(c,vec3(.022),.72,0.,0.,low);
-    if(uStyle.x>.5)over(c,vec3(.72),.12,1.,0.,sd*bnd(vP.y,.60,.615));
-    // nose
-    if(fr>.5){float y0=uCab.z,y1=uCab.w,ym=(y0+y1)*.5,yh=(y1-y0)*.5;float f=vP.z+hz;float lx=ax-hw*.70+ (uStyle.x>.5?0.:.35*(vP.y-ym));vec2 lp=vec2(lx-(f>.12?.0:0.),vP.y-ym-(uStyle.x>.5?0.:.12*(ax-.6)));
-      float side=smoothstep(.02,.0,f-.40);float d=rbox(vec2(min(lx,.14),lp.y),vec2(.215,yh*.60),.04);float a=edge(d)*side*step(vP.z,-hz+.42);
-      vec2 b1=vec2(ax-hw*.64,vP.y-ym),b2=vec2(ax-hw*.84,vP.y-ym);float bulb=min(length(b1)-yh*.46,length(b2)-yh*.34);vec3 lens=uStyle.x>.5?vec3(.42,.43,.42)*(.7+.5*step(.5,fract(ax*46.))):mix(vec3(.10,.105,.11),vec3(.50,.53,.55),smoothstep(-.005,-.045,d)*(boxy?.75+.25*step(.5,fract(ax*40.)):.8));float core=smoothstep(.0,-.035,bulb);lens=mix(lens,vec3(.60,.64,.68),core*.75);lens=mix(lens,vec3(.75),seam(bulb,.003)*.8);lens=mix(lens,vec3(.55,.20,.03),bnd(ax,hw*.94,2.)*.55);
-      over(c,lens,.06,.35,1.,a);c=mix(c,black,seam(d,.004)*side*step(f,.42));E_+=vec3(1.,.93,.78)*a*(uNight*6.*smoothstep(.02,-.03,bulb));
-      float gd=rbox(vec2(ax,vP.y-ym+.005),vec2(hw*.43,yh*(uStyle.x>.5?.95:.62)),.03);float g=edge(gd)*step(f,.3);if(boxy)gd=rbox(vec2(ax,vP.y-ym),vec2(hw*.44,yh*.5),.01),g=edge(gd)*step(f,.3);float bars=uStyle.x>.5?step(.55,fract(ax*26.)):step(.6,fract(vP.y*24.));over(c,mix(black,boxy?paint*.8:uStyle.x>.5?vec3(.6):vec3(.075),bars*(1.-smoothstep(.2,.8,fwidth(vP.y)*24.))),mix(.7,boxy?.4:.3,bars),uStyle.x>.5?bars:0.,0.,g);over(c,vec3(.7),.14,1.,0.,boxy?0.:max(seam(gd,.007),bnd(vP.y-ym,-.012,.006)*g*(1.-uStyle.x))*step(f,.3));
-      float bd=edge(length(vec2(vP.x,vP.y-ym))-.045)*step(f,.3);over(c,vec3(.7),.16,1.,0.,bd);
-      if(uStyle.x<.5&&!boxy){float in1=edge(rbox(vec2(ax,vP.y-.32-(uStyle.y*.06)),vec2(hw*.62,.078),.04))*step(f,.3);over(c,black*mix(1.,2.4,step(.5,fract(vP.y*42.+step(.5,fract(vP.x*21.))*.5))),.85,0.,0.,in1);float fog=edge(length(vec2(ax-hw*.76,vP.y-.35-(uStyle.y*.06)))-.045)*step(f,.36);over(c,vec3(.55,.58,.6),.1,.4,1.,fog);}
-    }else{float f=hz-vP.z,yy=uStyle.z,lx=ax-hw*.80;float d=rbox(vec2(min(lx,.12),vP.y-yy),uStyle.x>.5?vec2(.26,.075):vec2(.17,.12),.03);float a=edge(d)*step(f,.34);vec3 l=mix(vec3(.26,.006,.006),vec3(.42,.38,.36),bnd(vP.y,yy-.045,yy-.005)*step(ax,hw*.86));l*=.7+.5*step(.5,fract(vP.y*55.));over(c,l,.09,0.,1.,a);c=mix(c,black,seam(d,.004)*step(f,.34));E_+=vec3(1.,.05,.02)*a*(uNight*1.6+.03);
-      over(c,vec3(.02),.7,0.,0.,edge(rbox(vec2(ax,vP.y-.34),vec2(hw*.6,.045),.03))*step(f,.25)*(1.-uStyle.x));}
-    c=mix(c,vec3(.30,.26,.21),dirt*.35);R_=mix(R_,.8,dirt*.5);C_*=1.-dirt*.6;
-  }else if(k<1.5){
-    float v=vQ.y,a=abs(vQ.x),z=vQ.z;vec3 gl=vec3(.010,.013,.015);float g=0.,rub=0.;
-    float inS=step(.90,a),v0=.13,v1=.845;
-    // side windows with black pillar between them
-    float zu=(z-uWin.x)/(uWin.w-uWin.x);vec2 p=vec2(z-(uWin.x+uWin.w)*.5,(v-(v0+v1)*.5)*.42);float d=rbox(p,vec2((uWin.w-uWin.x)*.5,(v1-v0)*.21),.05);
-    float w=edge(d)*inS;float pil=max(bnd(z,uWin.y-.022,uWin.y+.022),bnd(z,uWin.z-.012,uWin.z+.012));if(vCar.y>.5&&z>uWin.y)w*=0.;g=w*(1.-pil);rub=max(w*pil,edge(d-.018)*inS*(1.-w));if(vCar.y>.5&&z>uWin.y)rub=0.;
-    // windscreen and rear window
-    float en=smoothstep(.93,.965,abs(z))*(1.-smoothstep(.9,.93,a));float dw=rbox(vec2(vQ.x,(v-.50)*1.1),vec2(.86,z<0.?.43:.36),.09);if(vCar.y>.5&&z>0.)en=0.;float fw=edge(dw)*en;g=max(g,fw);rub=max(rub,edge(dw-.035)*en*(1.-fw));
-    // what one can make out inside: seat backs and the far windows
-    float seat=max(edge(rbox(vec2(fract(z*1.55+.35)-.5,v-.18),vec2(.13,.28),.08)),0.)*inS;gl=mix(gl,vec3(.035,.034,.033),seat);gl+=vec3(.05,.055,.06)*bnd(v,.45,.8)*(1.-seat)*.7;
-    over(c,black,.6,0.,.2,rub);over(c,gl,.03,0.,1.,g);if(uStyle.x>.5)over(c,vec3(.75),.1,1.,0.,seam(d-.03,.012)*inS);
-    c=mix(c,black,(1.-g)*(1.-rub)*seam(a-.80,.006)*step(.93,v)*.6);
+  A_=1.;
+  if(k>8.5){
+    vec3 n=normalize(vQ);
+    if(k<9.5){ // paint, with the gaps between the panels
+      paint*=vN.r;c=paint;float sd=smoothstep(.45,.7,abs(n.x)),top=smoothstep(.5,.75,n.y),bk=smoothstep(.35,.6,n.z),y=vP.y,z=vP.z,belt=uWin.w,lo=uCab.z,s=0.,below=step(y,belt+.03)*step(lo+.05,y);
+      float rr=length(vec2(z-uAxle.y,y-uAxle.z))-(uAxle.z+.13),ra=length(vec2(z-uAxle.x,y-uAxle.z))-(uAxle.z+.13);float zA=max(uWin.x-.05*(y-.6),0.*ra-9.),w=.0032;
+      s=max(s,sd*below*max(seam(z-zA,w),seam(z-uWin.y+.02*(belt-y),w)));s=max(s,sd*below*seam(max(z-uWin.z,-rr),w)*step(z,uAxle.y+.5)*step(uWin.y,z));s=max(s,sd*seam(y-lo-.05,w)*step(zA,z)*step(z,uWin.z)*step(0.,rr));
+      s=max(s,step(z,uCab.x+.10)*step(.55,y)*max(seam(ax-hw*.83,w)*step(-hz+.17,z)*(1.-sd),seam(z+hz-.17-.05*ax*ax,w)*step(.25,n.y)*step(ax,hw*.83)));
+      float gate=step(uCab.y-.35,z);s=max(s,gate*step(.60,y)*step(y,belt+.05)*seam(ax-hw*.84,w)*(1.-sd));s=max(s,bk*seam(y-.60,w)*step(ax,hw*.84));
+      s=max(s,sd*step(.0,vP.x)*seam(rbox(vec2(z-uAxle.y-.17,y-belt+.13),vec2(.075,.075),.03),.0025));
+      c=mix(c,black,s*.94);R_=mix(R_,.9,s);C_*=1.-s;M_=mix(.0,.35,step(.1,abs(hq(vId)-.4))*step(max(vCar.r,max(vCar.g,vCar.b)),.62));
+      // black plastics: sills, arches, rubbing strips, the bumpers of old or rugged cars
+      float low=1.-smoothstep(-.004,.004,y-(uStyle.y>.5?.47:lo-.02));if(uStyle.y>.5)low=max(low,edge(min(rr,ra)+.055)*sd);if(boxy)low=max(low,max(step(hz-.30,abs(z)),1.-sd)*step(uCab.x+.0-.3,abs(z)+9.*step(abs(z),hz-.5))*bnd(y,.0,.515)*step(hz-.5,abs(z)));if(boxy||uStyle.z>.5)low=max(low,sd*bnd(y,.515,.565)*step(0.,min(rr,ra)-.01));
+      over(c,vec3(.024)*vN.r,.70,0.,0.,low);
+      if(uStyle.z>.5){vec2 q=vec2((z-(uWin.x+uWin.y)*.5)*sign(vP.x)*-1.,y-.70)/.26+.5;if(sd>.5&&q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.){vec4 t=texture2D(tPrint,vec2(.5+q.x*.125,.875+q.y*.125));c=mix(c,t.rgb*vN.r,t.a*step(length(q-.5),.47));}}
+      float mud=dirt+.5*(1.-smoothstep(.0,.26,min(rr,ra)))*sd*step(y,.75)*hq(floor(vP.zy*160.));c=mix(c,vec3(.30,.26,.21)*vN.r,mud*.32);R_=mix(R_,.8,mud*.5);C_*=1.-mud*.6;
+    }else if(k<10.5){ // glass: seen through close by, dark farther off
+      R_=.03;M_=0.;C_=0.;
+      #ifdef SEE
+        c=vec3(.004,.006,.006);A_=.46+.30*step(uWin.y,vP.z)*step(.5,abs(n.x));float dust=smoothstep(.12,.0,vP.y-uWin.w)*.10;c+=vec3(.3,.27,.22)*dust;A_+=dust*.5;
+      #else
+        c=vec3(.010,.013,.015)+vec3(.030,.033,.036)*bnd(vP.y,uWin.w+.16,uWin.w+.34);
+      #endif
+    }else if(k<11.5){R_=.04;M_=0.;C_=0.;c=vec3(.03);A_=.05;float rib=step(.86,fract(ax*30.));A_+=rib*.10*uCab.w;}
+    else if(k<12.5){float w=fract(vP.y*34.);c=mix(vec3(.20,.002,.002),vec3(.09,.001,.001),step(.5,w));C_=.3;float rev=bnd(vP.y,uStyle.w-.02,uStyle.w+.04)*step(ax,hw*.86);c=mix(c,vec3(.42,.39,.37),rev);R_=.08;E_=vec3(1.,.04,.02)*(uNight*1.5+.02)*(1.-rev)*(.6+.4*w);}
+    else if(k<13.5){c=vec3(.80,.83,.86);R_=.08;
+      #ifdef SEE
+        M_=.45;E_=vec3(1.,.94,.80)*uNight*7.;
+      #else
+        M_=.2;c*=.6;E_=vec3(1.,.94,.80)*uNight*3.;
+      #endif
+    }else if(k<14.5){c=vN;R_=.92;C_=0.;M_=0.;}
+    else if(k<15.5){c=vN;R_=.55;C_=0.;M_=0.;}
+    else if(k<16.5){c=vec3(.62,.24,.02);R_=.12;}
+    else{float h=hq(vId*3.1);c=vN*(h<.25?vec3(.55,.54,.50):h<.45?vec3(.05,.08,.16):h<.6?vec3(.20,.03,.03):h<.8?vec3(.10,.13,.12):vec3(.30,.36,.42));R_=.9;C_=0.;M_=0.;}
   }else if(k<2.5){R_=.86;M_=0.;C_=0.;c=mix(c,vec3(.17,.15,.13),dirt*.35);}
   else if(k<3.5){R_=.3;M_=.9;C_=0.;c*=mix(1.,.7,dirt);}
   else if(k<4.5){R_=.08;M_=1.;C_=0.;}
@@ -186,9 +181,11 @@ void vehicle(inout vec3 c){
 }`;
 let printTex;
 /** Paint, glass, rubber and lamps in one material. `fine` adds a second, lacquer reflection. */
-export function carMat(geo, night, fine = true, extra = {}) {
+export function carMat(geo, night, fine = true, extra = {}) { return geo.groups.length ? [skin(geo, night, true, extra), skin(geo, night, true, extra, true)] : skin(geo, night, fine, extra); }
+function skin(geo, night, fine, extra, see = false) {
   printTex ??= prints(); const c = geo.userData.car, m = fine ? new THREE.MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: .04, side: THREE.DoubleSide }) : new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }); m.envMapIntensity = 1.15;
-  const V4 = (...a) => ({ value: new THREE.Vector4(...a) }), u = c ? { uSize: V4(c.L, c.W, c.H, 0), uAxle: V4(...c.ax, c.R, 0), uWin: V4(...c.win), uCab: V4(c.cab[0], c.cab[1], ...c.lampY), uStyle: { value: new THREE.Vector3(c.old || 0, c.clad || (c.bump ? .3 : 0), c.old ? .72 : c.L > 4 ? c.top.at(-1)[1] - .16 : .80) } } : { uSize: V4(geo.userData.L, geo.userData.W, geo.userData.H, 0), uAxle: V4(0, 0, .3, 0), uWin: V4(0, 0, 0, 0), uCab: V4(0, 0, 0, 0), uStyle: { value: new THREE.Vector3(extra.ends ? 1 : 0, extra.front || 0, 0) } };
+  const V4 = (...a) => ({ value: new THREE.Vector4(...a) }), z = k => lerp(c.cab[0], c.cab[1], k), belt = c?.mirror[0], u = c ? { uSize: V4(c.L, c.W, c.H, 0), uAxle: V4(...c.ax, c.R, 0), uWin: V4(z(.055), z(c.pil[0]), z(c.pil[1]) + .03, belt), uCab: V4(c.cab[0], c.cab[1], .235 + c.lift, c.boxy), uStyle: V4(0, c.clad ? 1 : c.boxy ? .3 : 0, geo.userData.taxi === 'petit' ? 1 : 0, c.back[0] + .10) } : { uSize: V4(geo.userData.L, geo.userData.W, geo.userData.H, 0), uAxle: V4(0, 0, .3, 0), uWin: V4(0, 0, 0, 0), uCab: V4(0, 0, 0, 0), uStyle: V4(extra.ends ? 1 : 0, extra.front || 0, 0, 0) };
+  if (see) { Object.assign(m, { transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.FrontSide }); m.defines.SEE = 1; } else if (fine && c) m.defines.SEE = 1;
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u, { uNight: night, tPrint: { value: printTex } });
     s.vertexShader = `attribute vec3 color,aQ,aSpin;attribute float aKind,aWheel;uniform vec4 uAxle;${HEAD}\n` + s.vertexShader.replace('#include <beginnormal_vertex>', `vec3 objectNormal=normal;vec3 pp=position;
@@ -197,14 +194,14 @@ export function carMat(geo, night, fine = true, extra = {}) {
       #ifdef USE_INSTANCING_COLOR
         vCar.rgb=instanceColor.rgb;vId=instanceColor.rg+(aSpin.z>0.?vec2(aSpin.z):fract(instanceMatrix[3].xz*.137));
       #endif
-      vN=color;vCar.w=0.;${extra.panel ? 'vCar.y=1.;' : c ? 'vCar.y=0.;' : ''}`);
+      vN=color;vCar.w=0.;`);
     s.fragmentShader = HEAD + '\n' + s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG)
-      .replace('#include <color_fragment>', `{float kk=floor(vK+.05);diffuseColor.rgb=${c ? '(kk<1.5||(kk<.5))?vColor.rgb:vN' : 'vN'};vehicle(diffuseColor.rgb);}`)
+      .replace('#include <color_fragment>', `{float kk=floor(vK+.05);diffuseColor.rgb=${c ? 'kk==9.?vColor.rgb:vN' : 'vN'};vehicle(diffuseColor.rgb);${see ? 'diffuseColor=vec4(diffuseColor.rgb*A_,A_);' : ''}}`).replace('#include <premultiplied_alpha_fragment>', '')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=R_;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=M_;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=E_;')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + (fine ? 'material.clearcoat*=C_;' : ''));
     // instanceColor reaches the fragment as vColor
   };
-  m.customProgramCacheKey = () => 'car' + fine + !!c + !!extra.panel; m.userData.u = u; return m;
+  m.customProgramCacheKey = () => 'car' + fine + !!c + see; m.userData.u = u; return m;
 }
 
 /** The soft dark patch a vehicle leaves on the road. */
