@@ -56,6 +56,12 @@ export class City {
     this.walls = d.walls.map(([hedge, l]) => ({ hedge, pts: decode(l) }));
     this.trams = d.trams.map(l => new Path(decode(l))); this.rails = d.rails.map(l => new Path(decode(l)));
 
+    { // the white city turns its corners in a curve: some houses at a crossing get a rounded one
+      const near = new Map(), key = (x, z) => Math.floor(x / 20) * 4096 + Math.floor(z / 20); this.adj.forEach((l, i) => { if (l.length > 2 && l.some(e => e.kind < 5)) { const k = key(this.nodes[i * 2], this.nodes[i * 2 + 1]); near.has(k) ? near.get(k).push(i) : near.set(k, [i]); } }); const crossing = (x, z) => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const n of near.get(key(x + i * 20, z + j * 20)) || []) if (Math.hypot(this.nodes[n * 2] - x, this.nodes[n * 2 + 1] - z) < 19) return true; return false; };
+      for (const b of this.buildings) { const q = b.rings[0], n = q.length / 2; if (b.skip || b.h < 10 || b.style !== 1 && b.style !== 2 || n < 4 || n > 14 || (b.seed * 61) % 1 > (b.style === 1 ? .8 : .45)) continue; let a = 0; for (let i = 0, j = n - 1; i < n; j = i++) a += q[j * 2] * q[i * 2 + 1] - q[i * 2] * q[j * 2 + 1]; const way = Math.sign(a);
+        for (let i = 0; i < n; i++) { const x = q[i * 2], z = q[i * 2 + 1], p = (i + n - 1) % n, o = (i + 1) % n, l1 = Math.hypot(x - q[p * 2], z - q[p * 2 + 1]), l2 = Math.hypot(q[o * 2] - x, q[o * 2 + 1] - z); if (l1 < 9 || l2 < 9) continue; const ax = (x - q[p * 2]) / l1, az = (z - q[p * 2 + 1]) / l1, cx = (q[o * 2] - x) / l2, cz = (q[o * 2 + 1] - z) / l2, turn = Math.atan2(ax * cz - az * cx, ax * cx + az * cz) * way; if (turn < 1.1 || turn > 2 || !crossing(x, z)) continue;
+          const r = 4.4, t = r * Math.tan(turn / 2), X = x - ax * t - az * r * way, Z = z - az * t + ax * r * way, N = 7, pts = []; for (let k = 0; k <= N; k++) { const g = turn * k / N * way, vx = az * way, vz = -ax * way; pts.push(X + (vx * Math.cos(g) - vz * Math.sin(g)) * r, Z + (vx * Math.sin(g) + vz * Math.cos(g)) * r); }
+          b.rings[0] = Float32Array.from([...q.slice(0, i * 2), ...pts, ...q.slice(i * 2 + 2)]); b.round = { i, n: N, x: X, z: Z, r, len: r * turn }; break; } } }
     // streets that share the rails: no cars there
     { const l = this.trams.filter(t => t.length > 500); for (const e of this.edges) if (e.kind > 1 && e.kind < 5 && e.len > 8) { let n = 0; for (const k of [.2, .5, .8]) { const p = e.path.at(e.len * k); n += l.some(t => t.project(p.x, p.z).d < 3.5); } e.rail = n > 1; } }
     this.solid = new Grid(16); this.streets = new Grid(50);

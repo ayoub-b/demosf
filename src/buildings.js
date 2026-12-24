@@ -58,8 +58,12 @@ void facade(inout vec3 c){
     float px=abs(u-L*(.2+.6*fract(sd*53.)));c=mix(c,vec3(.42,.43,.42),bx(px,-1.,.055,w)*.9);c*=1.-.25*bx(px,.055,.13,w);}return;}
   if(st<-.5){
     if(st<-4.5){c*=.80+.25*smoothstep(.2,.7,hn(vec2(u*1.6,v*.05)))-.12*bx(fract(v/4.),0.,.02,wv);return;}
-    if(st<-3.5){bool wide=abs(N.x)<.5;float a=wide?.10:.36,z=(u/L-a)/(1.-2.*a),fy=v/3.75,n=wide?9.:3.;c*=1.-.10*bx(fract(fy),0.,.03,wv);if(z>0.&&z<1.&&v>9.&&v<H-5.){vec2 q=vec2(fract(z*n),fract(fy));float cwd=L*(1.-2.*a)/n,g=bx(q.x,.07,.93,fu/cwd)*bx(q.y,.20,.88,fv/3.75),m=g*(1.-bx(abs(q.x-.5),-1.,.02,fu/cwd));vec2 id=vec2(floor(z*n),floor(fy));float r=hh(id+sd*31.),lod=smoothstep(.6,2.,max(fu,fv));c=mix(c*(1.-.25*(1.-g)*bx(q.y,.10,.20,.04)),mix(vec3(.05,.085,.11),vec3(.10,.15,.18),r),m*mix(1.,.8,lod));facRough=mix(.8,.12,m*(1.-lod));facEmit=vec3(1.,.8,.55)*uNight*m*step(.62,r)*.5;}
-      if(v>H-7.&&v<H-2.5&&wide)c=mix(c,vec3(.13,.03,.16),bx(u/L,.0,1.,.002)*step(.5,sd));return;}
+    if(st<-3.5){ // the Twin Center: pale stone slabs, a tall bay of windows in groups of three floors, small triangles under the crown
+      bool wide=abs(N.x)<.5;float a=wide?.23:.35,z=(u/L-a)/(1.-2.*a),fy=(v-9.)/3.75,n=wide?6.:3.,jl=max(1.-smoothstep(.0,.02,abs(fract(u/1.25)-.5)*1.25-.0),bx(fract(v/1.875),0.,.02,wv/1.875))*(1.-smoothstep(.05,.3,fu));c*=1.-.10*jl;
+      float gp=fract(fy/3.),sp=wide?bx(gp,0.,.055,fv/11.)+bx(gp,.945,1.,fv/11.):0.;
+      if(v<8.){float x4=(fract(u/4.5)-.5)*4.5,d=bx(x4,-1.7,1.7,w)*bx(v,-1.,6.6,wv);c=mix(c,vec3(.05,.07,.08)*(1.+.4*step(.5,fract(v/2.2))),d);facRough=mix(.8,.1,d);facEmit=vec3(1.,.8,.55)*uNight*d*.5;return;}
+      if(z>0.&&z<1.&&v>9.&&v<H-9.){vec2 q=vec2(fract(z*n),fract(fy));float cwd=L*(1.-2.*a)/n,g=bx(q.x,.09,.91,fu/cwd)*bx(q.y,.13,.90,fv/3.75)*(1.-min(1.,sp)),m=g*(1.-.8*bx(abs(q.x-.5),-1.,.022,fu/cwd))*(1.-.8*bx(q.y,.62,.65,fv/3.75));vec2 id=vec2(floor(z*n),floor(fy));float r=hh(id+sd*31.),lod=smoothstep(.6,2.,max(fu,fv));vec3 gl=mix(vec3(.05,.085,.11),vec3(.12,.17,.20),r);if(r>.72)gl=mix(gl,vec3(.42,.42,.40),step(.35+.5*fract(r*9.),q.y));c=mix(c*(1.-.35*bx(q.y,.02,.13,.03)*(1.-min(1.,sp))),gl,m*mix(1.,.8,lod));facRough=mix(.8,.10,m*(1.-lod));facEmit=vec3(1.,.8,.55)*uNight*m*step(.62,r)*.5;}
+      bool top=wide&&sd>.5;if(top&&v>H-7.&&v<H-2.2)c=mix(c,vec3(.13,.03,.16),1.);else if(v>H-6.5&&v<H-3.){float x3=(fract(u/2.9)-.5)*2.9;c=mix(c,vec3(.06,.07,.08),step(abs(x3),(v-H+5.6)*.62)*step(v,H-4.1)*step(1.2,u)*step(u,L-1.2));}return;}
     float bay=5.,X=(fract(u/bay)-.5)*bay,rr=hh(vec2(floor(u/bay),sd*41.));c*=.62-.22*smoothstep(1.,4.6,v)*step(v,5.4);
     if(v<5.4){float dr=bx(X,-.95,.95,w)*bx(v,-1.,3.1,wv),fr=bx(X,-1.12,1.12,w)*bx(v,-1.,3.3,wv);vec3 dc=rr<.5?vec3(.16,.09,.05):vec3(.05,.07,.09);dc*=1.-.5*bx(abs(X),-1.,.03,w);c=mix(c,vec3(.55,.52,.47),fr);c=mix(c,dc,dr);facRough=mix(.85,.25,dr*step(.5,rr));facEmit=vec3(1.,.72,.42)*uNight*(.10+.5*dr*step(.5,rr));}
     return;}
@@ -152,12 +156,12 @@ export function buildBuildings(scene, city, sky) {
       .replace('#include <normal_fragment_maps>', '{vec3 N=normalize(vWn),T=abs(N.y)>.5?vec3(1.,0.,0.):vec3(-N.z,0.,N.x),B=abs(N.y)>.5?vec3(0.,0.,-1.):vec3(0.,1.,0.);normal=normalize((viewMatrix*vec4(T*facN.x+B*facN.y+N*facN.z,0.)).xyz);}')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=facEmit*1.6;');
   };
-  const tiles = new Map(), T = 380, col = new THREE.Color(), bal = [], awn = [], units = [], dishes = [], tanks = [], cafes = [], rnd = seeded(7);
+  const tiles = new Map(), T = 380, col = new THREE.Color(), bal = [], awn = [], units = [], dishes = [], tanks = [], cafes = [], blind = [], rnd = seeded(7);
   const awnCols = ['#9a3a2e', '#3d5f86', '#3f6b4f', '#b98f45', '#cfc6b2', '#6f3038', '#7a6a4e'].map(c => new THREE.Color(c));
   const tileAt = (x, z) => { const k = Math.floor(x / T) + ',' + Math.floor(z / T); let t = tiles.get(k); if (!t) tiles.set(k, t = { p: [], n: [], c: [], f: [], i4: [], i: [] }); return t; };
-  const wall = (t, x1, z1, x2, z2, y0, y1, H, seed, st, c) => {
+  const wall = (t, x1, z1, x2, z2, y0, y1, H, seed, st, c, u = 0, L = 0) => {
     const l = Math.hypot(x2 - x1, z2 - z1); if (l < .05) return; const nx = (z2 - z1) / l, nz = -(x2 - x1) / l, b = t.p.length / 3;
-    t.p.push(x1, y0, z1, x2, y0, z2, x2, y1, z2, x1, y1, z1); for (let k = 0; k < 4; k++) { t.n.push(nx, 0, nz); t.c.push(c.r, c.g, c.b); t.i4.push(H, seed, st, l); } t.f.push(0, y0, l, y0, l, y1, 0, y1); t.i.push(b, b + 2, b + 1, b, b + 3, b + 2);
+    t.p.push(x1, y0, z1, x2, y0, z2, x2, y1, z2, x1, y1, z1); for (let k = 0; k < 4; k++) { t.n.push(nx, 0, nz); t.c.push(c.r, c.g, c.b); t.i4.push(H, seed, st, L || l); } t.f.push(u, y0, u + l, y0, u + l, y1, u, y1); t.i.push(b, b + 2, b + 1, b, b + 3, b + 2);
   };
   const roof = (t, rings, y, c, seed) => {
     const v = rings.map(r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push(new THREE.Vector2(r[i], r[i + 1])); return o; }), b = t.p.length / 3; if (THREE.ShapeUtils.isClockWise(v[0])) v[0].reverse(); for (const h of v.slice(1)) if (!THREE.ShapeUtils.isClockWise(h)) h.reverse();
@@ -166,6 +170,10 @@ export function buildBuildings(scene, city, sky) {
   };
   /** A moulding along the wall: underside, face and top. */
   const ledge = (t, x1, z1, x2, z2, ox, oz, y, h, d, seed, c) => { const ax = x1 + ox * d, az = z1 + oz * d, bx = x2 + ox * d, bz = z2 + oz * d; const quad = (p, n) => { const b = t.p.length / 3; t.p.push(...p); for (let k = 0; k < 4; k++) { t.n.push(...n); t.c.push(c.r, c.g, c.b); t.i4.push(y + 9, seed, 6, 1); t.f.push(p[k * 3] + p[k * 3 + 2], 3 + p[k * 3 + 1] * .2); } t.i.push(b, b + 2, b + 1, b, b + 3, b + 2); }; quad([x1, y - h * .6, z1, x2, y - h * .6, z2, bx, y, bz, ax, y, az], [ox * .5, -.87, oz * .5]); quad([ax, y, az, bx, y, bz, bx, y + h, bz, ax, y + h, az], [ox, 0, oz]); quad([ax, y + h, az, bx, y + h, bz, x2, y + h + .02, z2, x1, y + h + .02, z1], [0, 1, 0]); };
+  /** A balcony along the whole front, or round a corner: P = points of its outer edge, Q = where it meets the wall. */
+  const deck = (t, P, Q, y, h, seed, c) => { const quad = (p, n) => { const b = t.p.length / 3; t.p.push(...p); for (let k = 0; k < 4; k++) { t.n.push(...n); t.c.push(c.r, c.g, c.b); t.i4.push(y + 9, seed, 6, 1); t.f.push(p[k * 3] + p[k * 3 + 2], 3 + p[k * 3 + 1] * .2); } t.i.push(b, b + 2, b + 1, b, b + 3, b + 2); };
+    for (let i = 1; i < P.length; i++) { const [a, d] = P[i - 1], [e, f] = P[i], [A, D] = Q[i - 1], [E, F] = Q[i], l = Math.hypot(e - a, f - d) || 1, n = [(f - d) / l, 0, -(e - a) / l]; quad([a, y, d, e, y, f, e, y + h, f, a, y + h, d], n); quad([A, y, D, E, y, F, e, y, f, a, y, d], [0, -1, 0]); quad([a, y + h, d, e, y + h, f, E + (e - E) * .86, y + h, F + (f - F) * .86, A + (a - A) * .86, y + h, D + (d - D) * .86], [0, 1, 0]); quad([A, y + .14, D, a, y + .14, d, e, y + .14, f, E, y + .14, F], [0, 1, 0]); }
+    for (const [p, q, s] of [[P[0], Q[0], 1], [P.at(-1), Q.at(-1), -1]]) { const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, w = [-(p[1] - q[1]) / l * s, 0, (p[0] - q[0]) / l * s]; quad(s > 0 ? [q[0], y, q[1], p[0], y, p[1], p[0], y + h, p[1], q[0], y + h, q[1]] : [p[0], y, p[1], q[0], y, q[1], q[0], y + h, q[1], p[0], y + h, p[1]], w); } };
   const area = r => { let a = 0; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) a += r[j] * r[i + 1] - r[i] * r[j + 1]; return a / 2; };
   for (const b of city.buildings) {
     if (b.skip) continue; const r0 = b.rings[0], t = tileAt(r0[0], r0[1]), pal = PAL[b.style]; col.set(b.color || pal[Math.floor(b.seed * 97) % pal.length]); const H = b.h, par = b.style === 4 ? .2 : .9;
@@ -173,17 +181,23 @@ export function buildBuildings(scene, city, sky) {
       const ccw = area(r) > 0; // walls always face away from the building
       for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
         let [x1, z1, x2, z2] = [r[j], r[j + 1], r[i], r[i + 1]]; if (ccw === (ri > 0)) [x1, z1, x2, z2] = [x2, z2, x1, z1];
-        const len = Math.hypot(x2 - x1, z2 - z1); if (len < .05) continue; let low = 0; // how high the neighbour stands against this wall along its whole length
+        const len = Math.hypot(x2 - x1, z2 - z1); if (len < .05) continue;
+        const R = !ri && b.round, k0 = R ? i / 2 - R.i - 1 : -1; if (R && k0 >= 0 && k0 < R.n) { // one step of a rounded corner
+          const flip = ccw === (ri > 0), k = flip ? R.n - 1 - k0 : k0; wall(t, x1, z1, x2, z2, 0, H + par, H + .5, b.seed, b.style, col, k * R.len / R.n, R.len);
+          if (k === 0) { const g = GROUND[b.style], top = Math.floor((H + .5 - g) / 3.2 + .1), full = (b.seed * 43) % 1 < .62; let pts = []; for (let q = 0; q <= R.n; q++) pts.push([r[(R.i + q) * 2], r[(R.i + q) * 2 + 1]]); if (flip) pts.reverse(); const out = d => pts.map(([x, z]) => [R.x + (x - R.x) * (1 + d / R.r), R.z + (z - R.z) * (1 + d / R.r)]); for (let f = 1; f <= top; f++) full ? deck(t, out(1.05), pts, g + (f - 1) * 3.2 - .08, 1.02, b.seed, col) : deck(t, out(.16), pts, g + (f - 1) * 3.2 - .1, .24, b.seed, col); deck(t, out(.42), pts, H - .05, .32, b.seed, col); }
+          continue; }
+        let low = 0; // how high the neighbour stands against this wall along its whole length
         if (b.style >= 0 && b.style < 4 && !ri) { low = 99; const k = Math.max(2, Math.ceil(len / 2)), a = (z2 - z1) / len * .9, c = -(x2 - x1) / len * .9; for (let i = 0; i < k && low > 0; i++) { const f = (i + .5) / k; low = Math.min(low, city.roof(x1 + (x2 - x1) * f + a, z1 + (z2 - z1) * f + c)); } if (low >= H + par) continue; }
-        if (low > 2.5) { wall(t, x1, z1, x2, z2, low, H + par, H + .5, b.seed, 6, col); continue; } // a party wall: blind
+        if (low > 2.5) { wall(t, x1, z1, x2, z2, low, H + par, H + .5, b.seed, 6, col); if (H - low > 6 && len > 7) blind.push({ x: (x1 + x2) / 2, z: (z1 + z2) / 2, dx: (x2 - x1) / len, dz: (z2 - z1) / len, len, low, H }); continue; } // a party wall: blind
         wall(t, x1, z1, x2, z2, 0, H + par, H + .5, b.seed, b.style, col); const n = b.style >= 0 && b.style < 4 && b.style !== 3 ? bays(b.style, len) : 0; if (n < 1 || ri) continue;
         if (H > 7 && (b.style === 1 || b.style === 2) && len > 2) { const ux = (x2 - x1) / len, uz = (z2 - z1) / len, ox = uz, oz = -ux; ledge(t, x1, z1, x2, z2, ox, oz, H + .05, .30, .42, b.seed, col); if (b.style === 1) { ledge(t, x1, z1, x2, z2, ox, oz, GROUND[1] - .16, .18, .22, b.seed, col); if (H > 14) ledge(t, x1, z1, x2, z2, ox, oz, H - 3.3, .14, .16, b.seed, col); } }
         const cw = len / n, dx = (x2 - x1) / len, dz = (z2 - z1) / len, nx = dz, nz = -dx, yaw = Math.atan2(nx, -nz);
         if (b.style === 1 || b.style === 2) {
-          const g = GROUND[b.style], top = Math.floor((H + .5 - g) / 3.2 + .1), solid = (b.seed * 23) % 1 >= .5;
+          const g = GROUND[b.style], top = Math.floor((H + .5 - g) / 3.2 + .1), solid = (b.seed * 23) % 1 >= .5, long = H > 13 && len > 9 && (b.seed * 71) % 1 > .52, on = f => long && (f === 2 || f === top - 1 && top > 4 || (b.seed * 31) % 1 > .7 && f > 1 && f < top);
+          if (long) for (let f = 2; f < Math.max(3, top); f++) if (on(f)) { const e = Math.min(1.1, len * .08), a = [x1 + dx * e, z1 + dz * e], c = [x2 - dx * e, z2 - dz * e]; if (!city.roof((a[0] + c[0]) / 2 + nx * 1.6, (a[1] + c[1]) / 2 + nz * 1.6)) deck(t, [[a[0] + nx * 1.05, a[1] + nz * 1.05], [c[0] + nx * 1.05, c[1] + nz * 1.05]], [a, c], g + (f - 1) * 3.2 - .08, 1.0, b.seed, col); }
           for (let c = 0; c < n; c++) {
             const u = (c + .5) * cw, x = x1 + dx * u, z = z1 + dz * u; if (city.roof(x + nx * 1.6, z + nz * 1.6)) continue;
-            if (Math.abs((c + Math.floor(b.seed * 3)) % 3 - 1) < .5) for (let f = 1; f <= top; f++) bal.push({ x, z, y: g + (f - 1) * 3.2, yaw, s: cw - .24, sy: 1, sz: 1, color: solid ? col.clone() : IRON, solid });
+            if (Math.abs((c + Math.floor(b.seed * 3)) % 3 - 1) < .5) for (let f = 1; f <= top; f++) if (!on(f)) bal.push({ x, z, y: g + (f - 1) * 3.2, yaw, s: cw - .24, sy: 1, sz: 1, color: solid ? col.clone() : IRON, solid });
             for (let f = 1; f <= top; f++) if (rnd() < .07) units.push({ x: x + dx * cw * .36, z: z + dz * cw * .36, y: g + (f - 1) * 3.2 + .55, yaw, s: .95 });
             if ((b.seed * 7) % 1 > .35 && len > 6 && rnd() < .13) { const px = x + nx * 1.5, pz = z + nz * 1.5, q = city.nearestStreet(px, pz, e => e.kind <= 5, 30); if ((!q || q.d > q.edge.w / 2 + .9) && city.clearance(px, pz, 1.2) >= .9) { cafes.push({ x: px, z: pz, yaw: yaw + (rnd() - .5) * .3, s: 1 }); city.addSolid(px - dx * .6, pz - dz * .6, px + dx * .6, pz + dz * .6, .4); } }
             if ((b.seed * 7) % 1 > .35 && len > 6 && rnd() < .5 && !(b.style === 1 && H > 13)) awn.push({ x, z, y: g - 1.15, yaw, s: cw - .5, sy: 1, sz: 1, color: awnCols[Math.floor(rnd() * awnCols.length)] });
@@ -222,6 +236,6 @@ export function buildBuildings(scene, city, sky) {
   const pm = paint({ side: THREE.DoubleSide }), metal = paint({ side: THREE.DoubleSide, roughness: .45, metalness: .3 }), S = (i, g, m, o) => new Scatter(scene, i, g, m, o), bi = bal.filter(b => !b.solid), bs = bal.filter(b => b.solid), some = (l, k, f) => l.filter(() => rnd() < k).map(f || (q => ({ ...q, color: undefined })));
   const all = [S(bi, near.build(), metal, { max: 26, cap: 260, shadow: true, step: 5 }), S(bi, iron.build(), pm, { min: 26, max: 150, cap: 2600, shadow: true }), S(bs, full.build(), pm, { max: 190, cap: 4000, shadow: true }),
     S(awn.filter((_, i) => i % 5 < 2), awning(true), pm, { max: 260, cap: 1600, shadow: true }), S(awn.filter((_, i) => i % 5 >= 2), awning(false), pm, { max: 260, cap: 1600, shadow: true }),
-    S(some(bal, .16), wash.build(), pm, { max: 110, cap: 500, shadow: true }), S(some(bi, .22), pots.build(), pm, { max: 70, cap: 400 }), S(units, ac.build(), metal, { max: 95, cap: 700, shadow: true }), S(dishes, dish.build(), metal, { max: 200, cap: 1500, shadow: true }), S(tanks, tank.build(), metal, { max: 420, cap: 1200, shadow: true }), S(cafes, table.build(), metal, { max: 90, cap: 200, shadow: true, step: 8 })]; all.cafes = cafes; tiles.clear(); for (const l of [bal, awn, units, dishes, tanks, bi, bs]) l.length = 0; return all;
+    S(some(bal, .16), wash.build(), pm, { max: 110, cap: 500, shadow: true }), S(some(bi, .22), pots.build(), pm, { max: 70, cap: 400 }), S(units, ac.build(), metal, { max: 95, cap: 700, shadow: true }), S(dishes, dish.build(), metal, { max: 200, cap: 1500, shadow: true }), S(tanks, tank.build(), metal, { max: 420, cap: 1200, shadow: true }), S(cafes, table.build(), metal, { max: 90, cap: 200, shadow: true, step: 8 })]; all.cafes = cafes; all.blind = blind; tiles.clear(); for (const l of [bal, awn, units, dishes, tanks, bi, bs]) l.length = 0; return all;
 }
 const IRON = new THREE.Color('#1d2224');

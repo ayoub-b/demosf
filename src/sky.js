@@ -4,7 +4,8 @@ const C = h => new THREE.Color(h), V = THREE.Vector3;
 //        elevation: zenith, horizon, sunlight, sun strength, sky fill, fill strength, exposure
 const KEYS = [
   [-.30, C('#040817'), C('#0f1a30'), C('#8fa8dc'), .8, C('#44557f'), 1.1, 1.35],
-  [-.06, C('#122450'), C('#a05568'), C('#a892bd'), .5, C('#74789f'), 1.1, 1.2],
+  [-.17, C('#081226'), C('#25344f'), C('#8fa3cc'), .7, C('#505c7c'), 1.1, 1.3],
+  [-.06, C('#122450'), C('#96586a'), C('#a892bd'), .5, C('#74789f'), 1.1, 1.2],
   [.05, C('#2a5294'), C('#f09c62'), C('#ff8a45'), 3.2, C('#a093a4'), 1.0, 1.02],
   [.24, C('#3a74c0'), C('#e8cda8'), C('#ffc58a'), 5.4, C('#c3c6cc'), 1.5, .84],
   [.6, C('#3a78c4'), C('#c4d9e8'), C('#fff0d8'), 6.2, C('#c6d0dc'), 1.6, .76],
