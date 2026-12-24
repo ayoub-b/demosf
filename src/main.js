@@ -14,6 +14,8 @@ import { Maps } from './map.js';
 import { UI } from './ui.js';
 import { PLACES, W } from './words.js';
 import { Flat } from './kit.js';
+import { waiting } from './surface.js';
+import { Post, Probe } from './post.js';
 
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window: nothing is kept */ } } };
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, guess = (navigator.language || 'en').slice(0, 2);
@@ -31,7 +33,7 @@ const act = {
   street() { const s = G.city.nearestStreet(G.bike.x, G.bike.z, e => e.kind <= 4 && e.w > 3); if (s) { const p = s.edge.path.at(s.s); putBike(s.x, s.z, Math.atan2(p.dx, -p.dz)); } act.close(); },
   home() { keep(); Object.assign(save, { x: G.bike.x, z: G.bike.z, yaw: G.bike.yaw }); ui.close(); open = false; mode = 'title'; setRoute(null); target = null; order = null; ui.title(true); },
   go(id) { const p = PLACES.find(q => q.id === id); act.close(); stopJobs(); aim(p); }, jump(id) { const p = PLACES.find(q => q.id === id); act.close(); stopJobs(); setRoute(null); target = null; putBike(p.x, p.z, Math.atan2(p.look[0] - p.x, -(p.look[1] - p.z))); snap = true; },
-  photo() { ui.close(); open = true; const { renderer, scene, cam } = G, vis = guide.visible; guide.visible = beacon.visible = false; const r = renderer.getPixelRatio(); renderer.setPixelRatio(Math.min(2, Math.max(r, 1920 / innerWidth))); renderer.render(scene, cam); const url = canvas.toDataURL('image/jpeg', .92); renderer.setPixelRatio(r); guide.visible = vis; ui.photo(url); } };
+  photo() { ui.close(); open = true; const { renderer, scene, cam } = G, vis = guide.visible; guide.visible = beacon.visible = false; const r = renderer.getPixelRatio(); renderer.setPixelRatio(Math.min(2, Math.max(r, 1920 / innerWidth))); G.post.fit(); paintAll(); const url = canvas.toDataURL('image/jpeg', .92); renderer.setPixelRatio(r); guide.visible = vis; ui.photo(url); } };
 const ui = new UI(set, act); let snap = true, rung = 0, guide, beacon;
 const T = () => W[set.lang];
 
@@ -94,6 +96,7 @@ function quality() { const q = set.quality; level = q === 'low' ? 0 : q === 'hig
 function apply() { G.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2) >= ratio ? ratio : Math.min(ratio, devicePixelRatio || 1)); const px = [0, 1024, 2048, 4096][level]; if (px !== G.px) { G.px = px; G.sky.shadowSize(px, level > 2 ? 120 : 85); G.renderer.shadowMap.enabled = px > 0; G.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); } fit(); }
 function adapt(dt) { if (set.quality !== 'auto' || document.hidden) return; acc += dt; if (++frames < 50) return; const ms = acc / frames * 1000; frames = acc = 0; if (ms > 24 && ratio > .65) { ratio = Math.max(.65, ratio * .84); if (ms > 45 && level > 0 && ++slow > 2) { level--; slow = 0; } apply(); } else if (ms < 13 && ratio < 1.5) { ratio = Math.min(1.5, ratio * 1.06); apply(); } }
 function fit() { const { renderer, cam } = G; renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.fov = cam.aspect < 1 ? 82 : 66; cam.updateProjectionMatrix(); }
+const paintAll = () => { const { renderer, scene, cam, post, sky } = G; if (level > 0) { post.full = level > 1; post.render(scene, cam, sky); } else renderer.render(scene, cam); };
 const lights = () => { G.props.light(); G.marks.update(); };
 
 const eye = new THREE.Vector3(), look = new THREE.Vector3(), cp = new THREE.Vector3(), cl = new THREE.Vector3(); let camYaw = 0, orbit = 0;
@@ -108,7 +111,7 @@ function camera(dt, now) {
 
 let last = 0, slowTick = 0, name = null, coast = 999;
 function frame(now) {
-  requestAnimationFrame(frame); const raw = Math.min(1, (now - last) / 1000); last = now; const dt = Math.min(.05, raw); if (document.hidden) return; step(dt, now); G.renderer.render(G.scene, G.cam); adapt(raw);
+  requestAnimationFrame(frame); const raw = Math.min(1, (now - last) / 1000); last = now; const dt = Math.min(.05, raw); if (document.hidden) return; step(dt, now); paintAll(); adapt(raw);
 }
 function step(dt, now) {
   const { bike: b, sky, life, cam } = G, live = mode !== 'title' && !open; rung = Math.max(0, rung - dt);
@@ -116,25 +119,28 @@ function step(dt, now) {
   if (!open || mode === 'title') life.update(dt, mode === 'title' ? { x: -900, z: -1000, yaw: 0, v: 0 } : b, coast, rung > 0, cam.position);
   if (live) { if (life.horn) audio.horn(); if (life.ding) { audio.tram(); life.ding = false; } if (life.flutter) { audio.flutter(); life.flutter = false; } } audio.update(dt, live ? b.v : 0, b.pedal, mode === 'title' ? 200 : coast, life.tram);
   if ((slowTick -= dt) <= 0) { slowTick = .15; if (Math.abs(hour - sky.hour) > .004) { sky.setHour(hour); lights(); } if (mode !== 'title') { const s = G.city.nearestStreet(b.x, b.z, e => G.city.names[e.name].some(Boolean), 60); name = s && s.d < s.edge.w / 2 + 14 ? G.city.names[s.edge.name] : null; coast = 999; G.coast.near(b.x, b.z, 400, p => { coast = Math.min(coast, Math.hypot(p[0] - b.x, p[1] - b.z)); }); ui.tick(Math.abs(b.v) * 3.6, name, reached.size); const c = document.getElementById('mini'); if (c && !open) G.maps.mini(c, b, route, target, reached); } }
-  camera(dt, now); b.lamp.intensity = sky.night.value * 60; const f = mode === 'title' ? { x: cam.position.x, z: cam.position.z } : b; for (const s of G.scatters) s.update(f.x, f.z); sky.update(dt, cam, mode === 'title' ? { x: -1100, z: -1300 } : b);
+  camera(dt, now); if (mode !== 'title' && level > 1) G.probe.update(b.x, b.z, sky.hour, [b.group, ...life.moving]); b.lamp.intensity = sky.night.value * 60; const f = mode === 'title' ? { x: cam.position.x, z: cam.position.z } : b; for (const s of G.scatters) s.update(f.x, f.z); sky.update(dt, cam, mode === 'title' ? { x: -1100, z: -1300 } : b);
   beacon.visible = !!target && mode !== 'title'; if (target) { beacon.position.set(target.x, 0, target.z); beacon.rotation.y = now * .0012; }
 }
 
 async function boot() {
   const folk = Promise.all(['rider', 'karim', 'khadija', 'nadia', 'youssef', 'salma', 'hassan', 'imane', 'driss'].map(loadPerson)); folk.catch(() => 0); const res = await fetch('data/city.json'); if (!res.ok) throw new Error('city.json: ' + res.status); const reader = res.body.getReader(), parts = []; let got = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; ui.progress(.04 + .4 * Math.min(1, got / 1650890)); }
   const wait = f => { ui.progress(f); return new Promise(r => setTimeout(r, 20)); }; await wait(.45); const city = new City(JSON.parse(await new Blob(parts).text())); await wait(.55);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.type = THREE.PCFShadowMap;
-  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(66, 1, .08, 9000), sky = new Sky(scene, renderer);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: false, powerPreference: 'high-performance' }); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.type = THREE.PCFShadowMap;
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(66, 1, .1, 9000), sky = new Sky(scene, renderer);
   for (const m of PLACES) { const s = city.nearestStreet(m.x, m.z, e => e.kind <= 5 || e.kind === 6); if (s && (city.clearance(m.x, m.z, 1) < 1 || city.inSea(m.x, m.z))) { m.x = s.x; m.z = s.z; } }
-  buildGround(scene, city, sky.time); await wait(.68); const detail = buildBuildings(scene, city, sky.night); await wait(.8); const marks = buildLandmarks(scene, city, sky.time, sky.night); await wait(.88);
+  await Promise.all(['700 40px Alexandria', '52px Lalezar'].map(f => document.fonts.load(f, 'Aé مخ'))).catch(() => {});
+  buildGround(scene, city, sky.time, sky.night); await wait(.68); const detail = buildBuildings(scene, city, sky); await wait(.8); const marks = buildLandmarks(scene, city, sky.time, sky.night); await wait(.88);
   // keep trees off the monuments and off the spots where people arrive
   const props = buildProps(scene, city, sky.time, sky.night, [[-1100, -1250, 24], [...marks.globe, 11], [...marks.fountain, 15], [-424, 594, 14], [262, -214, 7], ...PLACES.map(p => [p.x, p.z, 4])]); await wait(.95);
   const coastG = new Grid(120); for (const p of city.ground.sea) for (const r of p) for (let i = 0; i < r.length; i += 2) coastG.addSegment(r[i], r[i + 1], r[i], r[i + 1], [r[i], r[i + 1]]);
   const [me, ...cast] = await folk, bike = new Bike(scene, city); bike.rider = new Rider(me, bike);
-  G = { renderer, scene, cam, sky, city, marks, props, scatters: [...detail, ...props.scatters], bike, life: new Life(scene, city, sky.time, sky.night, marks, cast), maps: new Maps(city), coast: coastG };
+  G = { renderer, scene, cam, sky, city, marks, props, scatters: [...detail, ...props.scatters], bike, life: new Life(scene, city, sky.time, sky.night, marks, cast), maps: new Maps(city), coast: coastG, post: new Post(renderer), probe: new Probe(renderer, scene, sky.pm) };
+  G.probe.use(...G.life.shiny, ...props.shiny, ...bike.shiny);
+  { const g = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 40 })); g.position.y = -.05; g.renderOrder = .5; scene.add(g); } // the ground is painted without depth; this gives it one
   guide = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: sky.time }, vertexShader: 'attribute vec2 aS;varying vec2 v;varying float d;void main(){v=aS;vec4 m=modelViewMatrix*vec4(position,1.);d=-m.z;gl_Position=projectionMatrix*m;}', fragmentShader: 'varying vec2 v;varying float d;uniform float uT;void main(){float k=abs(v.y*2.-1.),c=fract((v.x+k*.75)/2.6-uT*.55);float a=smoothstep(.42,.5,c)*(1.-smoothstep(.92,1.,c))*(1.-smoothstep(.86,1.,k));gl_FragColor=vec4(.07,.33,.80,(.25+.65*a)*(1.-smoothstep(90.,170.,d)));\n#include <colorspace_fragment>\n}' })); guide.position.y = .045; guide.frustumCulled = false; guide.renderOrder = 8; guide.visible = false; scene.add(guide);
   beacon = new THREE.Group(); const red = new THREE.MeshBasicMaterial({ color: '#d5241f' }), col = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 60, 24, 1, true).translate(0, 30, 0), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: 'varying float y;void main(){y=position.y/60.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying float y;void main(){gl_FragColor=vec4(.84,.12,.10,.5*pow(1.-y,2.2));}' })), pin = new THREE.Mesh(new THREE.ConeGeometry(.7, 1.3, 4).rotateX(Math.PI), red), halo = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.2, 40).rotateX(-Math.PI / 2), red); pin.position.y = 4.4; halo.position.y = .06; beacon.add(col, pin, halo); beacon.traverse(o => { o.renderOrder = 21; }); beacon.visible = false; scene.add(beacon);
   quality(); sky.setHour(hour, true); lights(); addEventListener('resize', fit); addEventListener('pagehide', keep); document.addEventListener('visibilitychange', () => { if (document.hidden) { down.clear(); if (G && mode !== 'title') keep(); audio.c?.suspend(); } else audio.c?.resume(); });
-  toStart(); step(.016, 0); renderer.compile(scene, cam); ui.progress(1); ui.ready(); window.ride = { G, act, step, set, state: () => ({ mode, open, order, target, route, auto, reached: reached.size, name, hour, coast }), aim: id => { aim(PLACES.find(p => p.id === id)); auto = true; }, draw: () => renderer.render(scene, cam) }; last = performance.now(); requestAnimationFrame(frame);
+  await Promise.all(waiting); toStart(); step(.016, 0); renderer.compile(scene, cam); ui.progress(1); ui.ready(); window.ride = { G, act, step, set, state: () => ({ mode, open, order, target, route, auto, reached: reached.size, name, hour, coast }), aim: id => { aim(PLACES.find(p => p.id === id)); auto = true; }, draw: paintAll, info: () => level > 0 ? G.post.calls : renderer.info.render, level: n => { level = n; ratio = 1; apply(); } }; last = performance.now(); requestAnimationFrame(frame);
 }
 boot().catch(e => { console.error(e); ui.fail(e.message); });

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Shape, paint } from './kit.js';
 import { groundMat } from './ground.js';
+import { buildMosque } from './mosque.js';
 import { insideRings, seeded } from './city.js';
 const D = Math.PI / 180;
 
@@ -53,13 +54,8 @@ export function buildLandmarks(scene, city, time, night) {
   const rel = (x, z, deg, a, b) => { const c = Math.cos(deg * D), s = Math.sin(deg * D); return [x + a * c - b * s, z + a * s + b * c]; };
 
   { // Hassan II Mosque
-    const g = site(-1181, -1503, 3);
-    clad(g, 205, 27, 107, T.arcade, 0, 0, 0, 12.8, 0); eave(g, 208, 110, 0, 27, 0); clad(g, 182, 13, 82, T.arcade, 0, 27.3, 0, 13, 0); eave(g, 186, 86, 0, 40.3, 0); clad(g, 168, 7, 69, stone, 0, 40.6, 0, 0); eave(g, 172, 73, 0, 47.6, 0); hip(g, 172, 73, 9, 0, 47.9, 0, .4); clad(g, 77, 10, 40, stone, 0, 49, 0, 0); hip(g, 81, 44, 7, 0, 59, 0, .4);
-    clad(g, 126, 15, 60, T.arcade, -4, 0, 78, 10.5, 0); eave(g, 129, 63, -4, 15, 78); clad(g, 33, 15, 50, T.arcade, 61, 0, 8, 10, 0); clad(g, 40, 15, 50, T.arcade, -57, 0, -9, 10, 0);
-    const m = site(-1186, -1440, 45), sh = std('min', { map: T.minaret, emissiveMap: T.minaret, emissive: '#ffcf8a', emissiveIntensity: 0 });
-    clad(m, 27, 168, 27, sh, 0, 0, 0, 0); mesh(m, new THREE.BoxGeometry(29, 2.2, 29), stone, 0, 168.5, 0); for (let i = 0; i < 28; i++) { const s = i >> 2, a = (i % 7 - 3) * 4.4; const side = Math.floor(i / 7) * Math.PI / 2; mesh(m, new THREE.BoxGeometry(2.6, 3.2, 1.2), stone, Math.cos(side) * 13.8 - Math.sin(side) * a, 171, Math.sin(side) * 13.8 + Math.cos(side) * a, -side + Math.PI / 2); }
-    clad(m, 15, 21, 15, T.arcade, 0, 169, 0, 7.5, 0); eave(m, 16.5, 16.5, 0, 190, 0); mesh(m, new THREE.SphereGeometry(5.6, 24, 16, 0, 7, 0, 1.8), tile, 0, 192.5, 0); const gold = std('gold', { color: '#d9a93c', metalness: .9, roughness: .25 }); mesh(m, new THREE.CylinderGeometry(.35, .5, 13, 8), gold, 0, 203, 0); for (const [y, r] of [[200, 1.7], [203.4, 1.25], [206, .85]]) mesh(m, new THREE.SphereGeometry(r, 16, 12), gold, 0, y, 0);
-    solid(-1181, -1503, 3, 205, 107); solid(...rel(-1181, -1503, 3, -4, 78), 3, 126, 60); root.userData.minaret = sh;
+    const gold = std('gold', { color: '#e0a93a', metalness: 1, roughness: .16, envMapIntensity: 1.4 }); buildMosque(root, night, gold);
+    solid(-1181, -1503, 3, 205, 107); solid(...rel(-1181, -1503, 3, -4, 78), 3, 126, 60);
     // the laser that points towards Mecca at night
     const laser = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 2600, 6).translate(0, 1300, 0), new THREE.MeshBasicMaterial({ color: '#7dffb0', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); laser.position.set(-1186, 211, -1440); laser.rotation.set(0, 0, -86 * D); laser.renderOrder = 30; root.add(laser); root.userData.laser = laser;
   }
@@ -104,7 +100,7 @@ export function buildLandmarks(scene, city, time, night) {
     const spots = []; for (let i = 0; i < 1500 && spots.length < 90; i++) { const x = 160 + r() * 330, z = -1230 + r() * 520; if (city.inSea(x, z) && city.clearance(x, z, 9) >= 7 && spots.every(s => Math.hypot(s[0] - x, s[1] - z) > 8)) spots.push([x, z, r()]); }
     const m = new THREE.InstancedMesh(hull, painted, spots.length), o = new THREE.Object3D(), c = new THREE.Color(); spots.forEach(([x, z, k], i) => { o.position.set(x, 0, z); o.rotation.set(0, .7 + (k < .5 ? Math.PI : 0), 0); o.scale.setScalar(.8 + k * .8); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.set(['#f7f7f4', '#24507e', '#f7f7f4', '#a5332b', '#dfe6e8'][Math.floor(k * 50) % 5])); }); m.renderOrder = 10; m.castShadow = true; root.add(m);
   }
-  root.userData.update = () => { const n = night.value; mats.min.emissiveIntensity = n * .55; mats.clock.emissiveIntensity = n * .9; mats.lat.emissiveIntensity = n * .8; root.userData.laser.material.opacity = n * .28; };
+  root.userData.update = () => { const n = night.value; mats.clock.emissiveIntensity = n * .9; mats.lat.emissiveIntensity = n * .8; root.userData.laser.material.opacity = n * .28; };
   return root.userData;
 }
 

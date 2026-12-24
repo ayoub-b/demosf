@@ -3,12 +3,12 @@ import * as THREE from 'three';
 const C = h => new THREE.Color(h), V = THREE.Vector3;
 //        elevation: zenith, horizon, sunlight, sun strength, sky fill, fill strength, exposure
 const KEYS = [
-  [-.30, C('#050a1c'), C('#16233f'), C('#8fa8dc'), .55, C('#4a5f92'), .85, 1.05],
-  [-.06, C('#152752'), C('#a8596a'), C('#a892bd'), .5, C('#7a7fae'), 1.05, 1.05],
-  [.05, C('#31599a'), C('#f3a873'), C('#ff9a58'), 2.1, C('#b9adb8'), 1.7, 1],
-  [.24, C('#2f6fbd'), C('#eccfa6'), C('#ffd3a0'), 3.5, C('#cbd0d8'), 1.9, .95],
-  [.6, C('#2467bb'), C('#c3dcec'), C('#fff3df'), 4.1, C('#d3dde6'), 1.9, .9],
-  [1.2, C('#1f60b5'), C('#bcd9ec'), C('#fffaf0'), 4.3, C('#d6e0e8'), 1.9, .88]];
+  [-.30, C('#040817'), C('#0f1a30'), C('#8fa8dc'), .8, C('#44557f'), 1.1, 1.35],
+  [-.06, C('#122450'), C('#a05568'), C('#a892bd'), .5, C('#74789f'), 1.1, 1.2],
+  [.05, C('#2a5294'), C('#f09c62'), C('#ff8a45'), 3.2, C('#a093a4'), 1.0, 1.02],
+  [.24, C('#2667b8'), C('#e8c79c'), C('#ffc58a'), 5.4, C('#c3c6cc'), 1.5, .84],
+  [.6, C('#1d5cb0'), C('#b5d2e6'), C('#fff0d8'), 6.2, C('#c6d0dc'), 1.6, .76],
+  [1.2, C('#1956a8'), C('#aecfe6'), C('#fff8ec'), 6.6, C('#cad5e0'), 1.6, .74]];
 
 export class Sky {
   constructor(scene, renderer) {
@@ -36,7 +36,7 @@ export class Sky {
         }`});
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 20), mat); this.dome.frustumCulled = false; this.dome.renderOrder = -10; scene.add(this.dome);
     this.sun = new THREE.DirectionalLight('#fff', 3); this.sun.castShadow = true; this.sun.shadow.bias = -.0004; this.sun.shadow.normalBias = .12; scene.add(this.sun, this.sun.target);
-    this.fill = new THREE.HemisphereLight('#fff', '#c2ab8c', 1); scene.add(this.fill);
+    this.fill = new THREE.HemisphereLight('#fff', '#d8bd98', 1); scene.add(this.fill);
     scene.fog = new THREE.Fog('#fff', 250, 3600);
     this.pm = new THREE.PMREMGenerator(renderer); this.envScene = new THREE.Scene(); this.envDome = new THREE.Mesh(this.dome.geometry, mat); this.envScene.add(this.envDome); this.shadowSize(2048, 95);
   }
@@ -52,7 +52,7 @@ export class Sky {
     if (el < -.02) { this.sunDir.set(-.45, .7, .5).normalize(); this.sun.intensity *= THREE.MathUtils.smoothstep(-el, .02, .16); } else { this.sunDir.copy(up); this.sunDir.y = Math.max(.07, this.sunDir.y); this.sunDir.normalize(); this.sun.intensity *= THREE.MathUtils.smoothstep(el, -.02, .06); }
     this.u.uDir.value.copy(this.sunDir); this.u.uSun.value.copy(this.sun.color).multiplyScalar(this.night.value > .5 ? .5 : 1);
     this.scene.fog.color.copy(this.horizon);
-    if (force || this.envHour === undefined || Math.abs(this.hour - this.envHour) > .25) { this.envHour = this.hour; this.u.uDisc.value = 0; const old = this.env, tm = this.renderer.toneMapping; this.renderer.toneMapping = THREE.NoToneMapping; this.env = this.pm.fromScene(this.envScene, 0, 1, 100); this.renderer.toneMapping = tm; this.scene.environment = this.env.texture; this.scene.environmentIntensity = .45; old?.dispose(); this.u.uDisc.value = 1; }
+    if (force || this.envHour === undefined || Math.abs(this.hour - this.envHour) > .25) { this.envHour = this.hour; this.u.uDisc.value = 0; const old = this.env, tm = this.renderer.toneMapping; this.renderer.toneMapping = THREE.NoToneMapping; this.env = this.pm.fromScene(this.envScene, 0, 1, 100); this.renderer.toneMapping = tm; this.scene.environment = this.env.texture; this.scene.environmentIntensity = .62; old?.dispose(); this.u.uDisc.value = 1; }
   }
   update(dt, cam, focus) {
     this.time.value += dt; this.dome.position.copy(cam.position); const s = this.texel * 4 || 1, f = this.sun.target.position; f.set(Math.round(focus.x / s) * s, 0, Math.round(focus.z / s) * s);

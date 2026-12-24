@@ -1,25 +1,29 @@
 // Everything that lies flat. The city is level, so the layers are simply painted over each other, back to front, with no depth test: they can never flicker.
 import * as THREE from 'three';
 import { Flat } from './kit.js';
+import { picture } from './surface.js';
 
 const NOISE = `float gh(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float gn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(gh(i),gh(i+vec2(1,0)),f.x),mix(gh(i+vec2(0,1)),gh(i+1.),f.x),f.y);}
 float joint(vec2 p,float w){vec2 f=abs(fract(p)-.5),a=fwidth(p);float fade=1.-smoothstep(.15,.6,max(a.x,a.y));return fade*max(smoothstep(.5-w-a.x,.5,f.x),smoothstep(.5-w-a.y,.5,f.y));}`;
-const DETAIL = {
-  land: 'c*=.86+.2*gn(w*.06)+.10*gn(w*1.7);c=mix(c,c*vec3(.93,1.,.84),smoothstep(.55,.8,gn(w*.03+9.)));',
-  asphalt: 'float a=gn(w*.11),b=gn(w*vec2(9.,9.));c*=.86+.2*a+.12*b;c*=1.-.16*smoothstep(.62,.7,gn(w*.23+40.));',
-  paving: 'c*=.92+.14*gn(w*.2);c*=.95+.1*gh(floor(w/.6));c*=1.-.28*joint(w/.6,.02);',
-  setts: 'vec2 q=vec2(w.x+.5*mod(floor(w.y/.28),2.)*.42,w.y)/vec2(.42,.28);c*=.8+.28*gh(floor(q))*(1.-smoothstep(.2,.8,fwidth(q.x)))+.1*gn(w*.3);c*=1.-.4*joint(q,.05);',
-  plaza: `c*=.95+.08*gn(w*.15);c*=.97+.06*gh(floor(w/1.2));c*=1.-.2*joint(w/1.2,.012);vec2 g=abs(fract(w/14.4)-.5);float dm=abs(g.x+g.y-.5);c=mix(c,vec3(.50,.27,.20),.5*(1.-smoothstep(.02,.03,dm))*(1.-smoothstep(.1,.5,fwidth(w.x)/14.)));`,
-  green: 'c*=.7+.5*gn(w*.16)+.22*gn(w*4.);c=mix(c,vec3(.34,.27,.13),.45*smoothstep(.6,.85,gn(w*.07+3.)));',
-  pitch: 'c*=.9+.16*step(.5,fract(w.x/11.))+.08*gn(w*3.);', dirt: 'c*=.72+.4*gn(w*.2)+.2*gn(w*2.1);', plain: '' };
-const night = { value: 0 }, flat = { depthTest: false, depthWrite: false };
+// picture, metres it covers, and what happens on top. w = place in metres, c = colour, h = height-ish value of the picture
+const LOOK = {
+  land: ['sand', 4, 'c=mix(c,c*vec3(.80,.98,.62),smoothstep(.5,.8,gn(w*.03+9.))*.7);'], dirt: ['sand', 4, ''],
+  asphalt: ['asphalt', 4, 'c*=2.1*(.84+.32*gn(w*.07));c*=1.-.22*smoothstep(.62,.66,gn(w*.19+40.));c*=1.-.35*smoothstep(.70,.9,gn(w*vec2(.9,.9)+7.))*smoothstep(.5,.7,gn(w*.05));'],
+  paving: ['slabs', 2.4, 'c*=.84+.3*gn(w*.16);c*=1.-.25*smoothstep(.66,.8,gn(w*1.3+20.));'], setts: ['setts', 2.4, 'c*=.85+.28*gn(w*.12);'],
+  plaza: ['esplanade', 12, 'c*=.88+.2*gn(w*.09);c*=.93+.12*gn(w*.9);'], green: ['grass', 2, 'c*=.75+.5*gn(w*.16);c=mix(c,c*vec3(1.5,1.15,.8),smoothstep(.55,.85,gn(w*.05+3.))*.6);'], pitch: ['grass', 2, 'c*=.95+.2*step(.5,fract(w.x/11.));'],
+  kerb: ['plaster', 3, 'c*=vec3(.62,.59,.54)*(.85+.3*gn(w*.8));c*=1.-.35*smoothstep(.95,.98,fract(vS.x));'], line: ['asphalt', 4, 'float wear=smoothstep(.30,.62,gn(w*2.3)*.55+gn(w*9.)*.35+gn(w*.3)*.2);c=mix(c*2.,vec3(.62,.60,.55)*(.8+c*2.4),wear);'], plain: ['asphalt', 4, ''] };
+let night = { value: 0 }; const flat = { depthTest: false, depthWrite: false };
 
 export function groundMat(color, detail, extra = {}) {
-  const m = new THREE.MeshLambertMaterial({ color, ...flat, ...extra });
+  const [pic, size, code] = LOOK[detail], m = new THREE.MeshStandardMaterial({ color, roughness: 1, envMapIntensity: .8, ...flat, ...extra }), u = { tC: { value: picture(pic + '_c.webp', true) }, tN: { value: picture(pic + '_n.webp') }, uNight: night };
   m.onBeforeCompile = s => {
-    s.vertexShader = 'varying vec3 vW;attribute vec2 aS;varying vec2 vS;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;vS=aS;');
-    s.fragmentShader = 'varying vec3 vW;varying vec2 vS;' + NOISE + '\n' + s.fragmentShader.replace('#include <color_fragment>', `{vec2 w=vW.xz;vec3 c=diffuseColor.rgb;${DETAIL[detail]}diffuseColor.rgb=c;}`);
+    Object.assign(s.uniforms, u); s.vertexShader = 'varying vec3 vW;attribute vec2 aS;varying vec2 vS;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;vS=aS;');
+    s.fragmentShader = 'varying vec3 vW;varying vec2 vS;uniform sampler2D tC,tN;uniform float uNight;float gRough,gGlow;vec2 gBump;' + NOISE + '\n' + s.fragmentShader
+      .replace('#include <color_fragment>', `{vec2 w=vW.xz,q=vec2(w.x,-w.y)/${size.toFixed(1)};vec4 t=texture2D(tC,q);vec3 c=t.rgb;gRough=t.a;gBump=(texture2D(tN,q).xy*2.-1.)*exp(-length(cameraPosition-vW)*.012);${code}diffuseColor.rgb*=c;gGlow=.05+.22*pow(gn(w*.045+5.),2.);}`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(gRough,.2,1.);')
+      .replace('#include <normal_fragment_maps>', 'normal=normalize((viewMatrix*vec4(gBump.x,1.,-gBump.y,0.)).xyz);')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.66,.36)*uNight*gGlow*3.;');
   };
   m.customProgramCacheKey = () => 'ground' + detail; return m;
 }
@@ -39,18 +43,18 @@ function seaMat(time) {
   return m;
 }
 
-export function buildGround(scene, city, time) {
-  const g = new THREE.Group(), L = {}; let order = -9; const next = () => (order += .3); scene.add(g);
+export function buildGround(scene, city, time, dark) {
+  night = dark; const g = new THREE.Group(), L = {}; let order = -9; const next = () => (order += .3); scene.add(g);
   const put = (f, mat, y) => g.add(f.meshes(mat, next(), y));
   // the land runs far past the edge of the data and fades into the haze
   const base = new THREE.PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2); base.setAttribute('aS', new THREE.Float32BufferAttribute(new Float32Array(8), 2));
-  const land = new THREE.Mesh(base, groundMat('#bfad92', 'land')); land.renderOrder = next(); land.receiveShadow = true; g.add(land);
+  const land = new THREE.Mesh(base, groundMat('#fff4e2', 'land')); land.renderOrder = next(); land.receiveShadow = true; g.add(land);
   const sea = new Flat(9e9); for (const p of city.ground.sea) sea.poly(p);
   // beyond the northern edge there is only the Atlantic
   const [bx0, bz0, bx1] = city.bounds; sea.poly([[-7000, -9000, 7000, -9000, 7000, bz0 + 1, -7000, bz0 + 1]]); sea.poly([[-7000, bz0, bx0 + 1, bz0, bx0 + 1, -1110, -7000, -900]]); sea.poly([[bx1 - 1, bz0, 7000, bz0, 7000, -2000, bx1 - 1, -2000]]);
   put(sea, seaMat(time));
   const area = (k, color, det) => { const f = new Flat(); for (const p of city.ground[k] || []) f.poly(p); put(f, groundMat(color, det)); };
-  area('dirt', '#b59b78', 'dirt'); area('plaza', '#dccbb0', 'plaza'); area('green', '#6f8f3f', 'green'); area('pitch', '#5c9a4c', 'pitch'); area('parking', '#6d6a68', 'asphalt'); area('pool', '#3aa9c4', 'plain');
+  area('dirt', '#ffffff', 'dirt'); area('plaza', '#ffffff', 'plaza'); area('green', '#ffffff', 'green'); area('pitch', '#e8ffe8', 'pitch'); area('parking', '#ffffff', 'asphalt'); area('pool', '#3aa9c4', 'plain');
 
   for (const k of ['side', 'kerb', 'foot', 'ped', 'lane', 'road', 'line', 'zebra', 'rail', 'bed']) L[k] = new Flat();
   const deg = city.adj.map(l => l.filter(e => e.kind <= 4).length);
@@ -72,9 +76,9 @@ export function buildGround(scene, city, time) {
   }
   for (const t of city.trams) { L.bed.ribbon(t.pts, 1.45); for (const o of [-.75, .75]) L.rail.ribbon(t.pts, .05 - o, .05 + o); }
   const steel = new Flat(); for (const t of city.rails) { L.bed.ribbon(t.pts, 1.9); for (const o of [-.75, .75]) steel.ribbon(t.pts, .06 - o, .06 + o); }
-  put(L.side, groundMat('#cabda6', 'paving')); put(L.foot, groundMat('#d3c4a8', 'paving')); put(L.ped, groundMat('#d0bfa4', 'setts')); put(L.kerb, groundMat('#e6decf', 'plain'));
-  put(L.lane, groundMat('#bcae99', 'setts')); put(L.road, groundMat('#85807b', 'asphalt')); put(L.line, groundMat('#ebe6da', 'plain')); put(L.zebra, groundMat('#efece4', 'plain'));
-  put(L.bed, groundMat('#b3a694', 'setts')); put(L.rail, groundMat('#4a4646', 'plain')); put(steel, groundMat('#4a4646', 'plain'));
+  put(L.side, groundMat('#fff8ee', 'paving')); put(L.foot, groundMat('#fff4e4', 'paving')); put(L.ped, groundMat('#fff0dc', 'setts')); put(L.kerb, groundMat('#ffffff', 'kerb'));
+  put(L.lane, groundMat('#f4ece0', 'setts')); put(L.road, groundMat('#ffffff', 'asphalt')); put(L.line, groundMat('#ffffff', 'line')); put(L.zebra, groundMat('#ffffff', 'line'));
+  put(L.bed, groundMat('#e8e0d4', 'setts')); put(L.rail, groundMat('#c9c9cc', 'plain', { metalness: .9 })); put(steel, groundMat('#c9c9cc', 'plain', { metalness: .9 }));
 
   // a soft dark hem where walls meet the ground
   const hem = new Flat(500);
