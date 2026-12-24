@@ -2,9 +2,10 @@
 import * as THREE from 'three'
 
 const POSES = 9 // stand, wave 1-2, stand, talk 4-5, sit 6, drink 7, phone 8
-const loader = new THREE.TextureLoader(), at = f => new URL('../assets/people/' + f, import.meta.url).href
+import { bitmap } from './surface.js'
+const at = f => new URL('../assets/people/' + f, import.meta.url).href
 export async function loadPerson(name) {
-  const [buf, map] = await Promise.all([fetch(at(name + '.bin')).then(r => { if (!r.ok) throw new Error(name); return r.arrayBuffer() }), loader.loadAsync(at(name + '.webp'))])
+  const [buf, map] = await Promise.all([fetch(at(name + '.bin')).then(r => { if (!r.ok) throw new Error(name); return r.arrayBuffer() }), bitmap('people/' + name + '.webp', false).then(b => { const t = new THREE.Texture(b); t.needsUpdate = true; return t })])
   map.colorSpace = THREE.SRGBColorSpace; map.flipY = false; map.anisotropy = 4
   const n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), A = {}
   const T = { Int16Array, Int8Array, Uint16Array, Uint8Array, Float32Array }

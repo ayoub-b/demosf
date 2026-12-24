@@ -47,7 +47,10 @@ export const MODELS = {
   suv: { L: 4.34, W: 1.82, H: 1.68, R: .355, ax: [-1.36, 1.30], top: [[-2.17, .86], [-1.98, .97], [-1.5, 1.04], [-1.0, 1.09], [.3, 1.11], [1.3, 1.13], [2.17, 1.12]], cab: [-1.12, 2.10, -.42, 1.62], wb: .81, wt: .635, nose: .08, win: [-.80, -.04, .50, .74], rim: 'five', clad: 1, lift: .06, lampY: [.72, .90] },
   classic: { L: 4.70, W: 1.76, H: 1.43, R: .325, ax: [-1.50, 1.32], top: [[-2.35, .76], [-2.2, .84], [-1.6, .885], [-1.05, .92], [.2, .93], [1.3, .935], [2.1, .92], [2.35, .84]], cab: [-1.14, 1.50, -.52, .98], wb: .775, wt: .60, nose: .02, win: [-.82, .0, .62, .82], rim: 'cap', old: 1, lampY: [.58, .76] } };
 
-export function carShape(name, lod = 0, taxi = '') {
+const made = new Map();
+/** Moving and parked cars share one set of shapes; each user gets its own shell around the same buffers. */
+export function carShape(name, lod = 0, taxi = '') { const k = name + lod + taxi, a = made.get(k) || makeCar(name, lod, taxi), g = new THREE.BufferGeometry(); made.set(k, a); for (const q in a.attributes) g.setAttribute(q, a.attributes[q]); g.setIndex(a.index); Object.assign(g.userData, a.userData); return g; }
+function makeCar(name, lod, taxi) {
   const c = MODELS[name], m = new Mesh3(), hz = c.L / 2, hw = c.W / 2, T = table(c.top), lift = c.lift || 0, B = table([[-hz, .27 + lift], [-hz + .35, .20 + lift], [hz - .5, .20 + lift], [hz, .30 + lift]]), plan = table(c.old ? [[-hz, .90], [-hz + .15, .97], [-hz + .8, 1], [hz - .8, 1], [hz - .15, .97], [hz, .91]] : [[-hz, .74], [-hz + .16, .88], [-hz + .45, .965], [-hz + .95, 1], [hz - .9, 1], [hz - .35, .965], [hz, .85]]), Ra = c.R + .055;
   const [g, q] = filleted(...[[12, 14, 72], [6, 8, 26], [4, 4, 12]][lod], [.17, .24, .085], (a, b, d) => {
     let z = d * hz, t = (b + 1) / 2; const lo = B(z), hi = T(z); let y = lo + (hi - lo) * t, w = hw * plan(z); w *= 1 - .055 * ss(t, .55, 1) ** 1.5 - .045 * (1 - ss(t, 0, .35)); let x = a * w;

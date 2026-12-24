@@ -110,7 +110,8 @@ export function buildLandmarks(scene, city, time, night) {
     const spots = []; for (let i = 0; i < 1500 && spots.length < 90; i++) { const x = 160 + r() * 330, z = -1230 + r() * 520; if (city.inSea(x, z) && city.clearance(x, z, 9) >= 7 && spots.every(s => Math.hypot(s[0] - x, s[1] - z) > 8)) spots.push([x, z, r()]); }
     const m = new THREE.InstancedMesh(hull, painted, spots.length), o = new THREE.Object3D(), c = new THREE.Color(); spots.forEach(([x, z, k], i) => { o.position.set(x, 0, z); o.rotation.set(0, .7 + (k < .5 ? Math.PI : 0), 0); o.scale.setScalar(.8 + k * .8); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.set(['#f7f7f4', '#24507e', '#f7f7f4', '#a5332b', '#dfe6e8'][Math.floor(k * 50) % 5])); }); m.renderOrder = 10; m.castShadow = true; root.add(m);
   }
-  root.userData.update = () => { const n = night.value; mats.clock.emissiveIntensity = n * .9; mats.lat.emissiveIntensity = n * .8; mats.stained.emissiveIntensity = n * 1.3; root.userData.stall.emissiveIntensity = n * .7; root.userData.laser.material.opacity = n * .28; };
+  { const m = new THREE.Matrix4(), v = new THREE.Vector3(), fine = []; root.updateMatrixWorld(true); root.traverse(o => { if (o.userData.fine) { if (o.isInstancedMesh) { v.copy(o.boundingSphere.center); } else { o.geometry.computeBoundingSphere(); v.copy(o.geometry.boundingSphere.center); } v.applyMatrix4(o.matrixWorld); fine.push([o, v.x, v.z]); } }); root.userData.near = (x, z, k) => { for (const [o, X, Z] of fine) o.visible = Math.hypot(X - x, Z - z) < 420 * k; }; }
+  root.traverse(o => o.layers.enable(1)); root.userData.update = () => { const n = night.value; mats.clock.emissiveIntensity = n * .9; mats.lat.emissiveIntensity = n * .8; mats.stained.emissiveIntensity = n * 1.3; root.userData.stall.emissiveIntensity = n * .7; root.userData.laser.material.opacity = n * .28; };
   return root.userData;
 }
 

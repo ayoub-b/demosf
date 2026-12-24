@@ -1,4 +1,4 @@
-// Everything that lies flat. The city is level, so the layers are simply painted over each other, back to front, with no depth test: they can never flicker.
+// Everything that lies flat. The city is level, so the layers are painted over each other after everything that stands on them, and leave no depth: they can never flicker, and what a house hides is never shaded.
 import * as THREE from 'three';
 import { Flat } from './kit.js';
 import { picture } from './surface.js';
@@ -8,12 +8,12 @@ float gn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(gh(i)
 float joint(vec2 p,float w){vec2 f=abs(fract(p)-.5),a=fwidth(p);float fade=1.-smoothstep(.15,.6,max(a.x,a.y));return fade*max(smoothstep(.5-w-a.x,.5,f.x),smoothstep(.5-w-a.y,.5,f.y));}`;
 // picture, metres it covers, and what happens on top. w = place in metres, c = colour, h = height-ish value of the picture
 const LOOK = {
-  land: ['sand', 4, 'c=mix(c,c*vec3(.80,.98,.62),smoothstep(.5,.8,gn(w*.03+9.))*.7);'], dirt: ['sand', 4, ''],
+  land: ['cement', 6, 'c*=.80+.34*gn(w*.07);c=mix(c,c*vec3(1.08,.96,.80),smoothstep(.55,.85,gn(w*.045+9.))*.6);c*=1.-.3*smoothstep(.62,.7,gn(w*.21+40.));'], dirt: ['sand', 4, ''],
   asphalt: ['asphalt', 4, 'c=mix(vec3(.05),c,.72)*2.1*(.84+.32*gn(w*.07));c*=1.-.22*smoothstep(.62,.66,gn(w*.19+40.));c*=1.-.35*smoothstep(.70,.9,gn(w*vec2(.9,.9)+7.))*smoothstep(.5,.7,gn(w*.05));'],
   paving: ['slabs', 2.4, 'c*=.84+.3*gn(w*.16);c*=1.-.25*smoothstep(.66,.8,gn(w*1.3+20.));'], setts: ['setts', 2.4, 'c*=.85+.28*gn(w*.12);'],
   plaza: ['esplanade', 12, 'c*=.88+.2*gn(w*.09);c*=.93+.12*gn(w*.9);'], green: ['grass', 2, 'c*=.75+.5*gn(w*.16);c=mix(c,c*vec3(1.5,1.15,.8),smoothstep(.55,.85,gn(w*.05+3.))*.6);'], pitch: ['grass', 2, 'c*=.95+.2*step(.5,fract(w.x/11.));'],
   kerb: ['plaster', 3, 'c*=vec3(.62,.59,.54)*(.85+.3*gn(w*.8));c*=1.-.35*smoothstep(.95,.98,fract(vS.x));'], line: ['asphalt', 4, 'float wear=smoothstep(.30,.62,gn(w*2.3)*.55+gn(w*9.)*.35+gn(w*.3)*.2);c=mix(c*2.,vec3(.62,.60,.55)*(.8+c*2.4),wear);'], plain: ['asphalt', 4, ''] };
-let night = { value: 0 }; const flat = { depthTest: false, depthWrite: false };
+let night = { value: 0 }; const flat = { depthWrite: false };
 
 export function groundMat(color, detail, extra = {}) {
   const [pic, size, code] = LOOK[detail], m = new THREE.MeshStandardMaterial({ color, roughness: 1, envMapIntensity: .35, ...flat, ...extra }), u = { tC: { value: picture(pic + '_c.webp', true) }, tN: { value: picture(pic + '_n.webp') }, uNight: night };
@@ -44,11 +44,11 @@ function seaMat(time) {
 }
 
 export function buildGround(scene, city, time, dark) {
-  night = dark; const g = new THREE.Group(), L = {}; let order = -9; const next = () => (order += .3); scene.add(g);
+  night = dark; const g = new THREE.Group(), L = {}; let order = 50; const next = () => (order += .3); scene.add(g);
   const put = (f, mat, y) => g.add(f.meshes(mat, next(), y));
   // the land runs far past the edge of the data and fades into the haze
   const base = new THREE.PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2); base.setAttribute('aS', new THREE.Float32BufferAttribute(new Float32Array(8), 2));
-  const land = new THREE.Mesh(base, groundMat('#fff4e2', 'land')); land.renderOrder = next(); land.receiveShadow = true; g.add(land);
+  const land = new THREE.Mesh(base, groundMat('#ffffff', 'land')); land.renderOrder = next(); land.receiveShadow = true; g.add(land);
   const sea = new Flat(9e9); for (const p of city.ground.sea) sea.poly(p);
   // beyond the northern edge there is only the Atlantic
   const [bx0, bz0, bx1] = city.bounds; sea.poly([[-7000, -9000, 7000, -9000, 7000, bz0 + 1, -7000, bz0 + 1]]); sea.poly([[-7000, bz0, bx0 + 1, bz0, bx0 + 1, -1110, -7000, -900]]); sea.poly([[bx1 - 1, bz0, 7000, bz0, 7000, -2000, bx1 - 1, -2000]]);
@@ -69,6 +69,8 @@ export function buildGround(scene, city, time, dark) {
       if (e.one) { if (e.w > 9) dash(0, 3, 5); } else if (wide) { dash(-.12, 6, 0.01); dash(.12, 6, .01); dash(e.w / 4, 3, 5); dash(-e.w / 4, 3, 5); } else dash(0, 3, 5);
     }
   }
+  // pavement runs up to the walls
+  for (const b of city.buildings) { const p = b.rings[0]; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if (Math.hypot(p[i] - p[j], p[i + 1] - p[j + 1]) > 3) L.side.ribbon([p[j], p[j + 1], p[i], p[i + 1]], 2.4, 0); }
   for (let n = 0; n < rad.length; n++) { const x = city.nodes[n * 2], z = city.nodes[n * 2 + 1]; L[kin[n] === 6 ? 'foot' : kin[n] === 5 ? 'ped' : kin[n] === 4 ? 'lane' : 'road'].disc(x, z, rad[n]); if (sid[n] > rad[n] + .3 && kin[n] < 5) { L.side.disc(x, z, sid[n]); L.kerb.disc(x, z, rad[n] + .18); } }
   for (const [x, z] of city.crossings) {
     const s = city.nearestStreet(x, z, e => e.kind <= 3 && e.w > 5, 30); if (!s || s.d > 4) continue; const p = s.edge.path.at(s.s), w = s.edge.w / 2 - .4;
@@ -84,5 +86,5 @@ export function buildGround(scene, city, time, dark) {
   const hem = new Flat(500);
   for (const b of city.buildings) { const r = b.rings[0]; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) { const dx = r[i] - r[j], dz = r[i + 1] - r[j + 1], l = Math.hypot(dx, dz); if (l > 1.2) hem.ribbon([r[j], r[j + 1], r[i], r[i + 1]], 1.7, 0); } }
   const hm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'attribute vec2 aS;varying float v;void main(){v=aS.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying float v;void main(){gl_FragColor=vec4(.05,.04,.05,.42*v*v);}' });
-  g.add(hem.meshes(hm, 1, .03, false)); return g;
+  g.add(hem.meshes(hm, 1, .03, false)); g.traverse(o => o.layers.enable(1)); return g;
 }

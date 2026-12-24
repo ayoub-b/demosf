@@ -15,8 +15,8 @@ export class Sky {
     Object.assign(this, { scene, renderer }); this.hour = 17; this.night = { value: 0 }; this.time = { value: 0 };
     this.sunDir = new V(0, 1, 0); this.horizon = new THREE.Color(); this.u = { uZen: { value: new THREE.Color() }, uHor: { value: this.horizon }, uSun: { value: new THREE.Color() }, uDir: { value: new V() }, uTime: this.time, uNight: this.night, uDisc: { value: 1 } };
     const mat = new THREE.ShaderMaterial({
-      uniforms: this.u, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
-      vertexShader: 'varying vec3 vD;void main(){vD=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      uniforms: this.u, side: THREE.BackSide, depthWrite: false, fog: false,
+      vertexShader: 'varying vec3 vD;void main(){vD=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}', // behind everything
       fragmentShader: `varying vec3 vD;uniform vec3 uZen,uHor,uSun,uDir;uniform float uTime,uNight,uDisc;
         float h(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);}
         float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
@@ -34,9 +34,9 @@ export class Sky {
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`});
-    this.dome = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 20), mat); this.dome.frustumCulled = false; this.dome.renderOrder = -10; scene.add(this.dome);
-    this.sun = new THREE.DirectionalLight('#fff', 3); this.sun.castShadow = true; this.sun.shadow.bias = -.0004; this.sun.shadow.normalBias = .12; scene.add(this.sun, this.sun.target);
-    this.fill = new THREE.HemisphereLight('#fff', '#d8bd98', 1); scene.add(this.fill);
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 20), mat); this.dome.frustumCulled = false; this.dome.renderOrder = 95; this.dome.layers.enable(1); scene.add(this.dome);
+    this.sun = new THREE.DirectionalLight('#fff', 3); this.sun.castShadow = true; this.sun.shadow.bias = -.0004; this.sun.shadow.normalBias = .12; scene.add(this.sun, this.sun.target); this.sun.layers.enable(1);
+    this.fill = new THREE.HemisphereLight('#fff', '#d8bd98', 1); scene.add(this.fill); this.fill.layers.enable(1);
     scene.fog = new THREE.Fog('#fff', 250, 3600);
     this.pm = new THREE.PMREMGenerator(renderer); this.envScene = new THREE.Scene(); this.envDome = new THREE.Mesh(this.dome.geometry, mat); this.envScene.add(this.envDome); this.shadowSize(2048, 95);
   }

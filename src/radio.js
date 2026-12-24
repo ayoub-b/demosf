@@ -10,7 +10,7 @@ const NU = [[[2, 7, 2], [5, 6, 1], [6, 4, 4], [12, 5, 3]], [[0, 4, 3], [6, 3, 2]
 
 export class Radio {
   constructor(c, out, echo) {
-    this.c = c; this.id = 0; this.strings = new Map(); const g = v => { const q = c.createGain(); q.gain.value = v; return q; }; this.bus = g(1); this.k = 1; this.drum = g(1); this.drum.connect(this.bus); const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 95; const sh = c.createBiquadFilter(); sh.type = 'highshelf'; sh.frequency.value = 5200; sh.gain.value = -5; this.bus.connect(hp).connect(sh).connect(out);
+    this.c = c; this.id = 0; this.strings = new Map(); const g = v => { const q = c.createGain(); q.gain.value = v; return q; }; this.bus = g(1); this.drum = g(1); this.drum.connect(this.bus); const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 95; const sh = c.createBiquadFilter(); sh.type = 'highshelf'; sh.frequency.value = 5200; sh.gain.value = -5; this.bus.connect(hp).connect(sh).connect(out);
     const d = c.createDelay(1), fb = g(.28), dl = g(.22); d.delayTime.value = .31; this.send = g(1); this.send.connect(d).connect(fb).connect(d); d.connect(dl).connect(this.bus); this.kit = this.drums();
   }
   sample(sec, f) { const n = sec * this.c.sampleRate | 0, b = this.c.createBuffer(1, n, this.c.sampleRate), d = b.getChannelData(0); let q = { y: 0 }; for (let i = 0; i < n; i++) d[i] = f(i / this.c.sampleRate, q); return b; }
@@ -29,32 +29,32 @@ export class Radio {
   /** Bowed fiddle, slides into each note. */
   bow(notes, v) { const c = this.c, o = c.createOscillator(), l = c.createBiquadFilter(), g = c.createGain(), vb = c.createOscillator(), vg = c.createGain(); o.type = 'sawtooth'; l.type = 'lowpass'; l.frequency.value = 2300; l.Q.value = .8; vb.frequency.value = 5.8; vg.gain.value = 4; vb.connect(vg).connect(o.frequency); g.gain.value = 0; o.connect(l).connect(g).connect(this.bus); g.connect(this.send); for (const [t, f, len] of notes) { o.frequency.setTargetAtTime(f, t, .022); g.gain.setTargetAtTime(v, t, .03); g.gain.setTargetAtTime(v * .35, t + len * .8, .03); } const e = notes.at(-1); g.gain.setTargetAtTime(0, e[0] + e[2], .06); o.start(notes[0][0]); vb.start(notes[0][0]); o.stop(e[0] + e[2] + .5); vb.stop(e[0] + e[2] + .5); }
   keys(ms, t, len, v) { const c = this.c; for (const m of ms) { const o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), g2 = c.createGain(); o.frequency.value = HZ(m); o2.frequency.value = HZ(m) * 2.003; g2.gain.value = .22; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .012); g.gain.setTargetAtTime(0, t + .05, len * .45); o.connect(g); o2.connect(g2).connect(g); g.connect(this.bus); g.connect(this.send); o.start(t); o2.start(t); o.stop(t + len * 2.2); o2.stop(t + len * 2.2); } }
-  /** The drums thin out when the rider stops and fill in with speed; a late delivery hurries the beat. */
-  feel(v) { this.drum.gain.setTargetAtTime(this.k < 1 ? 1.15 : .35 + .65 * Math.min(1, v / 5), this.c.currentTime, .8); }
+  /** The drums thin out when the rider stops and fill in with speed; */
+  feel(v) { this.drum.gain.setTargetAtTime(.35 + .65 * Math.min(1, v / 5), this.c.currentTime, .8); }
   play(i) { this.id = i; this.bar = 0; this.at = this.c.currentTime + .25; }
   run(now) { if (!this.id || !this.kit) return; if (this.at < now - .5) this.at = now + .1; while (this.at < now + .35) { this.at += this['s' + this.id](this.at, this.bar++); } }
   line(ph, sc, root, t, st, f, orn = .25) { for (const [s, d, l] of ph) { const T = t + s * st; if (R() < orn && l > 1) { f(HZ(root + deg(sc, d + 1)), T, l * .3); f(HZ(root + deg(sc, d)), T + st * .5, l); } else f(HZ(root + deg(sc, d)), T, l); } }
   /** Chaabi: 6/8, two bars at a time, fiddle and oud answering each other over darbuka, bendir and claps. */
   s1(t, b) {
-    const st = .148 * this.k, D = 'x..x.. x..x..'.replace(' ', ''), sec = Math.floor(b / 8) % 4, ph = CH[(b % 4 === 3 ? 3 : (b + sec) % 3)], full = b > 3;
+    const st = .148, D = 'x..x.. x..x..'.replace(' ', ''), sec = Math.floor(b / 8) % 4, ph = CH[(b % 4 === 3 ? 3 : (b + sec) % 3)], full = b > 3;
     for (let i = 0; i < 12; i++) { const T = t + i * st, m = i % 6; if (m === 0) { this.hit('dum', T, .75); if (full) this.hit('bendir', T, .5); } if (m === 4) this.hit('dum', T, .5, 1.08); if (m === 2 || m === 5) this.hit('tak', T, .5); if (m === 1 || m === 3) this.hit('ka', T, .26); if (R() < .3) this.hit('ka', T + st / 2, .16, 1.2); if (full && (m === 2 || m === 5)) this.hit('clap', T + .008, sec % 2 ? .34 : .15); }
     if (b % 2 === 0 || !full) this.line(ph, HIJAZ, 62, t, st, (f, T, l) => this.pluck(f, 0, .55, this.bus, .55, T)); else { const n = []; this.line(ph, HIJAZ, 74, t, st, (f, T, l) => n.push([T, f, l * st]), .4); this.bow(n, .075); if (R() < .5) this.line(ph.filter(q => q[0] % 3 === 0), HIJAZ, 62, t, st, (f, T) => this.pluck(f, 0, .3, this.bus, .5, T), 0); }
     for (const [s, d] of [[0, 0], [3, 0], [6, sec === 2 ? 3 : 0], [9, sec === 2 ? 1 : 4]]) this.pluck(HZ(38 + deg(HIJAZ, d)), 0, .5, this.bus, .22, t + s * st); return 12 * st;
   }
   /** Gnaoua: the low guembri and the iron qraqeb, slowly gathering speed. */
   s2(t, b) {
-    const c = b % 48, st = (.165 - .035 * Math.min(1, c / 36)) * this.k, ph = GN[Math.floor(b / 2) % 4]; this.line(ph, PENTA, 38, t, st, (f, T, l) => { this.pluck(f, 0, .95, this.bus, .20, T); this.hit('ka', T, .22, .55); }, .12);
+    const c = b % 48, st = (.165 - .035 * Math.min(1, c / 36)), ph = GN[Math.floor(b / 2) % 4]; this.line(ph, PENTA, 38, t, st, (f, T, l) => { this.pluck(f, 0, .95, this.bus, .20, T); this.hit('ka', T, .22, .55); }, .12);
     if (c > 3) for (let i = 0; i < 16; i++) { const T = t + i * st + (i % 2 ? st * .16 : 0), a = i % 4; this.hit('qraqeb', T, a === 0 ? .42 : a === 2 ? .32 : a === 3 ? .26 : .12, a === 0 ? .96 : 1.05); if (a === 3) this.hit('qraqeb', T + st * .4, .16, 1.1); }
     if (c > 11) for (const i of [4, 12]) this.hit('clap', t + i * st, .28); if (c > 15 && b % 4 === 0) { const n = []; this.line([[0, 7, 3], [3, 6, 1], [4, 5, 4], [9, 4, 2], [11, 3, 1], [12, 2, 4]], PENTA, 50, t, st, (f, T, l) => n.push([T, f, l * st]), .2); this.bow(n, .05); } return 16 * st;
   }
   /** Andaloussi: oud alone, then a soft drum and a second voice. */
   s3(t, b) {
-    const st = .235 * this.k, ph = AN[(b * 3 + Math.floor(b / 4)) % 4], sc = Math.floor(b / 8) % 2 ? NAHAWAND : HIJAZ; this.line(ph, sc, 57, t, st, (f, T, l) => { this.pluck(f, 0, .62, this.bus, .5, T); if (l > 3) for (let k = 1; k < l * 1.6; k++) this.pluck(f, 0, .20 + R() * .08, this.bus, .6, T + st * (.8 + k * .5)); }, .45); for (const s of [0, 8]) this.pluck(HZ(45 + (s && b % 4 === 3 ? 7 : 0)), 0, .5, this.bus, .28, t + s * st);
+    const st = .235, ph = AN[(b * 3 + Math.floor(b / 4)) % 4], sc = Math.floor(b / 8) % 2 ? NAHAWAND : HIJAZ; this.line(ph, sc, 57, t, st, (f, T, l) => { this.pluck(f, 0, .62, this.bus, .5, T); if (l > 3) for (let k = 1; k < l * 1.6; k++) this.pluck(f, 0, .20 + R() * .08, this.bus, .6, T + st * (.8 + k * .5)); }, .45); for (const s of [0, 8]) this.pluck(HZ(45 + (s && b % 4 === 3 ? 7 : 0)), 0, .5, this.bus, .28, t + s * st);
     if (b % 16 > 3) { for (const i of [0, 6, 8]) this.hit('bendir', t + i * st, i ? .3 : .45); for (const i of [4, 10, 12, 14]) this.hit('tak', t + i * st, .15, .9); } if (b % 8 > 5) { const n = []; this.line(ph, sc, 69, t, st, (f, T, l) => n.push([T, f, l * st]), .2); this.bow(n, .035); } return 16 * st;
   }
   /** Late ride: electric piano, a lazy beat, a few oud notes. */
   s4(t, b) {
-    const st = .178 * this.k, ch = [[50, 57, 60, 65, 69], [43, 58, 62, 65, 69], [48, 55, 58, 64, 67], [45, 55, 61, 64, 70]][b % 4]; this.keys(ch.slice(1), t, 2.2, .055); if (R() < .6) this.keys(ch.slice(2), t + 7 * st, .9, .035); for (const [s, o] of [[0, 0], [6, 0], [10, 7], [14, 12]]) { if (s && R() < .25) continue; const c = this.c, o1 = c.createOscillator(), g = c.createGain(), T = t + s * st; o1.type = 'triangle'; o1.frequency.value = HZ(ch[0] - 12 + o); g.gain.setValueAtTime(0, T); g.gain.linearRampToValueAtTime(.26, T + .01); g.gain.setTargetAtTime(0, T + st * 1.5, .08); o1.connect(g).connect(this.bus); o1.start(T); o1.stop(T + 1); }
+    const st = .178, ch = [[50, 57, 60, 65, 69], [43, 58, 62, 65, 69], [48, 55, 58, 64, 67], [45, 55, 61, 64, 70]][b % 4]; this.keys(ch.slice(1), t, 2.2, .055); if (R() < .6) this.keys(ch.slice(2), t + 7 * st, .9, .035); for (const [s, o] of [[0, 0], [6, 0], [10, 7], [14, 12]]) { if (s && R() < .25) continue; const c = this.c, o1 = c.createOscillator(), g = c.createGain(), T = t + s * st; o1.type = 'triangle'; o1.frequency.value = HZ(ch[0] - 12 + o); g.gain.setValueAtTime(0, T); g.gain.linearRampToValueAtTime(.26, T + .01); g.gain.setTargetAtTime(0, T + st * 1.5, .08); o1.connect(g).connect(this.bus); o1.start(T); o1.stop(T + 1); }
     for (let i = 0; i < 16; i++) { const T = t + i * st + (i % 2 ? .03 : 0); if (i === 0 || i === 7 || i === 10) this.hit('kick', T, .62); if (i === 4 || i === 12) { this.hit('snare', T + .012, .38); } if (i % 2 === 0 || R() < .2) this.hit('hat', T, i % 4 === 2 ? .34 : .2); if (i === 14 && b % 2) this.hit('tak', T, .2); } if (b > 1) this.line(NU[Math.floor(b / 2) % 4], MINOR, 62, t, st, (f, T) => this.pluck(f, 0, .36, this.bus, .45, T), .3); return 16 * st;
   }
 }

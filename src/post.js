@@ -36,28 +36,32 @@ export class Post {
         c=gl_FragColor.rgb;float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,1.07);c=mix(c,c*c*(3.-2.*c),.16);c*=mix(vec3(.985,1.,1.03),vec3(1.015,1.,.975),smoothstep(.15,.75,l));
         vec2 v=vUv-.5;c*=1.-dot(v,v)*.30;float n=fract(sin(dot(gl_FragCoord.xy+uSeed,vec2(12.9898,78.233)))*43758.5453)-.5;c+=n*(.014+.012*uNight);gl_FragColor=vec4(c,1.);
       }`, { tC: { value: this.main.texture }, tA: { value: null }, tB: { value: null }, tDepth: dep, uInv: inv, uNF: nf, uAO: { value: 1 }, uBloom: { value: .5 }, uSeed: { value: 0 }, uNight: { value: 0 }, uPx: V2(), uSunV: { value: new THREE.Vector3() }, uSunC: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() } });
-    this.mOut.toneMapped = true; this.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); this.white.needsUpdate = true; this.size = new THREE.Vector2(); this.full = true;
+    this.mOut.toneMapped = true; this.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); this.white.needsUpdate = true; this.size = new THREE.Vector2(); this.full = this.glow = true; this.black = new THREE.DataTexture(new Uint8Array(4), 1, 1); this.black.needsUpdate = true;
   }
   draw(m, target) { quad.material = m; this.r.setRenderTarget(target); this.r.render(qs, qcam); }
+  /** Edge samples: fewer on small machines. */
+  samples(n) { if (this.main.samples !== n) { this.main.dispose(); this.main.samples = n; } }
   fit() { this.r.getDrawingBufferSize(this.size); const { x: w, y: h } = this.size; if (this.w === w && this.h === h) return; this.w = w; this.h = h; this.main.setSize(w, h); const a = [Math.ceil(w / 2), Math.ceil(h / 2)]; for (const t of this.ao) t.setSize(...a); this.mip.forEach((p, i) => p.forEach(t => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))))); }
   render(scene, cam, sky) {
-    this.fit(); const { r, w, h, mOut: O } = this, auto = r.shadowMap.autoUpdate; r.setRenderTarget(this.main); r.render(scene, cam); r.shadowMap.autoUpdate = false; this.calls = { calls: r.info.render.calls, triangles: r.info.render.triangles };
+    this.fit(); const { r, w, h, mOut: O } = this; r.setRenderTarget(this.main); r.render(scene, cam); this.calls = { calls: r.info.render.calls, triangles: r.info.render.triangles };
     O.uniforms.uInv.value.copy(cam.projectionMatrixInverse); O.uniforms.uNF.value.set(cam.near, cam.far);
     if (this.full) { const u = this.mAO.uniforms; u.uPx.value.set(1 / w, 1 / h); u.uProj.value = cam.projectionMatrix.elements[5] * .5; this.draw(this.mAO, this.ao[0]); const b = this.mBlur.uniforms; b.tA.value = this.ao[0].texture; b.uDir.value.set(2 / w, 0); this.draw(this.mBlur, this.ao[1]); b.tA.value = this.ao[1].texture; b.uDir.value.set(0, 2 / h); this.draw(this.mBlur, this.ao[0]); }
-    const d = this.mDown.uniforms, U = this.mUp.uniforms, n = this.mip.length; for (let i = 0; i < n; i++) { const src = i ? this.mip[i - 1][0] : this.main; d.tA.value = src.texture; d.uPx.value.set(1 / src.width, 1 / src.height); d.uCut.value = i ? 0 : 1.15; this.draw(this.mDown, this.mip[i][0]); }
-    let up = this.mip[n - 1][0]; for (let i = n - 2; i >= 0; i--) { U.tA.value = up.texture; U.tB.value = this.mip[i][0].texture; U.uPx.value.set(1 / up.width, 1 / up.height); this.draw(this.mUp, up = this.mip[i][1]); }
-    const o = O.uniforms; o.tA.value = this.full ? this.ao[0].texture : this.white; o.tB.value = up.texture; o.uPx.value.set(1 / w, 1 / h); o.uSeed.value = (o.uSeed.value + 7.31) % 97; o.uNight.value = sky.night.value; o.uBloom.value = .16 + .16 * sky.night.value; o.uSunV.value.copy(sky.sunDir).transformDirection(cam.matrixWorldInverse); o.uSunC.value.copy(sky.sun.color).multiplyScalar(sky.sun.intensity * .22 * (1 - sky.night.value * .8)); o.uHaze.value.copy(sky.horizon);
-    this.draw(O, null); r.shadowMap.autoUpdate = auto;
+    let up = null; if (this.glow) { const d = this.mDown.uniforms, U = this.mUp.uniforms, n = this.mip.length; for (let i = 0; i < n; i++) { const src = i ? this.mip[i - 1][0] : this.main; d.tA.value = src.texture; d.uPx.value.set(1 / src.width, 1 / src.height); d.uCut.value = i ? 0 : 1.15; this.draw(this.mDown, this.mip[i][0]); }
+    up = this.mip[n - 1][0]; for (let i = n - 2; i >= 0; i--) { U.tA.value = up.texture; U.tB.value = this.mip[i][0].texture; U.uPx.value.set(1 / up.width, 1 / up.height); this.draw(this.mUp, up = this.mip[i][1]); } }
+    const o = O.uniforms; o.tA.value = this.full ? this.ao[0].texture : this.white; o.tB.value = up ? up.texture : this.black; o.uPx.value.set(1 / w, 1 / h); o.uSeed.value = (o.uSeed.value + 7.31) % 97; o.uNight.value = sky.night.value; o.uBloom.value = .16 + .16 * sky.night.value; o.uSunV.value.copy(sky.sunDir).transformDirection(cam.matrixWorldInverse); o.uSunC.value.copy(sky.sun.color).multiplyScalar(sky.sun.intensity * .22 * (1 - sky.night.value * .8)); o.uHaze.value.copy(sky.horizon);
+    this.draw(O, null);
   }
 }
 
 /** The city as the cars see it: a small cube picture taken at the rider, renewed one side at a time. */
 export class Probe {
-  constructor(r, scene, pm) { this.r = r; this.scene = scene; this.pm = pm; this.rt = new THREE.WebGLCubeRenderTarget(128, { type: HF, generateMipmaps: false }); this.cam = new THREE.CubeCamera(.6, 1500, this.rt); this.side = -1; this.at = null; this.users = []; }
-  use(...m) { this.users.push(...m); for (const q of m) q.envMap = this.env?.texture || null; }
-  update(x, z, hour, hide) {
-    if (this.side < 0) { if (this.at && Math.hypot(x - this.at[0], z - this.at[1]) < 14 && Math.abs(hour - this.at[2]) < .12) return; this.at = [x, z, hour]; this.cam.position.set(x, 1.5, z); this.cam.updateMatrixWorld(true); if (this.cam.coordinateSystem !== this.r.coordinateSystem) { this.cam.coordinateSystem = this.r.coordinateSystem; this.cam.updateCoordinateSystem(); this.cam.updateMatrixWorld(true); } this.side = 0; }
-    const r = this.r, su = r.shadowMap.autoUpdate, vis = hide.map(o => o.visible); r.shadowMap.autoUpdate = false; hide.forEach(o => { o.visible = false; }); r.setRenderTarget(this.rt, this.side); r.render(this.scene, this.cam.children[this.side]); r.setRenderTarget(null); hide.forEach((o, i) => { o.visible = vis[i]; }); r.shadowMap.autoUpdate = su;
-    if (++this.side < 6) return; this.side = -1; const old = this.env; this.env = this.pm.fromCubemap(this.rt.texture); for (const m of this.users) { const fresh = !m.envMap; m.envMap = this.env.texture; if (fresh) m.needsUpdate = true; } old?.dispose();
+  constructor(r, scene, pm) { this.r = r; this.scene = scene; this.pm = pm; this.rt = new THREE.WebGLCubeRenderTarget(256, { type: HF, generateMipmaps: false }); this.cam = new THREE.CubeCamera(.6, 1500, this.rt); this.side = -1; this.at = null; this.users = []; this.rest = 0; for (const c of this.cam.children) c.layers.set(1); }
+  /** env: what they mirror until the first picture is ready; it has the same size, so no shader changes later. */
+  use(env, ...m) { this.users.push(...m); for (const q of m) q.envMap = env; }
+  update(x, z, hour) {
+    if (this.rest-- > 0) return;
+    if (this.side < 0) { if (this.at && Math.hypot(x - this.at[0], z - this.at[1]) < 18 && Math.abs(hour - this.at[2]) < .12) return; this.at = [x, z, hour]; this.cam.position.set(x, 1.5, z); this.cam.updateMatrixWorld(true); if (this.cam.coordinateSystem !== this.r.coordinateSystem) { this.cam.coordinateSystem = this.r.coordinateSystem; this.cam.updateCoordinateSystem(); this.cam.updateMatrixWorld(true); } this.side = 0; }
+    const r = this.r; this.rest = 2; r.setRenderTarget(this.rt, this.side); r.render(this.scene, this.cam.children[this.side]); r.setRenderTarget(null);
+    if (++this.side < 6) return; this.side = -1; const old = this.env; this.env = this.pm.fromCubemap(this.rt.texture); for (const m of this.users) m.envMap = this.env.texture; old?.dispose();
   }
 }

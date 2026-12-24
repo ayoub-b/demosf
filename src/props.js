@@ -1,7 +1,7 @@
 // Palms, trees, lamps, signals, bus stops and parked cars.
 import * as THREE from 'three';
 import { Shape, Scatter, paint } from './kit.js';
-import { seeded } from './city.js';
+import { seeded, Grid, closest } from './city.js';
 import { leafMat, barkMat, fronds, palmTrunk, ficus, ficusTrunk } from './plants.js';
 import { carShape, carMat, underShade } from './cars.js';
 
@@ -15,7 +15,7 @@ export function buildProps(scene, city, time, night, marks) {
   const clear = (x, z, d) => city.clearance(x, z, d) >= d, park = city.ground.green.map(p => p[0]);
   const treeAt = (x, z, p) => (p ? palms : trees).push({ x, z, yaw: r() * 6.28, s: p ? .85 + r() * .55 : .8 + r() * .5 });
   for (const [x, z] of city.trees) if (marks.every(m => Math.hypot(m[0] - x, m[1] - z) > m[2])) treeAt(x, z, r() < .62);
-  const track = (x, z) => city.trams.some(t => t.length > 200 && t.project(x, z).d < 2.4);
+  const lines = new Grid(20); for (const t of city.trams) if (t.length > 200) for (let i = 2; i < t.pts.length; i += 2) lines.addSegment(t.pts[i - 2], t.pts[i - 1], t.pts[i], t.pts[i + 1], [t.pts[i - 2], t.pts[i - 1], t.pts[i], t.pts[i + 1]], 0); const track = (x, z) => { let hit = false; lines.near(x, z, 2.4, q => { hit ||= closest(x, z, q[0], q[1], q[2], q[3]).d < 2.4; }); return hit; };
   const near = (x, z, e) => { if (e.path.project(x, z).d < e.w / 2 - 1.1) return true; const s = city.nearestStreet(x, z, q => q !== e && q.kind <= 4, 30); return s && s.d < s.edge.w / 2 + .6; };
   for (const e of city.edges) {
     if (!city.main[e.a]) continue; const wide = e.kind <= 1 && e.side >= 2, mid = e.kind === 2 && e.side >= 1.8;

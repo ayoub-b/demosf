@@ -128,6 +128,10 @@ def grass():  # 2 m, blade by blade
                 X, Y = x + ox, y + oy
                 if -40 < X < n + 40 and -40 < Y < n + 40: e = (X + math.cos(a) * l, Y + math.sin(a) * l); d.line([(X, Y), e], fill=tuple(int(v) for v in np.clip(g, 0, 255)), width=2); dz.line([(X, Y), e], fill=int(60 + 190 * t), width=2)
     save('grass', np.asarray(im) / 255., np.full((n, n), .82), blur(np.asarray(z) / 255., .7) * 5, .8, 78)
+def cement():  # 6 m of poured pavement: bays, trowelled repairs, stains, hairlines
+    n = 1024; r = np.random.default_rng(83); y, x = np.mgrid[0:n, 0:n] / n; N = 4; id = (y * N).astype(int) % N * N + (x * N).astype(int) % N; fx, fy = (x * N) % 1, (y * N) % 1; d = np.minimum(np.minimum(fx, 1 - fx), np.minimum(fy, 1 - fy)); joint = np.clip(1 - d / .010, 0, 1); big, mid, fine, dirt = noise(n, 1.8, 1), noise(n, 1.2, 2), noise(n, .4, 3), noise(n, 1.5, 4); e1, e2, _ = cells(n, 5, 9); crack = np.clip(1 - np.abs(e2 - e1 + mid * .03) / .010, 0, 1) * np.clip(noise(n, 1.7, 14) - .1, 0, 1); t = r.normal(0, 1, N * N)[id]; patch = np.clip((noise(n, 1.9, 21) - 1.1) * 9, 0, 1); gum = np.clip(1 - cells(n, 34, 17)[0] / .10, 0, 1) * .6
+    c = rgb('#a39a8b') * (1 + .06 * t + .05 * big + .04 * mid + .035 * fine)[..., None]; c = c * (1 - patch[..., None] * .5) + rgb('#7f7b74') * (1 + .06 * fine)[..., None] * patch[..., None] * .5; c = c * (1 - .5 * joint - .5 * crack - .14 * np.clip(dirt, 0, 2) - .3 * gum)[..., None]
+    save('cement', c, .84 + .04 * fine - .06 * patch, -joint * 4 - crack * 4 + patch * 1.2 + fine * .4 + mid * .4, .8)
 def sand():  # 4 m of trodden earth with stones
     n = 1024; d1, d2, id = cells(n, 46, 5, .95); r = np.random.default_rng(61); has = r.uniform(0, 1, 46 * 46)[id] > .72; sz = r.uniform(.18, .42, 46 * 46)[id]; st = np.where(has, np.clip(1 - (d1 / sz) ** 2, 0, 1), 0) ** .5; t = r.normal(0, 1, 46 * 46)[id]; big, mid, fine = noise(n, 1.8, 7), noise(n, 1.2, 8), noise(n, .5, 9); c = rgb('#a38b69') * (1 + .07 * big + .07 * mid + .05 * fine)[..., None]; s2 = (st > 0)[..., None]; c = np.where(s2, rgb('#a59a88') * (1 + .16 * t + .05 * fine)[..., None], c); save('sand', c, .9 + .03 * mid, st * 5 + mid * 1.2 + fine * .7, .7)
 
@@ -203,4 +207,4 @@ def bark():  # 1.6 m round, 1.6 m up: left as cut palm boots is another picture
 def palmbark():  # diamond scars left by the cut leaves
     n = 512; y, x = np.mgrid[0:n, 0:n] / n; N = 6; u, v = x * N, y * N; d = np.abs(((u + v) % 1) - .5) , np.abs(((u - v) % 1) - .5); e = np.clip((.5 - np.maximum(*d)) / .12, 0, 1); id = (np.floor(u + v).astype(int) % N) * N + np.floor(u - v).astype(int) % N; r = np.random.default_rng(3); t = r.normal(0, 1, N * N)[id]; lip = ((v - u) % 1 + (v + u) % 1) / 2; f = noise(n, .9, 4, ax=2.2); save('palmbark', rgb('#80694c') * ((.45 + .62 * e) * (1 + .12 * t + .09 * f))[..., None], .9 + 0 * f, e * 9 + lip * 6 + f * .9, .7)
 if __name__ == '__main__':
-    for k in sys.argv[2:] or ['ashlar', 'zellige', 'bejmat', 'rooftile', 'carved', 'bronze', 'esplanade', 'asphalt', 'slabs', 'setts', 'plaster', 'grass', 'sand', 'shops', 'leaves', 'bark', 'palmbark']: globals()[k]()
+    for k in sys.argv[2:] or ['ashlar', 'zellige', 'bejmat', 'rooftile', 'carved', 'bronze', 'esplanade', 'asphalt', 'slabs', 'setts', 'plaster', 'grass', 'sand', 'cement', 'shops', 'leaves', 'bark', 'palmbark']: globals()[k]()

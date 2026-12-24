@@ -1,9 +1,22 @@
 // Materials made from pictures: colour with roughness in its alpha, and a normal map. Texture coordinates are in metres.
 import * as THREE from 'three';
-const loader = new THREE.TextureLoader(), cache = new Map(), twins = new Map(); export const waiting = [];
-export function picture(file, srgb) { let t = cache.get(file); if (t) return t; let done; waiting.push(new Promise((y, n) => { t = loader.load(new URL('../assets/tex/' + file, import.meta.url).href, q => { for (const c of twins.get(file) || []) c.needsUpdate = true; y(q); }, undefined, () => n(new Error(file))); })); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; cache.set(file, t); return t; }
+const cache = new Map(); export const waiting = [], later = [];
+const at = f => new URL('../assets/' + f, import.meta.url).href, OPT = { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+/** Decodes a picture away from the main thread. */
+export async function bitmap(file, flip = true) { const r = await fetch(at(file)); if (!r.ok) throw new Error(file); const b = await r.blob(); return createImageBitmap(b, flip ? OPT : { ...OPT, imageOrientation: 'none' }).catch(() => new Promise((y, n) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); if (flip) { g.translate(0, i.height); g.scale(1, -1); } g.drawImage(i, 0, 0); y(c); }; i.onerror = n; i.src = URL.createObjectURL(b); })); }
+export function fill(t, img) { t.flipY = false; t.dispose(); t.image = img; t.needsUpdate = true; }
+/** A picture that appears small at once and is replaced by the full one later. */
+export function picture(file, srgb) {
+  let t = cache.get(file); if (t) return t; t = new THREE.Texture(); t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.twins = []; cache.set(file, t);
+  const set = q => { for (const c of [t, ...t.twins]) { c.dispose(); c.flipY = false; } t.image = q; if (!t.twins.length && q.close) t.onUpdate = () => { q.close(); t.onUpdate = null; }; for (const c of [t, ...t.twins]) c.needsUpdate = true; }; waiting.push(bitmap('small/' + file).then(set)); later.push([file, set]); return t;
+}
+/** Fetches the full pictures two at a time and hands them to the card one per call of the returned function. */
+export function stream(max) {
+  const ready = [], q = later.splice(0).filter(l => max > 1 || ORDER(l[0]) < 9).sort((a, b) => ORDER(a[0]) - ORDER(b[0])); let live = 0; const more = () => { while (live < 2 && q.length) { const [f, set] = q.shift(); live++; bitmap('tex/' + f).then(b => ready.push([set, b])).catch(() => 0).finally(() => { live--; more(); }); } }; if (max > 0) more(); return () => { const r = ready.shift(); if (r) r[0](r[1]); return q.length + live + ready.length; };
+}
+const FIRST = ['asphalt', 'cement', 'plaster', 'slabs', 'setts', 'shops', 'esplanade', 'leaves'], ORDER = f => { const i = FIRST.findIndex(k => f.startsWith(k)); return i < 0 ? 9 : i; };
 /** The same picture with its own repeat. */
-export function twin(file, srgb) { const c = picture(file, srgb).clone(); if (!twins.has(file)) twins.set(file, []); twins.get(file).push(c); return c; }
+export function twin(file, srgb) { const p = picture(file, srgb), c = p.clone(); p.twins.push(c); return c; }
 /** size: how many metres one picture covers. flood: how strongly lamps light it at night. macro: slow change of tone over the whole surface. */
 export function surface(name, size, { night, flood = 0, macro = .16, rough = 1, bump = 1, ...o } = {}) {
   const c = picture(name + '_c.webp', true), n = picture(name + '_n.webp'); c.repeat.set(1 / size, 1 / size); n.repeat.set(1 / size, 1 / size);
@@ -34,10 +47,10 @@ export function metric(g) {
 /** Shapes sorted by material, joined into one mesh each. */
 export class Parts {
   constructor() { this.m = {}; }
-  add(mat, g, x = 0, y = 0, z = 0, ry = 0, rx = 0, keep) { if (!keep) g = metric(g); else if (g.index) g = g.toNonIndexed(); g.applyMatrix4(M.compose(P.set(x, y, z), Q.setFromEuler(E.set(rx, ry, 0, 'YXZ')), ONE)); const b = this.m[mat] ||= { p: [], n: [], u: [] }; for (const [k, a] of [['p', 'position'], ['n', 'normal'], ['u', 'uv']]) for (const v of g.attributes[a].array) b[k].push(v); return this; }
+  add(mat, g, x = 0, y = 0, z = 0, ry = 0, rx = 0, keep) { if (!keep) g = metric(g); else if (g.index) g = g.toNonIndexed(); g.applyMatrix4(M.compose(P.set(x, y, z), Q.setFromEuler(E.set(rx, ry, 0, 'YXZ')), ONE)); g.computeBoundingSphere(); const b = this.m[mat + (g.boundingSphere.radius < 1.5 || g.userData.fine ? '~' : '')] ||= { p: [], n: [], u: [] }; for (const [k, a] of [['p', 'position'], ['n', 'normal'], ['u', 'uv']]) for (const v of g.attributes[a].array) b[k].push(v); return this; }
   box(mat, w, h, d, x, y, z, ry = 0, rx = 0) { return this.add(mat, new THREE.BoxGeometry(w, h, d), x, y, z, ry, rx); }
   geos() { return this.g ||= Object.fromEntries(Object.entries(this.m).map(([k, b]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2)); return [k, g]; })); }
-  /** Places copies at the given matrices. */
-  put(group, mats, list) { const o = [], one = !list; for (const [k, g] of Object.entries(this.geos())) { let m; if (one) m = new THREE.Mesh(g, mats[k]); else { m = new THREE.InstancedMesh(g, mats[k], list.length); list.forEach((q, i) => m.setMatrixAt(i, q)); m.computeBoundingSphere(); } m.castShadow = m.receiveShadow = true; m.renderOrder = 10; group.add(m); o.push(m); } return o; }
+  /** Places copies at the given matrices. Small parts become separate meshes, which the city leaves out from afar. */
+  put(group, mats, list) { const o = [], one = !list; for (const [k, g] of Object.entries(this.geos())) { let m; const fine = k.endsWith('~'), mat = mats[fine ? k.slice(0, -1) : k]; if (one) m = new THREE.Mesh(g, mat); else { m = new THREE.InstancedMesh(g, mat, list.length); list.forEach((q, i) => m.setMatrixAt(i, q)); m.computeBoundingSphere(); } m.castShadow = m.receiveShadow = true; m.renderOrder = 10; if (fine) m.userData.fine = true; group.add(m); o.push(m); } return o; }
 }
 const M = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), E = new THREE.Euler(), ONE = new THREE.Vector3(1, 1, 1);

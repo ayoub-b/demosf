@@ -65,7 +65,7 @@ export class Bike {
     for (let i = 0; i < 170; i++) { const a = i * 2.39996, r = .008 + .062 * Math.sqrt(i / 170), y = .13 + (i * 7 % 11) * .008 - r * .5; const leaf = new THREE.CircleGeometry(.015, 6); load.add(leaf, { at: [.095 + Math.cos(a) * r, y, -.24 + Math.sin(a) * r], rot: [-1.1 + Math.sin(i) * .9, a, Math.cos(i * 1.7)], scale: [.62, 1.15, 1], color: ['#4c9440', '#5fae4c', '#3b7d35', '#74bb58'][i % 4] }); } for (let i = 0; i < 14; i++) { const a = i * 2.4, r = .02; load.cyl(.0022, .0022, .13, 5, { at: [.095 + Math.cos(a) * r, .06, -.24 + Math.sin(a) * r], rot: [Math.sin(a) * .2, 0, -Math.cos(a) * .2], color: '#5b8a45' }); }
     load.box(.1, .014, .19, { at: [.1, .07, -.335], rot: [.5, 0, .1], color: '#ece8dc' }); soft.side = THREE.DoubleSide; this.crate = M(load.build(), soft, box);
     this.wheelF = W(this.front); this.wheelF.position.set(0, -.585, -.255);
-    this.lamp = new THREE.SpotLight('#ffe2b0', 0, 38, .5, .7, 1.3); this.lamp.position.set(0, -.05, -.5); this.lamp.target.position.set(0, -1.6, -8); this.front.add(this.lamp, this.lamp.target); this.rider = null; this.first = true; this.lack = lack; this.load = { oranges: this.crate }; this.box = box; this.soft = soft; this.tired = this.sprinting = false; this.hit = this.scrape = 0;
+    this.lamp = new THREE.SpotLight('#ffe2b0', 0, 38, .5, .7, 1.3); this.lamp.position.set(0, .87, -.835); this.lamp.target.position.set(0, -.68, -8.3); this.beam = new THREE.Group(); this.beam.add(this.lamp, this.lamp.target); this.lamp.layers.enable(1); scene.add(this.beam); this.rider = null; this.first = true; this.lack = lack; this.load = { oranges: this.crate }; this.box = box; this.soft = soft; this.tired = this.sprinting = false; this.hit = this.scrape = 0;
   }
   /** Colour of the frame, and what lies in the crate. */
   paint(color, load) {
@@ -88,7 +88,7 @@ export class Bike {
     let hit = 0; for (let k = 0; k < 2; k++) { let best = null, D = 0; this.city.solid.near(this.x, this.z, 1.6, s => { const c = closest(this.x, this.z, s[0], s[1], s[2], s[3]), p = R + s[4] - c.d; if (p > D) { D = p; best = c; } }); if (!best) break; const nx = (this.x - best.x) / (best.d || 1), nz = (this.z - best.z) / (best.d || 1); this.x += nx * D; this.z += nz * D; hit = Math.max(hit, Math.abs(nx * Math.sin(this.yaw) - nz * Math.cos(this.yaw))); } return hit;
   }
   pose(dt = 0) {
-    this.group.position.set(this.x, 0, this.z); this.group.rotation.y = -this.yaw; this.body.rotation.z = -this.lean; this.front.rotation.y = -this.steer * 1.15; this.rear.rotation.x = this.wheelF.rotation.x = this.spin; this.cranks.rotation.x = this.crank; for (const p of this.pedals) p.rotation.x = -this.crank;
+    this.group.position.set(this.x, 0, this.z); this.group.rotation.y = -this.yaw; this.beam.position.copy(this.group.position); this.beam.rotation.y = -this.yaw - this.steer * 1.15; this.body.rotation.z = -this.lean; this.front.rotation.y = -this.steer * 1.15; this.rear.rotation.x = this.wheelF.rotation.x = this.spin; this.cranks.rotation.x = this.crank; for (const p of this.pedals) p.rotation.x = -this.crank;
     this.levers.forEach((l, i) => { l.rotation.y = (i ? 1 : -1) * -.3 * this.brake; }); this.rider?.pose(this, dt);
   }
 }

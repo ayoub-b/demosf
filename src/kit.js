@@ -45,24 +45,28 @@ export function paint({ move = '', uniforms = {}, ...o } = {}) {
 /** Many copies of one thing, of which only those near the camera are drawn. items: {x,z,y?,yaw?,s?,color?} */
 export class Scatter {
   constructor(scene, items, geo, mat, { min = 0, max = 300, cap = 4000, shadow = false, cell = 60, step = 18 } = {}) {
-    Object.assign(this, { items, min, max, step }); this.cells = new Map(); this.cell = cell;
-    for (const it of items) { const k = Math.floor(it.x / cell) + ',' + Math.floor(it.z / cell); if (!this.cells.has(k)) this.cells.set(k, []); this.cells.get(k).push(it); }
-    this.cap = Math.min(cap, items.length); this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, this.cap)); this.mesh.frustumCulled = false; this.mesh.castShadow = shadow; this.mesh.receiveShadow = shadow; this.mesh.count = 0; this.mesh.renderOrder = 10;
+    Object.assign(this, { min, max, step, cell }); const key = t => Math.floor(t.x / cell) * 4096 + Math.floor(t.z / cell), n = items.length, K = new Float64Array(n), O = Array.from({ length: n }, (_, i) => i); for (let i = 0; i < n; i++) K[i] = key(items[i]); O.sort((a, b) => K[a] - K[b]);
+    // seven numbers a copy, gathered by square of the city: [first, last] for each square
+    const d = this.data = new Float32Array(n * 7), col = items[0]?.color ? this.tint = new Float32Array(n * 3) : null; this.cells = new Map(); O.forEach((o, i) => { const t = items[o], s = t.s || 1; d.set([t.x, t.y || 0, t.z, t.yaw || 0, s, t.sy || s, t.sz || s], i * 7); if (col) col.set([t.color.r, t.color.g, t.color.b], i * 3); const c = this.cells.get(K[o]); if (c) c[1] = i + 1; else this.cells.set(K[o], [i, i + 1]); });
+    this.cap = Math.min(cap, n); this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, this.cap)); this.mesh.frustumCulled = false; this.mesh.castShadow = shadow; this.mesh.receiveShadow = shadow; this.mesh.count = 0; this.mesh.renderOrder = 10;
     if (items[0]?.color) this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     // only the copies close enough to matter are drawn into the shadow map; update() puts those first
     const m = this.mesh; let all = 0; m.onBeforeShadow = () => { all = m.count; m.count = Math.min(all, this.close); }; m.onAfterShadow = () => { m.count = all; }; this.close = 0;
     scene.add(this.mesh); this.last = null;
   }
-  update(x, z, force) {
-    if (!force && this.last && Math.hypot(x - this.last[0], z - this.last[1]) < this.step) return; this.last = [x, z];
-    const c = this.cell, K = Scatter.reach, r = this.max * K, lo = this.min * K, e = this.mesh.instanceMatrix.array, col = this.mesh.instanceColor?.array, S = this.mesh.castShadow ? 105 : 0; let n = 0;
-    for (const far of S && r > S ? [0, 1] : [2]) { const R = far ? r : S; for (let i = Math.floor((x - R) / c); i <= Math.floor((x + R) / c); i++) for (let j = Math.floor((z - R) / c); j <= Math.floor((z + R) / c); j++) for (const t of this.cells.get(i + ',' + j) || []) {
-      const d = Math.hypot(t.x - x, t.z - z); if (d > r || d < lo || n >= this.cap || far < 2 && (d > S) !== !!far) continue;
-      place(e, n, t.x, t.y || 0, t.z, t.yaw || 0, t.s || 1, t.sy || t.s || 1, t.sz || t.s || 1); if (col) { col[n * 3] = t.color.r; col[n * 3 + 1] = t.color.g; col[n * 3 + 2] = t.color.b; } n++;
-    } if (far !== 1) this.close = n; }
-    this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true; if (col) this.mesh.instanceColor.needsUpdate = true;
+  /** yaw: where the camera looks; half: half its width of view. Copies behind it are left out unless they are near enough to throw a shadow. */
+  update(x, z, force, yaw = null, half = 1) {
+    const L = this.last; if (!force && L && Math.hypot(x - L[0], z - L[1]) < this.step && (yaw === null || L[2] !== null && Math.abs(Math.atan2(Math.sin(yaw - L[2]), Math.cos(yaw - L[2]))) < .2)) return false; if (L) { L[0] = x; L[1] = z; L[2] = yaw; } else this.last = [x, z, yaw];
+    const c = this.cell, K = Scatter.reach, r = this.max * K, lo = this.min * K, e = this.mesh.instanceMatrix.array, col = this.mesh.instanceColor?.array, D7 = this.data, tint = this.tint, S = this.mesh.castShadow ? 88 : 30, C = c * .71; let n = 0;
+    for (let far = 0; far < 2; far++) { if (far && r <= S) break; const R = far ? r : Math.min(r, S), i1 = Math.floor((x + R) / c), j1 = Math.floor((z + R) / c); for (let i = Math.floor((x - R) / c); i <= i1; i++) for (let j = Math.floor((z - R) / c); j <= j1; j++) {
+      const l = this.cells.get(i * 4096 + j); if (!l) continue; if (far) { const X = (i + .5) * c - x, Z = (j + .5) * c - z, D = Math.hypot(X, Z); if (D - C > r || D + C < S || D + C < lo) continue; if (yaw !== null && D > C) { const a = Math.atan2(X, -Z) - yaw; if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > half + .24 + Math.asin(Math.min(1, C / D))) continue; } }
+      for (let k = l[0]; k < l[1]; k++) { const q = k * 7, X = D7[q] - x, Z = D7[q + 2] - z, d = Math.sqrt(X * X + Z * Z); if (d > r || d < lo || n >= this.cap || (d > S) !== (far === 1)) continue; place(e, n, D7[q], D7[q + 1], D7[q + 2], D7[q + 3], D7[q + 4], D7[q + 5], D7[q + 6]); if (col) { const c = k * 3; col[n * 3] = tint[c]; col[n * 3 + 1] = tint[c + 1]; col[n * 3 + 2] = tint[c + 2]; } n++; }
+    } if (!far) this.close = n; }
+    const m = this.mesh; m.count = n; m.visible = n > 0; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true; if (col) { m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, n * 3); m.instanceColor.needsUpdate = true; } return true;
   }
 }
+/** Hands a finished shape to the graphics card and lets go of the copy in memory. */
+export function release(g) { if (!g.boundingSphere) g.computeBoundingSphere(); for (const a of [...Object.values(g.attributes), g.index]) if (a && !a.isInstancedBufferAttribute && a.array) a.onUpload(function () { this.array = null; }); }
 /** How far detail reaches, set by the picture quality. */
 Scatter.reach = 1;
 /** Writes one instance matrix. yaw 0 faces north (-z) and grows clockwise, as on a compass. */

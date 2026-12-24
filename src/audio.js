@@ -43,8 +43,6 @@ export class Audio {
   crash(v, pan) { if (!this.c) return; const to = this.chain(1, pan, .05), k = Math.min(1, v / 9); this.hiss(170, 0, .3, .9 * k, .7, to); this.tone(68, 0, .26, .5 * k, 'sine', to, .6); for (const f of [523, 871, 1340, 2210, 3170]) this.tone(f * (1 + R() * .06), .01 + R() * .03, .35, .05 * k, 'triangle', to, .97); this.hiss(4200, .05, .35, .12 * k, 1.5, to); this.ting(); if (k > .6) for (let i = 0; i < 9; i++) this.tone(i % 2 ? 640 : 860, 1 + i * .28, .26, .035, 'square', to); }
   breath(x) { this.br = !this.br; this.hiss(this.br ? 1500 : 950, 0, .34, .03 + .05 * x, .9); }
   whoosh(pan) { if (!this.c) return; const to = this.chain(1, pan, 0); this.hiss(700, 0, .22, .35, .7, to); this.hiss(1500, .05, .3, .16, .8, to); }
-  tick(hot) { this.tone(hot ? 1760 : 1320, 0, .05, .07, 'triangle'); this.tone(hot ? 880 : 660, 0, .04, .05); }
-  rush(on) { if (this.radio) this.radio.k = on ? .9 : 1; }
   kick(pan, far) { if (!this.c) return; const to = this.chain(1, pan, Math.min(.9, far)); this.tone(150, 0, .12, .5, 'sine', to, .55); this.hiss(900, 0, .04, .3, 1, to); if (R() < .22) this.call(pan, Math.min(.9, far + .1)); }
   meow(pan, far) { const f = 520 + R() * 140; this.voice([[0, f * .8, .1], [.1, f * 1.35, .22], [.34, f * .95, .28]], .16, pan, Math.min(.8, far), 'iao', 0); }
   purr() { for (let i = 0; i < 34; i++) this.hiss(230 + (i % 12 < 6 ? 60 : 0), i * .045, .035, .30 * Math.sin((i + 1) / 35 * Math.PI), 2); this.meow(0, 0); }
@@ -55,9 +53,7 @@ export class Audio {
   beep(pan, far, l, k) { const to = this.chain(.8, pan, far); for (const f of [415 + k * 20, 523 + k * 24]) this.tone(f, 0, l, .06, 'sawtooth', to); }
   /** Mumbles a line of Darija: one sung vowel per syllable, rising for a question. */
   mutter(text, pan, far, woman) { const v = text.toLowerCase().match(/[aeiou]+/g) || ['a'], f = (woman ? 212 : 128) * (.93 + R() * .16), up = /\?/.test(text), loud = /!/.test(text), n = []; let t = 0; v.slice(0, 9).forEach((q, i, l) => { const e = i / Math.max(1, l.length - 1), len = q.length > 1 ? .2 : .115; n.push([t, f * (1.12 - .2 * e + (up && e > .7 ? .42 : 0) + (i % 2 ? .06 : 0) + (loud && !i ? .18 : 0)), len]); t += len + .035; }); this.voice(n, loud ? .30 : .22, pan, far, v.map(q => q[0]).join(''), .25); }
-  coin() { [988, 1319].forEach((f, i) => { this.tone(f, i * .07, .5, .07, 'triangle'); this.tone(f * 2.76, i * .07, .22, .02); }); }
   chime() { [294, 370, 440, 587, 740].forEach((f, i) => this.radio?.pluck(f, i * .085, .32, this.world)); this.tone(1175, .42, 1.2, .04); this.tone(1480, .5, 1.1, .03); }
-  fail() { [392, 370, 311, 294].forEach((f, i) => this.radio?.pluck(f, i * .16, .3, this.world)); }
   click() { this.tone(1250, 0, .06, .05, 'triangle'); this.hiss(2600, 0, .02, .06, 2); }
 
   // what passes by
