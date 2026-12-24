@@ -1,9 +1,11 @@
 // Materials made from pictures: colour with roughness in its alpha, and a normal map. Texture coordinates are in metres.
 import * as THREE from 'three';
+import { grab } from './kit.js';
+const SMALL = matchMedia('(pointer:coarse)').matches; // phones get pictures of half the size: a quarter of the memory
 const cache = new Map(); export const waiting = [], later = [];
 const at = f => new URL('../assets/' + f, import.meta.url).href, OPT = { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 /** Decodes a picture away from the main thread. */
-export async function bitmap(file, flip = true) { const r = await fetch(at(file)); if (!r.ok) throw new Error(file); const b = await r.blob(); return createImageBitmap(b, flip ? OPT : { ...OPT, imageOrientation: 'none' }).catch(() => new Promise((y, n) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); if (flip) { g.translate(0, i.height); g.scale(1, -1); } g.drawImage(i, 0, 0); y(c); }; i.onerror = n; i.src = URL.createObjectURL(b); })); }
+export async function bitmap(file, flip = true) { const r = await grab(at(file)), b = await r.blob(), half = SMALL && !file.startsWith('small/') && !file.startsWith('people/') ? { resizeWidth: 1024, resizeQuality: 'high' } : {}; return createImageBitmap(b, flip ? { ...OPT, ...half } : { ...OPT, imageOrientation: 'none' }).catch(() => new Promise((y, n) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); if (flip) { g.translate(0, i.height); g.scale(1, -1); } g.drawImage(i, 0, 0); y(c); }; i.onerror = n; i.src = URL.createObjectURL(b); })); }
 export function fill(t, img) { t.flipY = false; t.dispose(); t.image = img; t.needsUpdate = true; }
 /** A picture that appears small at once and is replaced by the full one later. */
 export function picture(file, srgb) {
@@ -26,6 +28,9 @@ export function surface(name, size, { night, flood = 0, macro = .16, rough = 1, 
       {vec4 wq=vec4(transformed,1.);
       #ifdef USE_INSTANCING
         wq=instanceMatrix*wq;
+      #endif
+      #ifdef USE_BATCHING
+        wq=batchingMatrix*wq;
       #endif
       vWp=(modelMatrix*wq).xyz;}`);
     s.fragmentShader = `varying vec3 vWp;uniform float uNight;uniform vec3 uK;float texR;

@@ -7,9 +7,9 @@ const KEYS = [
   [-.17, C('#081226'), C('#25344f'), C('#8fa3cc'), .7, C('#505c7c'), 1.1, 1.3],
   [-.06, C('#122450'), C('#96586a'), C('#a892bd'), .5, C('#74789f'), 1.1, 1.2],
   [.05, C('#2a5294'), C('#f09c62'), C('#ff8a45'), 3.2, C('#a093a4'), 1.0, 1.02],
-  [.24, C('#3a74c0'), C('#e8cda8'), C('#ffc58a'), 5.4, C('#c3c6cc'), 1.5, .84],
-  [.6, C('#3a78c4'), C('#c4d9e8'), C('#fff0d8'), 6.2, C('#c6d0dc'), 1.6, .76],
-  [1.2, C('#3f80ca'), C('#c2d8e8'), C('#fff8ec'), 6.6, C('#cad5e0'), 1.6, .74]];
+  [.24, C('#3a74c0'), C('#e8cda8'), C('#ffcf9c'), 5.4, C('#c3c6cc'), 1.5, .84],
+  [.6, C('#3a78c4'), C('#c4d9e8'), C('#fff5e4'), 6.4, C('#c6d0dc'), 1.6, .76],
+  [1.2, C('#3f80ca'), C('#c2d8e8'), C('#fffaf1'), 6.8, C('#cad5e0'), 1.6, .74]];
 
 export class Sky {
   constructor(scene, renderer) {
@@ -31,6 +31,7 @@ export class Sky {
           c=mix(c,lit,cov*.86);
           float st=h(floor(d.xz/(y+.35)*190.));c+=uNight*(1.-cov)*step(.9982,st)*y*1.6*(.6+.4*sin(uTime*2.+st*9e3));
           c+=uSun*uDisc*smoothstep(.99965,.9999,dot(d,uDir))*(1.-cov)*6.;
+          if(uDisc<.5&&d.y<0.)c=mix(c,uHor*.15+uSun*vec3(.50,.43,.34)*clamp(uDir.y*1.7,0.,1.)*(1.-uNight*.85),smoothstep(0.,-.12,d.y)); // for reflections and fill: the ground
           gl_FragColor=vec4(c,1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

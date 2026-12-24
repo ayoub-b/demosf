@@ -53,3 +53,42 @@ if Image.open(f'{OUT}tex/esplanade_c.webp').size[0] < 2048:
     c, n, a = load('white_stucco_02', 1024); c, n = np.tile(c, (2, 2, 1)), np.tile(n, (2, 2, 1)); l = c.mean(2, keepdims=True); l = l / l.mean(); s, _, _ = load('large_floor_tiles_02', 2048); w = blur(s.mean(2, keepdims=True), 6); w = w / w.mean()
     save('esplanade', d[..., :3] * l ** 1.6 * w ** .5, dn + n * [.7, .7, 0], d[..., 3], 45)
 c, n, a = load('bark_willow_02', 512); save('bark', tone(even(c, .6), (.44, .40, .345), .6, 1.1), n * [1.3, 1.3, 1], a[..., 1])
+# leaf cards: four sprays grown from eight photographed leaves (model island_tree_01), on the left half of leaves.webp; the drawn palm frond stays on the right
+def sprays(src):
+    from PIL import ImageDraw, ImageFilter
+    r = np.random.default_rng(7); sheet = Image.open(src).convert('RGB').resize((1024, 1024), Image.LANCZOS); m = np.asarray(sheet).astype(np.float32).max(2); lab = (np.clip((m - 16) / 14, 0, 1) * 255).astype(np.uint8); leaves = []
+    for x0, x1 in ((0, 163), (163, 355), (355, 505), (505, 685), (685, 860)):
+        leaves.append((x0, 0, x1, 415))
+    for x0, x1 in ((0, 200), (205, 380), (420, 590)): leaves.append((x0, 585, x1, 1020))
+    cut = []
+    for b in leaves:
+        im = sheet.crop(b).convert('RGBA'); im.putalpha(Image.fromarray(lab).crop(b)); im = im.crop(im.getchannel('A').point(lambda v: 255 * (v > 128)).getbbox()); a = np.asarray(im).astype(np.float32); c = a[..., :3] / 255; g = c.mean(2, keepdims=True); c = np.clip((c * .55 + g * np.array([.80, 1.16, .50]) * .45) * 1.25, 0, 1); cut.append(Image.fromarray(np.dstack([c * 255, a[..., 3:]]).astype(np.uint8), 'RGBA'))
+    N = 1024; out = Image.new('RGBA', (2048, 2048), (0, 0, 0, 0))
+    for q in range(4):
+        im = Image.new('RGBA', (N, N), (0, 0, 0, 0)); twigs = []; n = 15 + q % 2
+        for k in range(n):
+            a = k / n * 2 * np.pi + r.uniform(-.25, .25); L = (r.uniform(.40, .72) if k % 2 else r.uniform(.74, .99)) * N * .44; bend = r.uniform(-.7, .7); p = [(N / 2, N / 2)]; 
+            for i in range(14): d = a + bend * i / 14; p.append((p[-1][0] + np.cos(d) * L / 14, p[-1][1] + np.sin(d) * L / 14))
+            twigs.append(p)
+        for layer in range(4):
+            tone = (.34, .58, .85, 1.12)[layer]; lay = Image.new('RGBA', (N, N), (0, 0, 0, 0)); D = ImageDraw.Draw(lay)
+            for p in twigs:
+                if layer in (1, 2): D.line(p, fill=tuple(int(v * tone) for v in (104, 86, 62)) + (255,), width=5 - layer)
+                for i in range(1, 15):
+                    if r.random() > (.95, .85, .62, .42)[layer]: continue
+                    x, y = p[min(i, 14)]; d = np.arctan2(p[min(i, 14)][1] - p[i - 1][1], p[min(i, 14)][0] - p[i - 1][0]) + r.choice([-1, 1]) * r.uniform(.3, 1.35); lf = cut[r.integers(8)]; h = r.uniform(74, 118) * (1 - .25 * i / 14); w = h * lf.width / lf.height * r.uniform(.45, 1.1)
+                    t = lf.resize((max(4, int(w)), int(h)), Image.LANCZOS); g = tone * r.uniform(.78, 1.18); c = np.asarray(t).astype(np.float32); c[..., :3] = np.clip(c[..., :3] * g * np.array([1, 1, 1]) * (1 + (.16 if r.random() < .5 else -.06) * np.linspace(-1, 1, c.shape[1])[None, :, None]), 0, 255); t = Image.fromarray(c.astype(np.uint8), 'RGBA')
+                    box = Image.new('RGBA', (t.width, t.height * 2), (0, 0, 0, 0)); box.paste(t, (0, 0)); box = box.rotate(-np.degrees(d) - 90, expand=True, resample=Image.BICUBIC); lay.alpha_composite(box, (int(np.clip(x - box.width / 2, 0, N - box.width)), int(np.clip(y - box.height / 2, 0, N - box.height))))
+            if layer: # each layer darkens the one under it
+                sh = lay.getchannel('A').filter(ImageFilter.GaussianBlur(7)); b = np.asarray(im).astype(np.float32); b[..., :3] *= 1 - .5 * np.asarray(sh, np.float32)[..., None] / 255; im = Image.fromarray(b.astype(np.uint8), 'RGBA')
+            im.alpha_composite(lay)
+        out.paste(im, (q % 2 * N, q // 2 * N))
+    # colour bleeds into the clear parts, so that small pictures keep their green
+    a = np.asarray(out).astype(np.float32); al = a[..., 3:] / 255; c = a[..., :3]; b, w = c * al, al
+    soft = lambda v, k: np.asarray(Image.fromarray(np.clip(v, 0, 255).astype(np.uint8)).filter(ImageFilter.BoxBlur(k))).astype(np.float32)
+    for k in (4, 16, 64): B = np.dstack([soft(b[..., i], k) for i in range(3)]); W = soft(w[..., 0] * 255, k)[..., None] / 255; c = np.where(al > .5, c, np.where(W > .01, B / np.maximum(W, .01), c)); b, w = np.where(w > .5, b, B), np.maximum(w, W)
+    left = Image.fromarray(np.dstack([np.clip(c, 0, 255), a[..., 3]]).astype(np.uint8), 'RGBA')
+    for d, s in ((OUT + 'tex/', 1024), (OUT + 'small/', 256)):
+        old = Image.open(d + 'leaves.webp').convert('RGBA'); s = old.height; o = old.copy(); o.paste(left.resize((s, s), Image.LANCZOS), (0, 0)); o.save(d + 'leaves.webp', quality=80, method=5, exact=True)
+    print('sprays', round(float(al.mean()), 2))
+if len(sys.argv) > 3: sprays(sys.argv[3])

@@ -1,16 +1,27 @@
 // The rider: a skinned body whose hands really hold the grips. Bones are posed directly, in the bicycle's space.
 import * as THREE from 'three';
 import { grip } from './bike.js';
+import { clothGLSL } from './people.js';
 const { Vector3: V, Quaternion: Q, Matrix4: M4 } = THREE, X = new V(1, 0, 0), rad = Math.PI / 180;
 
 export class Rider {
-  constructor(p, bike) {
+  constructor(p, bike, cloth) {
     const g = p.lods[0]; this.group = new THREE.Group(); bike.body.add(this.group); this.J = p.joints.map(j => new V(...j)); this.par = p.parent; this.ix = Object.fromEntries(p.bones.map((b, i) => [b, i]));
     const bones = p.bones.map(() => new THREE.Bone()); this.group.add(...bones); this.bones = bones; this.R = bones.map(() => new Q()); this.P = this.J.map(j => j.clone());
     p.map.anisotropy = 8; const mat = new THREE.MeshStandardMaterial({ map: p.map, roughness: .62, alphaTest: .4, side: THREE.DoubleSide }), m = new THREE.SkinnedMesh(g, mat); m.bind(new THREE.Skeleton(bones, this.J.map(j => new M4().makeTranslation(-j.x, -j.y, -j.z))), new M4()); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.renderOrder = 11; this.group.add(m); this.mesh = m;
+    if (cloth) this.dress(cloth, m, p);
     // how each hand is built: knuckles, across the palm, palm side
     this.hand = [-1, 1].map(s => { const L = s < 0 ? 'L' : 'R', j = n => this.J[this.ix[n + L]], H = j('hand'), d = new V().subVectors(j('f31'), H), len = d.length(); d.normalize(); const a = new V().subVectors(j('f21'), j('f51')); a.addScaledVector(d, -a.dot(d)).normalize(); const n = new V().crossVectors(a, d), curl = new V().subVectors(j('f33'), j('f31')).normalize().sub(d), sg = Math.sign(n.dot(curl)); n.multiplyScalar(sg); return { L, s, sg, d, a, n, len, m: new Q().setFromRotationMatrix(new M4().makeBasis(a, d, new V().crossVectors(a, d))).invert() }; });
     this.look = 0;
+  }
+  /** Swaps the painted-on shirt and trousers for the simulated ones. */
+  dress(c, body, p) {
+    const g0 = body.geometry, t = g0.attributes.aTint.array, I = g0.index.array, keep = []; for (let i = 0; i < I.length; i += 3) if (!(t[I[i]] > 0)) keep.push(I[i], I[i + 1], I[i + 2]); const bare = new THREE.BufferGeometry(); for (const k in g0.attributes) bare.setAttribute(k, g0.attributes[k]); bare.setIndex(keep); bare.boundingSphere = g0.boundingSphere; body.geometry = bare;
+    const g = new THREE.BufferGeometry(), n = c.pos.length / 3; g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(c.pos, v => v / 8192), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3).fill(.577), 3)); g.setAttribute('uv', new THREE.BufferAttribute(c.uv, 2, true)); g.setAttribute('skinIndex', new THREE.BufferAttribute(c.bone, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(c.wgt, 4, true)); g.setAttribute('aRef', new THREE.BufferAttribute(Float32Array.from(c.ref), 1)); g.setIndex(new THREE.BufferAttribute(c.idx, 1)); g.boundingSphere = g0.boundingSphere;
+    const split = c.ref.reduce((a, r, i) => c.pos[i * 3 + 1] / 8192 > 1.3 && r > a ? r : a, 0), u = this.wind = { value: new THREE.Vector3(0, 0, 1) }, m = new THREE.MeshStandardMaterial({ map: p.map, roughness: .9, side: THREE.DoubleSide, envMapIntensity: .7 });
+    const patch = depth => s => { s.uniforms.tCloth = { value: c.tex }; s.uniforms.uLim = { value: c.lim / 127 }; s.uniforms.uWind = u; s.vertexShader = 'uniform sampler2D tCloth;uniform float uLim;uniform vec3 uWind;attribute float aRef;vec3 strayed,facing;\n' + (depth ? s.vertexShader : s.vertexShader.replace('#include <beginnormal_vertex>', clothGLSL(c, `aRef>${split}.5?uWind.x:uWind.y`, 'uWind.z') + '\nvec3 objectNormal=facing;')).replace('#include <begin_vertex>', (depth ? clothGLSL(c, `aRef>${split}.5?uWind.x:uWind.y`, 'uWind.z') : '') + '\nvec3 transformed=position+strayed;');
+      if (!depth) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', `{vec2 q=vMapUv*vec2(560.,560.);float f=1.-smoothstep(.15,.6,max(fwidth(q.x),fwidth(q.y)));normal=normalize(normal+f*.16*vec3(sin(q.x*6.283+q.y*3.14),cos(q.y*6.283),0.));}`); }; // the weave
+    m.onBeforeCompile = patch(false); m.customProgramCacheKey = () => 'cloth'; const q = new THREE.SkinnedMesh(g, m); q.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); q.customDepthMaterial.onBeforeCompile = patch(true); q.customDepthMaterial.customProgramCacheKey = () => 'clothDepth'; q.bind(body.skeleton, new M4()); q.frustumCulled = false; q.castShadow = q.receiveShadow = true; q.renderOrder = 11; this.group.add(q); this.flap = 0;
   }
   set(b, r, p) { const i = this.ix[b]; this.R[i].copy(r); if (p) this.P[i].copy(p); else { const q = this.par[i]; this.P[i].subVectors(this.J[i], this.J[q]).applyQuaternion(this.R[q]).add(this.P[q]); } return this.P[i]; }
   aim(b, child, from, to, twist) { const d0 = v1.subVectors(this.J[this.ix[child]], this.J[this.ix[b]]).normalize(), d = v2.subVectors(to, from).normalize(), q = new Q().setFromUnitVectors(d0, d); if (twist) { const t = q1.copy(twist).multiply(q2.copy(q).invert()), k = t.x * d.x + t.y * d.y + t.z * d.z; let w = 2 * Math.atan2(k, t.w); if (w > Math.PI) w -= 2 * Math.PI; if (w < -Math.PI) w += 2 * Math.PI; q.premultiply(q2.setFromAxisAngle(d, w * .62)); } return q; }
@@ -18,6 +29,7 @@ export class Rider {
   /** Where the middle joint goes when a two-part limb reaches from A to B. */
   joint(A, B, la, lb, bend) { const d = v1.subVectors(B, A), L = Math.min(d.length(), la + lb - .002), a = (la * la - lb * lb + L * L) / (2 * L), h = Math.sqrt(Math.max(0, la * la - a * a)); d.normalize(); const n = v2.copy(bend).addScaledVector(d, -bend.dot(d)).normalize(); return new V().copy(A).addScaledVector(d, a).addScaledVector(n, h); }
   pose(b, dt) {
+    if (this.wind) { this.flap += dt * (.22 + Math.min(1.5, Math.abs(b.v) * .17)); this.wind.value.set(b.crank / 6.28318530718, this.flap, 1); }
     const first = b.first, sway = Math.sin(b.crank) * .02 * (b.pedal ? 1 : 0), breath = Math.sin(b.clock * 1.7) * .4, sit = -b.brake * 3 + breath, st = -b.steer * 1.15, r = (x, y = 0, z = 0) => new Q().setFromEuler(e1.set(x * rad, y * rad, z * rad, 'YXZ'));
     this.set('hips', r(-14, 0, sway * 80), v3.set(sway * .4, 1.085, .235)); this.set('spine', r(-20 + sit * .3, 0, sway * 40)); this.set('chest', r(-24 + sit * .6, st * 8, 0)); this.set('neck', r(-14, st * 14, 0)); this.set('head', r(-3, st * 26, b.lean * 30));
     for (const h of this.hand) {

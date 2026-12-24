@@ -27,19 +27,51 @@ export class Shape {
   }
 }
 
+/** Shapes that never move and share a material, sent to the card in one go. What is out of view, or further off than userData.reach, is skipped.
+ * tiles: [shape, matrix?]. */
+export function batch(tiles, mat) {
+  let v = 0, n = 0; const ids = new Map(); for (const [g] of tiles) { if (ids.has(g)) continue; ids.set(g, -1); v += g.attributes.position.count; n += g.index ? g.index.count : 0; }
+  const b = new THREE.BatchedMesh(tiles.length, v, n, mat), I = new THREE.Matrix4(); b.sortObjects = false; b.at = []; const c = new THREE.Vector3();
+  const box = new THREE.Box3(), ball = new THREE.Sphere(); for (const [g, m] of tiles) { let G = ids.get(g); if (G < 0) { g.computeBoundingBox(); g.computeBoundingSphere(); ids.set(g, G = b.addGeometry(g)); b.getBoundingBoxAt(G, box); } const id = b.addInstance(G); b.setMatrixAt(id, m || I); b.getBoundingSphereAt(G, ball); b.boundingSphere ? b.boundingSphere.union(ball.clone().applyMatrix4(m || I)) : b.boundingSphere = ball.clone().applyMatrix4(m || I); const s = g.boundingSphere, k = m ? m.getMaxScaleOnAxis() : 1; c.copy(s.center); if (m) c.applyMatrix4(m); b.at.push([c.x, c.z, s.radius * k]); g.dispose(); }
+  b.frustumCulled = false; Batches.push(b); return b;
+}
+const Batches = [];
+/** Joins the parts of the monuments that share a material. Small ones (userData.fine) are left out from afar. */
+export function gather(root, reach) {
+  root.updateMatrixWorld(true); const sets = new Map(), gone = [], back = new THREE.Matrix4().copy(root.matrixWorld).invert(), M = new THREE.Matrix4(), W = new THREE.Matrix4();
+  root.traverse(o => { if (!o.isMesh || o.isBatchedMesh || o.instanceColor || Array.isArray(o.material) || !o.visible || !o.material.customProgramCacheKey().startsWith('surface')) return; const g = o.geometry, k = [o.material.uuid, !!g.index, !!o.userData.fine, o.castShadow, o.renderOrder, Object.keys(g.attributes).sort().join()].join('|'); let s = sets.get(k); if (!s) sets.set(k, s = { mat: o.material, o, list: [] }); W.multiplyMatrices(back, o.matrixWorld); if (o.isInstancedMesh) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, M); s.list.push([g, M.clone().premultiply(W)]); } else s.list.push([g, W.clone()]); gone.push(o); });
+  for (const o of gone) o.removeFromParent(); for (const { mat, o, list } of sets.values()) { const b = batch(list, mat); b.castShadow = o.castShadow; b.receiveShadow = o.receiveShadow; b.renderOrder = o.renderOrder; if (o.userData.fine) b.userData.reach = reach; root.add(b); }
+}
+/** Leaves out the tiles of small things that are too far off to be seen. */
+export function near(x, z) { for (const b of Batches) { const r = b.userData.reach || Infinity, R = r * Scatter.reach, tiny = .004 / Scatter.reach; for (let i = 0; i < b.at.length; i++) { const [X, Z, q] = b.at[i], d = Math.hypot(X - x, Z - z), on = d - q < R && d * tiny < q; if (b.getVisibleAt(i) !== on) b.setVisibleAt(i, on); } } }
+
+/** fetch() that does not give up at the first hiccup. */
+export async function grab(url, tries = 3) { for (let i = 1; ; i++) { try { const r = await fetch(url); if (r.ok) return r; throw new Error(url + ': ' + r.status); } catch (e) { if (i >= tries) throw e; await new Promise(f => setTimeout(f, 350 * i * i)); } } }
+
+/** Reads the shapes made in Blender (scripts/blender) from one packed file. */
+export async function models(url) {
+  const r = await grab(url), b = await r.arrayBuffer(), n = new Uint32Array(b, 0, 1)[0], head = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), out = {};
+  for (const [name, [at, N, I, s]] of Object.entries(head)) {
+    const o = 4 + n + at, p = new Int16Array(b, o, N * 4), q = new Int8Array(b, o + N * 8, N * 4), c = new Uint16Array(b, o + N * 12, N * 4), P = new Float32Array(N * 3), C = new Uint16Array(N * 3), T = new Uint8Array(N), M = new Int8Array(N * 4); for (let i = 0; i < N; i++) { for (let k = 0; k < 3; k++) { P[i * 3 + k] = p[i * 4 + k] * s; C[i * 3 + k] = c[i * 4 + k]; M[i * 4 + k] = q[i * 4 + k]; } T[i] = q[i * 4 + 3] * 2; }
+    const g = out[name] = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(M, 4, true)); g.setAttribute('color', new THREE.BufferAttribute(C, 3, true)); g.setAttribute('aTint', new THREE.BufferAttribute(T, 1, true)); g.setIndex(new THREE.BufferAttribute(N < 65536 ? new Uint16Array(b, o + N * 20, I).slice() : new Uint32Array(b, o + N * 20, I).slice(), 1));
+  }
+  return out;
+}
+
 /** Painted material that understands aTint, and runs `move` (GLSL) on the vertex before it is placed. */
-export function paint({ move = '', uniforms = {}, ...o } = {}) {
+export function paint({ move = '', uniforms = {}, types = {}, vary = '', lit = '', ...o } = {}) {
   const m = new THREE.MeshStandardMaterial({ roughness: .75, vertexColors: true, ...o });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, uniforms);
-    s.vertexShader = 'attribute float aTint;attribute float aMove;' + Object.entries(uniforms).map(([k]) => `uniform float ${k};`).join('') + '\n' + s.vertexShader
+    s.vertexShader = 'attribute float aTint;attribute float aMove;' + Object.entries(uniforms).map(([k]) => `uniform ${types[k] || 'float'} ${k};`).join('') + vary + '\n' + s.vertexShader
       .replace('#include <color_vertex>', `#include <color_vertex>
         #ifdef USE_INSTANCING_COLOR
           vColor.rgb = mix(color.rgb, instanceColor.rgb * color.rgb, aTint);
         #endif`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + move);
+    if (lit) s.fragmentShader = vary + '\n' + s.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + lit);
   };
-  m.customProgramCacheKey = () => 'paint' + move; return m;
+  m.customProgramCacheKey = () => 'paint' + move + lit; return m;
 }
 
 /** Many copies of one thing, of which only those near the camera are drawn. items: {x,z,y?,yaw?,s?,color?} */
@@ -51,24 +83,25 @@ export class Scatter {
     this.cap = Math.min(cap, n); this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, this.cap)); this.mesh.frustumCulled = false; this.mesh.castShadow = shadow; this.mesh.receiveShadow = shadow; this.mesh.count = 0; this.mesh.renderOrder = 10;
     if (items[0]?.color) this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     // only the copies close enough to matter are drawn into the shadow map; update() puts those first
-    const m = this.mesh; let all = 0; m.onBeforeShadow = () => { all = m.count; m.count = Math.min(all, this.close); }; m.onAfterShadow = () => { m.count = all; }; this.close = 0;
+    const m = this.mesh; let all = 0; this.all = 0; m.onBeforeShadow = () => { all = m.count; m.count = this.short ? this.all : Math.min(all, this.close); }; m.onAfterShadow = () => { m.count = all; }; this.close = 0;
     scene.add(this.mesh); this.last = null;
   }
   /** yaw: where the camera looks; half: half its width of view. Copies behind it are left out unless they are near enough to throw a shadow. */
   update(x, z, force, yaw = null, half = 1) {
     const L = this.last; if (!force && L && Math.hypot(x - L[0], z - L[1]) < this.step && (yaw === null || L[2] !== null && Math.abs(Math.atan2(Math.sin(yaw - L[2]), Math.cos(yaw - L[2]))) < .2)) return false; if (L) { L[0] = x; L[1] = z; L[2] = yaw; } else this.last = [x, z, yaw];
-    const c = this.cell, K = Scatter.reach, r = this.max * K, lo = this.min * K, e = this.mesh.instanceMatrix.array, col = this.mesh.instanceColor?.array, D7 = this.data, tint = this.tint, S = this.mesh.castShadow ? 88 : 30, C = c * .71; let n = 0;
+    const c = this.cell, K = Scatter.reach, r = this.max * K, lo = this.min * K, e = this.mesh.instanceMatrix.array, col = this.mesh.instanceColor?.array, D7 = this.data, tint = this.tint, S = this.mesh.castShadow ? 88 : 30, C = c * .71, short = this.short = r <= S && yaw !== null, fx = short ? Math.sin(yaw) : 0, fz = short ? -Math.cos(yaw) : 0, wide = short ? half + .3 : 0, late = this.late ||= []; let n = 0; late.length = 0;
     for (let far = 0; far < 2; far++) { if (far && r <= S) break; const R = far ? r : Math.min(r, S), i1 = Math.floor((x + R) / c), j1 = Math.floor((z + R) / c); for (let i = Math.floor((x - R) / c); i <= i1; i++) for (let j = Math.floor((z - R) / c); j <= j1; j++) {
       const l = this.cells.get(i * 4096 + j); if (!l) continue; if (far) { const X = (i + .5) * c - x, Z = (j + .5) * c - z, D = Math.hypot(X, Z); if (D - C > r || D + C < S || D + C < lo) continue; if (yaw !== null && D > C) { const a = Math.atan2(X, -Z) - yaw; if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > half + .24 + Math.asin(Math.min(1, C / D))) continue; } }
-      for (let k = l[0]; k < l[1]; k++) { const q = k * 7, X = D7[q] - x, Z = D7[q + 2] - z, d = Math.sqrt(X * X + Z * Z); if (d > r || d < lo || n >= this.cap || (d > S) !== (far === 1)) continue; place(e, n, D7[q], D7[q + 1], D7[q + 2], D7[q + 3], D7[q + 4], D7[q + 5], D7[q + 6]); if (col) { const c = k * 3; col[n * 3] = tint[c]; col[n * 3 + 1] = tint[c + 1]; col[n * 3 + 2] = tint[c + 2]; } n++; }
+      for (let k = l[0]; k < l[1]; k++) { const q = k * 7, X = D7[q] - x, Z = D7[q + 2] - z, d = Math.sqrt(X * X + Z * Z); if (d > r || d < lo || n >= this.cap || (d > S) !== (far === 1)) continue; if (short && d > 5 && Math.acos(Math.max(-1, Math.min(1, (X * fx + Z * fz) / d))) > wide + 3 / d) { late.push(k); continue; } place(e, n, D7[q], D7[q + 1], D7[q + 2], D7[q + 3], D7[q + 4], D7[q + 5], D7[q + 6]); if (col) { const c = k * 3; col[n * 3] = tint[c]; col[n * 3 + 1] = tint[c + 1]; col[n * 3 + 2] = tint[c + 2]; } n++; }
     } if (!far) this.close = n; }
-    const m = this.mesh; m.count = n; m.visible = n > 0; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true; if (col) { m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, n * 3); m.instanceColor.needsUpdate = true; } return true;
+    const seen = n; if (this.mesh.castShadow) for (const k of late) { if (n >= this.cap) break; const q = k * 7; place(e, n, D7[q], D7[q + 1], D7[q + 2], D7[q + 3], D7[q + 4], D7[q + 5], D7[q + 6]); if (col) { const c = k * 3; col[n * 3] = tint[c]; col[n * 3 + 1] = tint[c + 1]; col[n * 3 + 2] = tint[c + 2]; } n++; }
+    const m = this.mesh; this.all = n; m.count = short ? seen : n; m.visible = n > 0; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true; if (col) { m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, n * 3); m.instanceColor.needsUpdate = true; } return true;
   }
 }
 /** Hands a finished shape to the graphics card and lets go of the copy in memory. */
 const small = new WeakMap(); // directions fit in a quarter of the space
 export function release(g) { if (!g.boundingSphere) g.computeBoundingSphere(); const N = g.attributes.normal; if (N && N.itemSize === 3 && N.array instanceof Float32Array && !N.isInstancedBufferAttribute) { let q = small.get(N); if (!q) { const a = N.array, n = a.length / 3, o = new Int8Array(n * 4); for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) o[i * 4 + k] = Math.round(Math.max(-1, Math.min(1, a[i * 3 + k])) * 127); small.set(N, q = new THREE.BufferAttribute(o, 4, true)); } g.setAttribute('normal', q); }
-  for (const a of [...Object.values(g.attributes), g.index]) if (a && !a.isInstancedBufferAttribute && a.array) a.onUpload(function () { this.array = null; }); }
+  for (const a of [...Object.values(g.attributes), g.index]) if (a && !a.isInstancedBufferAttribute && a.array) a.onUpload(a === g.index ? function () { this.array = new this.array.constructor(0); } : function () { this.array = null; }); }
 /** How far detail reaches, set by the picture quality. */
 Scatter.reach = 1;
 /** Writes one instance matrix. yaw 0 faces north (-z) and grows clockwise, as on a compass. */
@@ -76,7 +109,7 @@ export function place(e, n, x, y, z, yaw, sx = 1, sy = sx, sz = sx) { const c = 
 
 /** Flat strips and patches lying on the ground, gathered per square of the city so the camera can skip most of them. */
 export class Flat {
-  constructor(tile = 1100) { this.tile = tile; this.t = new Map(); }
+  constructor(tile = 260) { this.tile = tile; this.t = new Map(); }
   bin(x, z) { const k = Math.floor(x / this.tile) + ',' + Math.floor(z / this.tile); let b = this.t.get(k); if (!b) this.t.set(k, b = { p: [], a: [], i: [] }); return b; }
   /** A strip along a line, from half-width l on the left to r on the right. Mitred at the bends. */
   ribbon(pts, l, r = l, s0 = 0) {
@@ -96,14 +129,16 @@ export class Flat {
     for (const r of v) for (const q of r) { b.p.push(q.x, 0, q.y); b.a.push(0, 0); }
     for (const f of THREE.ShapeUtils.triangulateShape(outer, v.slice(1))) b.i.push(c + f[0], c + f[2], c + f[1]);
   }
-  meshes(mat, order, y = 0, shadow = true) {
-    const g = new THREE.Group();
+  geos() {
+    const g = [];
     for (const b of this.t.values()) {
       if (!b.i.length) continue; const q = new THREE.BufferGeometry(), nn = new Float32Array(b.p.length); for (let i = 1; i < nn.length; i += 3) nn[i] = 1;
-      q.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); q.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); q.setAttribute('aS', new THREE.Float32BufferAttribute(b.a, 2)); q.setIndex(b.i);
-      const m = new THREE.Mesh(q, mat); m.renderOrder = order; m.receiveShadow = shadow; m.position.y = y; g.add(m);
+      q.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); q.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); q.setAttribute('aS', new THREE.Float32BufferAttribute(b.a, 2)); q.setIndex(b.i); g.push([q]);
     }
     return g;
+  }
+  meshes(mat, order, y = 0, shadow = true, reach = 0) {
+    const g = this.geos(); if (!g.length) return new THREE.Group(); const m = batch(g, mat); m.renderOrder = order; m.receiveShadow = shadow; m.position.y = y; m.userData.reach = reach; return m;
   }
 }
 
