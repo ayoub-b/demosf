@@ -56,6 +56,8 @@ export class City {
     this.walls = d.walls.map(([hedge, l]) => ({ hedge, pts: decode(l) }));
     this.trams = d.trams.map(l => new Path(decode(l))); this.rails = d.rails.map(l => new Path(decode(l)));
 
+    // streets that share the rails: no cars there
+    { const l = this.trams.filter(t => t.length > 500); for (const e of this.edges) if (e.kind > 1 && e.kind < 5 && e.len > 8) { let n = 0; for (const k of [.2, .5, .8]) { const p = e.path.at(e.len * k); n += l.some(t => t.project(p.x, p.z).d < 3.5); } e.rail = n > 1; } }
     this.solid = new Grid(16); this.streets = new Grid(50);
     for (const b of this.buildings) if (!b.skip) for (const r of b.rings) this.addSolidRing(r);
     for (const p of this.ground.sea || []) for (const r of p) this.addSolidRing(r);
@@ -72,10 +74,10 @@ export class City {
     this.main = Uint8Array.from(seen, c => +(c === best));
   }
   inSea(x, z) { return this.ground.sea.some(p => insideRings(x, z, p)); }
-  /** Would something r metres thick standing from (x1, z1) to (x2, z2) leave every street open? */
-  open(x1, z1, x2 = x1, z2 = z1, r = .2) {
+  /** Would something r metres thick standing from (x1, z1) to (x2, z2) leave every street open? foot: half the width kept on footways; lanes: also on roads that the map draws over the tracks. */
+  open(x1, z1, x2 = x1, z2 = z1, r = .2, foot = 1.6, lanes = false) {
     const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / .8)); let ok = true;
-    for (let i = 0; i <= n && ok; i++) { const x = x1 + (x2 - x1) * i / n, z = z1 + (z2 - z1) * i / n; this.streets.near(x, z, 9, ([e, k]) => { if (ok && e.kind <= 6 && closest(x, z, e.pts[k - 2], e.pts[k - 1], e.pts[k], e.pts[k + 1]).d < (e.kind < 5 ? e.w / 2 : Math.min(e.w / 2, 1.6)) + r + .12) ok = false; }); }
+    for (let i = 0; i <= n && ok; i++) { const x = x1 + (x2 - x1) * i / n, z = z1 + (z2 - z1) * i / n; this.streets.near(x, z, 9, ([e, k]) => { if (ok && e.kind <= 6 && closest(x, z, e.pts[k - 2], e.pts[k - 1], e.pts[k], e.pts[k + 1]).d < (e.kind < 5 && !lanes ? e.w / 2 : Math.min(e.w / 2, foot)) + r + .12) ok = false; }); }
     return ok;
   }
   /** Distance to the nearest wall, up to r. */

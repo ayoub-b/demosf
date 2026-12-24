@@ -72,13 +72,16 @@ function theatre(g, city, night) {
 
 /** The ochre wall of the old town, opened by gates wherever a street passes. */
 function rampart(g, city, C) {
-  const line = [[118, -196], [176, -199], [232, -203], [282, -205], [330, -211], [352, -226]], S = 3, pts = []; for (let i = 1; i < line.length; i++) { const [x0, z0] = line[i - 1], [x1, z1] = line[i], L = Math.hypot(x1 - x0, z1 - z0); for (let s = 0; s < L; s += S) pts.push([x0 + (x1 - x0) * s / L, z0 + (z1 - z0) * s / L, Math.atan2(z1 - z0, x1 - x0)]); }
+  const line = [[118, -196], [176, -199], [232, -203], [282, -205], [330, -211], [352, -226]], S = 3; let pts = [], ok = [], top = -1;
+  for (let dz = -26; dz <= 14; dz += 2) { // the line that fits best between the avenue and the first houses
+    const P = []; for (let i = 1; i < line.length; i++) { const [x0, z0] = line[i - 1], [x1, z1] = line[i], L = Math.hypot(x1 - x0, z1 - z0); for (let s = 0; s < L; s += S) P.push([x0 + (x1 - x0) * s / L, z0 + dz + (z1 - z0) * s / L, Math.atan2(z1 - z0, x1 - x0)]); }
+    const K = P.map(([x, z, a]) => { const c = Math.cos(a) * 1.6, s = Math.sin(a) * 1.6; return city.open(x - c, z - s, x + c, z + s, .8, .9) && city.clearance(x, z, 1.7) >= 1.6 && Math.hypot(x - 262, z + 214) > 5.5 && !city.trams.some(t => t.length > 200 && t.project(x, z).d < 4); }), n = K.filter(Boolean).length - Math.abs(dz) * .2; if (n > top) { top = n; pts = P; ok = K; }
+  }
   const wall = new Parts(), W = [], T = [], H = 7.6; wall.box('ochre', S + .1, H, 1.3, 0, H / 2, 0).box('ochre', S + .1, .3, 1.6, 0, H - .5, 0); for (const x of [-1, 0, 1]) wall.box('ochre', .62, .75, 1.3, x, H + .36, 0);
-  const ok = pts.map(([x, z, a]) => { const c = Math.cos(a) * 2, s = Math.sin(a) * 2; return city.open(x - c, z - s, x + c, z + s, 1) && city.clearance(x, z, 2.2) >= 2 && !city.trams.some(t => t.length > 200 && t.project(x, z).d < 4); });
   pts.forEach(([x, z, a], i) => { if (!ok[i]) return; const m = new M4().makeTranslation(x, 0, z).multiply(new M4().makeRotationY(-a)); W.push(m); const c = Math.cos(a) * S / 2, s = Math.sin(a) * S / 2; city.addSolid(x - c, z - s, x + c, z + s, .7); if (ok[i - 1] === false || ok[i + 1] === false) T.push(m); });
   const tower = new Parts(); tower.box('ochre', 3.4, 9.6, 3.2, 0, 4.8, 0).box('ochre', 3.7, .35, 3.5, 0, 8.6, 0); for (const x of [-1.3, 0, 1.3]) for (const z of [-1.3, 1.3]) tower.box('ochre', .7, .9, .5, x, 10, z); if (W.length) wall.put(g, C, W); if (T.length) tower.put(g, C, T);
   // over the wider openings runs an arched lintel
-  const gate = []; for (let i = 0; i < pts.length; i++) if (ok[i] && !ok[i + 1]) { let j = i + 1; while (j < pts.length && !ok[j]) j++; if (j < pts.length && j - i > 1 && j - i < 7) gate.push([pts[i], pts[j]]); } for (const [p, q] of gate) { const L = Math.hypot(q[0] - p[0], q[1] - p[1]) - 1.6, b = new Parts(); b.add('ochre', slab(rect(L, 9.2), [foot(arch(Math.min(L - 1.4, 9), 6.4, 11))], 1.4), 0, 0, -.7).add('stone', strip(arch(Math.min(L - 1.4, 9) + .5, 6.7, 11), .35, .16), 0, 0, -.7); b.put(g, C, [new M4().makeTranslation((p[0] + q[0]) / 2, 0, (p[1] + q[1]) / 2).multiply(new M4().makeRotationY(-Math.atan2(q[1] - p[1], q[0] - p[0])))]); }
+  const gate = []; for (let i = 0; i < pts.length; i++) if (ok[i] && !ok[i + 1]) { let j = i + 1; while (j < pts.length && !ok[j]) j++; if (j < pts.length && j - i > 1 && j - i < 9) gate.push([pts[i], pts[j]]); } for (const [p, q] of gate) { const L = Math.hypot(q[0] - p[0], q[1] - p[1]) - 1.6, b = new Parts(); b.add('ochre', slab(rect(L, 9.2), [foot(arch(Math.min(L - 1.4, 9), 6.4, 11))], 1.4), 0, 0, -.7).add('stone', strip(arch(Math.min(L - 1.4, 9) + .5, 6.7, 11), .35, .16), 0, 0, -.7); b.put(g, C, [new M4().makeTranslation((p[0] + q[0]) / 2, 0, (p[1] + q[1]) / 2).multiply(new M4().makeRotationY(-Math.atan2(q[1] - p[1], q[0] - p[0])))]); }
   g.userData.wall = [W.length, gate.length];
 }
 
