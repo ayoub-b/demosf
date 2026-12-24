@@ -51,5 +51,5 @@ c, n, a = load('leafy_grass', 1024); l = c.mean(2, keepdims=True); c = c * [.80,
 d = np.asarray(Image.open(f'{OUT}tex/esplanade_c.webp').convert('RGBA').resize((2048, 2048), Image.LANCZOS)).astype(np.float32) / 255; dn = np.asarray(Image.open(f'{OUT}tex/esplanade_n.webp').convert('RGB').resize((2048, 2048), Image.LANCZOS)).astype(np.float32) / 127.5 - 1
 if Image.open(f'{OUT}tex/esplanade_c.webp').size[0] < 2048:
     c, n, a = load('white_stucco_02', 1024); c, n = np.tile(c, (2, 2, 1)), np.tile(n, (2, 2, 1)); l = c.mean(2, keepdims=True); l = l / l.mean(); s, _, _ = load('large_floor_tiles_02', 2048); w = blur(s.mean(2, keepdims=True), 6); w = w / w.mean()
-    save('esplanade', d[..., :3] * l ** 1.6 * w ** .5, dn + n * [.7, .7, 0], d[..., 3], 76)
+    save('esplanade', d[..., :3] * l ** 1.6 * w ** .5, dn + n * [.7, .7, 0], d[..., 3], 45)
 c, n, a = load('bark_willow_02', 512); save('bark', tone(even(c, .6), (.44, .40, .345), .6, 1.1), n * [1.3, 1.3, 1], a[..., 1])
