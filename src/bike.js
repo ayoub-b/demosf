@@ -76,7 +76,7 @@ export class Bike {
   update(dt, input) {
     this.sprinting = input.sprint && !this.tired && input.go > 0 && this.v > 2; const top = this.sprinting ? 12.5 : 8, go = input.go; let v = this.v;
     if (go > 0) v += (v < top ? 3.4 * (1 - v / (top * 1.12)) + .5 : -1.2) * go * dt; else if (go < 0) v += (v > .3 ? -9 : -1.6) * dt; else v -= Math.sign(v) * Math.min(Math.abs(v), (.35 + .012 * v * v) * dt);
-    v = Math.max(-1.6, Math.min(13, v)); const lim = Math.min(.62 / (1 + Math.abs(v) * .16), Math.atan(7 / Math.max(1, v * v))), k = 1 - Math.exp(-dt * (input.turn ? 4.4 : 7.5)); // no more than 7 m/s² sideways this.steer += (input.turn * lim - this.steer) * k;
+    v = Math.max(-1.6, Math.min(13, v)); const lim = Math.min(.62 / (1 + Math.abs(v) * .16), Math.atan(7 / Math.max(1, v * v))), k = 1 - Math.exp(-dt * (input.turn ? 4.4 : 7.5)); /* no more than 7 m/s² sideways */ this.steer += (input.turn * lim - this.steer) * k;
     const turn = v * Math.tan(this.steer) / 1.02 * (Math.abs(v) < 1 ? 1.4 : 1); this.yaw += turn * dt; this.lean += (Math.atan(v * turn / 9.8) * .75 - this.lean) * (1 - Math.exp(-dt * 7));
     const n = Math.ceil(Math.abs(v) * dt / .25) || 1; let hit = 0;
     for (let i = 0; i < n; i++) { this.x += Math.sin(this.yaw) * v * dt / n; this.z -= Math.cos(this.yaw) * v * dt / n; hit = Math.max(hit, this.collide()); }
