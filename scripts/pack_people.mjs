@@ -23,6 +23,7 @@ for (const f of readdirSync(from).filter(f => f.endsWith('.raw'))) {
   const head = { name: h.name, bones: h.bones, parent: h.parent, joints: h.joints, height: h.height, frames: h.frames, stride: h.stride, lods: lods.map(l => l.length), arrays: {} }
   let o = 0; const parts = []; for (const [k, a] of Object.entries(out)) { const x = Buffer.from(a.buffer, a.byteOffset, a.byteLength), pad = Buffer.alloc((4 - x.length % 4) % 4); head.arrays[k] = [o, a.constructor.name, a.length]; o += x.length + pad.length; parts.push(x, pad) }
   let j = JSON.stringify(head); j += ' '.repeat((4 - Buffer.byteLength(j) % 4) % 4); const l = Buffer.alloc(4); l.writeUInt32LE(j.length)
-  const all = Buffer.concat([l, Buffer.from(j), ...parts]); writeFileSync(`${to}/${h.name}.bin`, all); copyFileSync(`${from}/${h.name}.webp`, `${to}/${h.name}.webp`)
+  // written as text, because some hosts serve unknown binary files only as downloads
+  const all = Buffer.concat([l, Buffer.from(j), ...parts]); writeFileSync(`${to}/${h.name}.json`, JSON.stringify({ about: 'Mesh, skin weights and walk of one person, packed by scripts/pack_people.mjs', base64: all.toString('base64') }) + '\n'); copyFileSync(`${from}/${h.name}.webp`, `${to}/${h.name}.webp`)
   console.log(h.name, N, 'verts', lods.map(l => l.length / 3).join('/'), 'tris', (all.length / 1024 | 0) + ' KB')
 }
