@@ -37,7 +37,7 @@ p{margin:0}
 #where{position:absolute;inset-inline-start:var(--pad);bottom:var(--bot);display:flex;align-items:flex-end;gap:12px}
 #mini{width:148px;height:148px;border-radius:14px;box-shadow:0 0 0 3px #fff,0 8px 24px rgba(6,22,48,.35);background:#e9e4d8;cursor:pointer;display:block}
 #speed{color:#fff;font:400 46px/.9 Lalezar,sans-serif;text-shadow:0 1px 8px rgba(6,22,48,.7);margin-bottom:8px}#speed small{font:500 14px Alexandria,sans-serif;margin-inline-start:5px}
-#street{padding:9px 30px 8px;text-align:center;min-width:170px;max-width:min(330px,56vw);transition:opacity .4s}
+#street{position:absolute;bottom:calc(100% + 14px);inset-inline-start:0;width:max-content;padding:9px 30px 8px;text-align:center;min-width:170px;max-width:min(330px,56vw);transition:opacity .4s}
 #street b,#street span{display:block;font-weight:400;font-family:Lalezar,Alexandria,sans-serif;line-height:1.2}#street b{font-size:20px}#street span{font-size:18px}
 #tools{position:absolute;top:var(--top);inset-inline-end:var(--pad);display:flex;gap:8px}
 .tool{background:rgba(251,250,246,.95);border-radius:10px;padding:0 14px;font-weight:600;font-size:15px;box-shadow:0 4px 14px rgba(6,22,48,.25)}

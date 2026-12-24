@@ -29,7 +29,7 @@ export class Post {
           vec3 e=texture2D(tC,vUv+vec2(uPx.x,0.)).rgb+texture2D(tC,vUv-vec2(uPx.x,0.)).rgb+texture2D(tC,vUv+vec2(0.,uPx.y)).rgb+texture2D(tC,vUv-vec2(0.,uPx.y)).rgb;vec3 s=c+(c-e*.25)*.35;c=mix(c,clamp(s,c*.6,c*1.5),1.-sky);
         #endif
         float ao=mix(1.,texture2D(tA,vUv).r,uAO*exp(-z/220.)*mix(.35,1.,smoothstep(.7,2.5,z)));float lu=dot(c,vec3(.3,.6,.1));c*=mix(vec3(ao),vec3(1.),clamp(lu*.22,0.,.45))*mix(vec3(1.),vec3(1.05,.99,.94),1.-ao);
-        float sd=max(0.,dot(normalize(p),uSunV)),far=(1.-sky)*(1.-exp(-z/1500.));c=mix(c,uHaze,far*.30);c+=uSunC*(pow(sd,5.)*.10+pow(sd,24.)*.16)*((1.-sky)*(1.-exp(-z/420.))+sky*.35);
+        float sd=max(0.,dot(normalize(p),uSunV)),far=(1.-sky)*(1.-exp(-z/1500.));c=mix(c,uHaze,far*.22);c+=uSunC*(pow(sd,5.)*.10+pow(sd,24.)*.16)*((1.-sky)*(1.-exp(-z/420.))+sky*.35);
         c+=texture2D(tB,vUv).rgb*uBloom;gl_FragColor=vec4(max(c,0.),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

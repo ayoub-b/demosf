@@ -11,13 +11,13 @@ class Cards {
 }
 const SWAY = 'if(aMove>0.){float q=uT*1.15+instanceMatrix[3].x*.2+instanceMatrix[3].z*.13;transformed.x+=(sin(q)*.05+sin(q*3.1+position.y*2.+position.z)*.018)*aMove;transformed.z+=(cos(q*.8)*.04+cos(q*2.7+position.x*2.)*.018)*aMove;transformed.y+=sin(q*2.3+position.x*3.)*.014*aMove;}';
 export function leafMat(time) {
-  const m = new THREE.MeshStandardMaterial({ map: picture('leaves.webp', true), vertexColors: true, alphaTest: .42, alphaToCoverage: true, side: THREE.DoubleSide, roughness: .55, envMapIntensity: .7 });
+  const m = new THREE.MeshStandardMaterial({ map: picture('leaves.webp', true), vertexColors: true, alphaTest: .42, alphaToCoverage: true, side: THREE.DoubleSide, roughness: .62, envMapIntensity: .5, color: '#c9cdb4' });
   m.onBeforeCompile = s => { s.uniforms.uT = time; s.vertexShader = 'attribute float aMove;uniform float uT;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + SWAY);
     s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'vec4 tq=texture2D(map,vMapUv);{vec2 d=fwidth(vMapUv*vec2(2048.,1024.));tq.a*=1.+.28*max(0.,log2(max(max(d.x,d.y),1.)));}diffuseColor*=tq;')
       .replace('#include <normal_fragment_begin>', 'float faceDirection=1.;vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         #if NUM_DIR_LIGHTS>0
-          {vec3 l=directionalLights[0].direction;float b=pow(max(0.,dot(normalize(vViewPosition),-l)),3.)*.35+max(0.,-dot(normal,l))*.16;reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(1.1,1.25,.45)*directionalLights[0].color*b;}
+          {vec3 l=directionalLights[0].direction;float b=pow(max(0.,dot(normalize(vViewPosition),-l)),3.)*.20+max(0.,-dot(normal,l))*.07;reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(1.1,1.25,.45)*directionalLights[0].color*b;}
         #endif`); };
   m.customProgramCacheKey = () => 'leaf'; return m;
 }

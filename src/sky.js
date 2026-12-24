@@ -52,7 +52,7 @@ export class Sky {
     if (el < -.02) { this.sunDir.set(-.45, .7, .5).normalize(); this.sun.intensity *= THREE.MathUtils.smoothstep(-el, .02, .16); } else { this.sunDir.copy(up); this.sunDir.y = Math.max(.07, this.sunDir.y); this.sunDir.normalize(); this.sun.intensity *= THREE.MathUtils.smoothstep(el, -.02, .06); }
     this.u.uDir.value.copy(this.sunDir); this.u.uSun.value.copy(this.sun.color).multiplyScalar(this.night.value > .5 ? .5 : 1);
     this.scene.fog.color.copy(this.horizon);
-    if (force || this.envHour === undefined || Math.abs(this.hour - this.envHour) > .25) { this.envHour = this.hour; this.u.uDisc.value = 0; const old = this.env, tm = this.renderer.toneMapping; this.renderer.toneMapping = THREE.NoToneMapping; this.env = this.pm.fromScene(this.envScene, 0, 1, 100); this.renderer.toneMapping = tm; this.scene.environment = this.env.texture; this.scene.environmentIntensity = .62; old?.dispose(); this.u.uDisc.value = 1; }
+    if (force || this.envHour === undefined || Math.abs(this.hour - this.envHour) > .25) { this.envHour = this.hour; this.u.uDisc.value = 0; const old = this.env, tm = this.renderer.toneMapping; this.renderer.toneMapping = THREE.NoToneMapping; this.env = this.pm.fromScene(this.envScene, 0, 1, 100); this.renderer.toneMapping = tm; this.scene.environment = this.env.texture; this.scene.environmentIntensity = .5; old?.dispose(); this.u.uDisc.value = 1; }
   }
   update(dt, cam, focus) {
     this.time.value += dt; this.dome.position.copy(cam.position); const s = this.texel * 4 || 1, f = this.sun.target.position; f.set(Math.round(focus.x / s) * s, 0, Math.round(focus.z / s) * s);

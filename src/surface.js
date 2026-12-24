@@ -1,7 +1,9 @@
 // Materials made from pictures: colour with roughness in its alpha, and a normal map. Texture coordinates are in metres.
 import * as THREE from 'three';
-const loader = new THREE.TextureLoader(), cache = new Map(); export const waiting = [];
-export function picture(file, srgb) { let t = cache.get(file); if (t) return t; let done; waiting.push(new Promise((y, n) => { t = loader.load(new URL('../assets/tex/' + file, import.meta.url).href, y, undefined, () => n(new Error(file))); })); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; cache.set(file, t); return t; }
+const loader = new THREE.TextureLoader(), cache = new Map(), twins = new Map(); export const waiting = [];
+export function picture(file, srgb) { let t = cache.get(file); if (t) return t; let done; waiting.push(new Promise((y, n) => { t = loader.load(new URL('../assets/tex/' + file, import.meta.url).href, q => { for (const c of twins.get(file) || []) c.needsUpdate = true; y(q); }, undefined, () => n(new Error(file))); })); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; cache.set(file, t); return t; }
+/** The same picture with its own repeat. */
+export function twin(file, srgb) { const c = picture(file, srgb).clone(); if (!twins.has(file)) twins.set(file, []); twins.get(file).push(c); return c; }
 /** size: how many metres one picture covers. flood: how strongly lamps light it at night. macro: slow change of tone over the whole surface. */
 export function surface(name, size, { night, flood = 0, macro = .16, rough = 1, bump = 1, ...o } = {}) {
   const c = picture(name + '_c.webp', true), n = picture(name + '_n.webp'); c.repeat.set(1 / size, 1 / size); n.repeat.set(1 / size, 1 / size);

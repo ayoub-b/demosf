@@ -13,7 +13,7 @@ import { Audio } from './audio.js';
 import { Maps } from './map.js';
 import { UI } from './ui.js';
 import { PLACES, W } from './words.js';
-import { Flat } from './kit.js';
+import { Flat, Scatter } from './kit.js';
 import { waiting } from './surface.js';
 import { Post, Probe } from './post.js';
 
@@ -93,7 +93,7 @@ function input() {
 // ---- picture -----------------------------------------------------------------
 let ratio = 1, slow = 0, frames = 0, acc = 0, level = 2;
 function quality() { const q = set.quality; level = q === 'low' ? 0 : q === 'high' ? 3 : matchMedia('(pointer:coarse)').matches ? 1 : 2; ratio = [1, 1.25, 1.5, 2][level]; apply(); }
-function apply() { G.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2) >= ratio ? ratio : Math.min(ratio, devicePixelRatio || 1)); const px = [0, 1024, 2048, 4096][level]; if (px !== G.px) { G.px = px; G.sky.shadowSize(px, level > 2 ? 120 : 85); G.renderer.shadowMap.enabled = px > 0; G.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); } fit(); }
+function apply() { G.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2) >= ratio ? ratio : Math.min(ratio, devicePixelRatio || 1)); const px = [0, 1024, 2048, 4096][level]; if (px !== G.px) { G.px = px; G.sky.shadowSize(px, level > 2 ? 120 : 85); G.renderer.shadowMap.enabled = px > 0; G.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); } const k = [.45, .7, 1, 1.25][level]; if (k !== Scatter.reach) { Scatter.reach = k; G.life.near = 40 * k; G.life.fine = k; const f = G.cam.position; for (const s of G.scatters) s.update(f.x, f.z, true); } fit(); }
 function adapt(dt) { if (set.quality !== 'auto' || document.hidden) return; acc += dt; if (++frames < 50) return; const ms = acc / frames * 1000; frames = acc = 0; if (ms > 24 && ratio > .65) { ratio = Math.max(.65, ratio * .84); if (ms > 45 && level > 0 && ++slow > 2) { level--; slow = 0; } apply(); } else if (ms < 13 && ratio < 1.5) { ratio = Math.min(1.5, ratio * 1.06); apply(); } }
 function fit() { const { renderer, cam } = G; renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.fov = cam.aspect < 1 ? 82 : 66; cam.updateProjectionMatrix(); }
 const paintAll = () => { const { renderer, scene, cam, post, sky } = G; if (level > 0) { post.full = level > 1; post.render(scene, cam, sky); } else renderer.render(scene, cam); };
