@@ -31,7 +31,7 @@ function signs() {
 }
 
 const FRAG = `
-varying vec2 vF;flat varying vec4 vI;varying vec3 vP,vWn;uniform float uNight,uDay;uniform vec3 uSun;uniform sampler2D tPlaster,tPn,tShop,tSign;
+varying vec2 vF;flat varying vec4 vI;varying vec3 vP,vWn;uniform float uNight,uDay;uniform vec3 uSun;uniform sampler2D tPeel,tPlaster,tPn,tShop,tSign;
 float hh(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float hn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+1.),f.x),f.y);}
 float bx(float x,float a,float b,float w){return smoothstep(a-w,a+w,x)-smoothstep(b-w,b+w,x);}
@@ -51,7 +51,7 @@ void facade(inout vec3 c){
   c*=pl.rgb/.9;facN=vec3(pn.xy*near,1.);c*=.92+.12*hn(vF*.22+sd*50.);
   float age=.35+.65*fract(sd*41.),streak=hn(vec2(u*2.3+sd*90.,v*.07))*hn(vec2(u*7.+sd*30.,v*.15));c*=1.-(.38*age*smoothstep(.28,.62,streak)*smoothstep(H-9.,H,v));c=mix(c,c*vec3(.80,.74,.66),age*.34*smoothstep(.42,.75,hn(vec2(u*.8+sd*70.,v*.13))));
   float damp=1.-smoothstep(.1,2.2,v+1.5*hn(vec2(u*.7,sd*30.))-.4);c*=mix(vec3(1.),vec3(.64,.60,.56),damp*.7);
-  float bare=smoothstep(.0,.03,hn(vF*.45+sd*133.)*.7+hn(vF*2.6+sd*17.)*.22+hn(vF*9.)*.08-(.90-.13*age*age-.05*damp));c=mix(c,vec3(.42,.34,.27)*(.8+.4*hn(vF*24.)),bare*.85);
+  float lost=hn(vF*.45+sd*133.)*.7+hn(vF*2.6+sd*17.)*.3-(.80-.17*age*age-.10*damp),bare=0.;{vec4 pe=texture2D(tPeel,vF/3.+sd*5.);bare=smoothstep(.0,.10,lost)*pe.a;float rim=smoothstep(-.06,.10,lost);c=mix(c,c*mix(vec3(1.),pe.rgb*1.2,.6),rim*(1.-pe.a));c=mix(c,pe.rgb*vec3(.74,.70,.64),bare);}
   vec3 base=c;
   if(st>5.5){if(L>1.01){ // a blind wall between two houses: rough render, the floors showing through, patches of block and old paint
     float fy=v/3.2,fl2=bx(fract(fy),0.,.09,wv/3.2),pt=smoothstep(.52,.60,hn(vF*.16+sd*70.)*.75+hn(vF*.9+sd*9.)*.25);c*=.90-.10*fl2;c=mix(c,vec3(.50,.45,.39)*(.85+.3*hn(vF*3.)),pt*.55*step(.35,fract(sd*31.)));vec2 bl=vec2(u*2.5+.5*step(.5,fract(v*2.5)),v*5.);float jt=max(1.-smoothstep(.03,.07,abs(fract(bl.x)-.5)),1.-smoothstep(.05,.12,abs(fract(bl.y)-.5)))*(1.-smoothstep(.1,.5,fv*5.));c*=1.-.22*jt*pt*step(.35,fract(sd*31.));
@@ -146,7 +146,7 @@ void facade(inout vec3 c){
 }`;
 
 export async function buildBuildings(scene, city, sky, told = () => 0) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, envMapIntensity: 1.1 }), shop = picture('shops.webp', true), more = { uNight: sky.night, uDay: { value: 1 }, uSun: { value: sky.sunDir }, tPlaster: { value: picture('plaster_c.webp', true) }, tPn: { value: picture('plaster_n.webp') }, tShop: { value: shop }, tSign: { value: signs() } }; shop.anisotropy = 4;
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, envMapIntensity: 1.1 }), shop = picture('shops.webp', true), more = { uNight: sky.night, uDay: { value: 1 }, uSun: { value: sky.sunDir }, tPlaster: { value: picture('plaster_c.webp', true) }, tPeel: { value: picture('peel_c.webp', true) }, tPn: { value: picture('plaster_n.webp') }, tShop: { value: shop }, tSign: { value: signs() } }; shop.anisotropy = 4;
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, more);
     s.vertexShader = 'attribute vec2 aF;attribute vec4 aI;varying vec2 vF;flat varying vec4 vI;varying vec3 vP,vWn;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvF=aF*.01;vI=aI*vec4(.01,.00390625,1.,.01);vP=(modelMatrix*vec4(position,1.)).xyz;vWn=normal;');
@@ -175,7 +175,7 @@ export async function buildBuildings(scene, city, sky, told = () => 0) {
   const ledge = (t, x1, z1, x2, z2, ox, oz, y, h, d, seed, c) => { const ax = x1 + ox * d, az = z1 + oz * d, bx = x2 + ox * d, bz = z2 + oz * d; const quad = (p, n) => flat4(t, p, n, y, seed, c); quad([x1, y - h * .6, z1, x2, y - h * .6, z2, bx, y, bz, ax, y, az], [ox * .5, -.87, oz * .5]); quad([ax, y, az, bx, y, bz, bx, y + h, bz, ax, y + h, az], [ox, 0, oz]); quad([ax, y + h, az, bx, y + h, bz, x2, y + h + .02, z2, x1, y + h + .02, z1], [0, 1, 0]); };
   /** A balcony along the whole front, or round a corner: P = points of its outer edge, Q = where it meets the wall. */
   const deck = (t, P, Q, y, h, seed, c) => { const quad = (p, n) => flat4(t, p, n, y, seed, c);
-    for (let i = 1; i < P.length; i++) { const [a, d] = P[i - 1], [e, f] = P[i], [A, D] = Q[i - 1], [E, F] = Q[i], l = Math.hypot(e - a, f - d) || 1, n = [(f - d) / l, 0, -(e - a) / l]; quad([a, y, d, e, y, f, e, y + h, f, a, y + h, d], n); quad([A, y, D, E, y, F, e, y, f, a, y, d], [0, -1, 0]); quad([a, y + h, d, e, y + h, f, E + (e - E) * .86, y + h, F + (f - F) * .86, A + (a - A) * .86, y + h, D + (d - D) * .86], [0, 1, 0]); quad([A, y + .14, D, a, y + .14, d, e, y + .14, f, E, y + .14, F], [0, 1, 0]); }
+    for (let i = 1; i < P.length; i++) { const [a, d] = P[i - 1], [e, f] = P[i], [A, D] = Q[i - 1], [E, F] = Q[i], l = Math.hypot(e - a, f - d) || 1, n = [(f - d) / l, 0, -(e - a) / l]; quad([a, y, d, e, y, f, e, y + h, f, a, y + h, d], n); quad([A, y, D, E, y, F, e, y, f, a, y, d], [0, -1, 0]); quad([a, y + h - .02, d, e, y + h - .02, f, E + (e - E) * .86, y + h - .02, F + (f - F) * .86, A + (a - A) * .86, y + h - .02, D + (d - D) * .86], [0, 1, 0]); quad([A, y + .14, D, a, y + .14, d, e, y + .14, f, E, y + .14, F], [0, 1, 0]); }
     for (const [p, q, s] of [[P[0], Q[0], 1], [P.at(-1), Q.at(-1), -1]]) { const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, w = [-(p[1] - q[1]) / l * s, 0, (p[0] - q[0]) / l * s]; quad(s > 0 ? [q[0], y, q[1], p[0], y, p[1], p[0], y + h, p[1], q[0], y + h, q[1]] : [p[0], y, p[1], q[0], y, q[1], q[0], y + h, q[1], p[0], y + h, p[1]], w); } };
   const area = r => { let a = 0; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) a += r[j] * r[i + 1] - r[i] * r[j + 1]; return a / 2; };
   let done = 0; for (const b of city.buildings) {

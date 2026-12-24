@@ -14,7 +14,7 @@ export function picture(file, srgb) {
 export function stream(max) {
   const ready = [], q = later.splice(0).filter(l => max > 1 || ORDER(l[0]) < 9).sort((a, b) => ORDER(a[0]) - ORDER(b[0])); let live = 0; const more = () => { while (live < 2 && q.length) { const [f, set] = q.shift(); live++; bitmap('tex/' + f).then(b => ready.push([set, b])).catch(() => 0).finally(() => { live--; more(); }); } }; if (max > 0) more(); return () => { const r = ready.shift(); if (r) r[0](r[1]); return q.length + live + ready.length; };
 }
-const FIRST = ['asphalt', 'cement', 'plaster', 'slabs', 'setts', 'shops', 'esplanade', 'leaves'], ORDER = f => { const i = FIRST.findIndex(k => f.startsWith(k)); return i < 0 ? 9 : i; };
+const FIRST = ['asphalt', 'cement', 'plaster', 'peel', 'slabs', 'setts', 'shops', 'esplanade', 'leaves'], ORDER = f => { const i = FIRST.findIndex(k => f.startsWith(k)); return i < 0 ? 9 : i; };
 /** The same picture with its own repeat. */
 export function twin(file, srgb) { const p = picture(file, srgb), c = p.clone(); p.twins.push(c); return c; }
 /** size: how many metres one picture covers. flood: how strongly lamps light it at night. macro: slow change of tone over the whole surface. */

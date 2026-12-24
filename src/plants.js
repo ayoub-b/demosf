@@ -18,7 +18,8 @@ export function leafMat(time) {
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         #if NUM_DIR_LIGHTS>0
           {vec3 l=directionalLights[0].direction;float b=pow(max(0.,dot(normalize(vViewPosition),-l)),3.)*.20+max(0.,-dot(normal,l))*.07;reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(1.1,1.25,.45)*directionalLights[0].color*b;}
-        #endif`); };
+        #endif
+        {float k=.24*smoothstep(.15,.6,dot(normal,normalize(vViewPosition)));reflectedLight.directSpecular*=k;reflectedLight.indirectSpecular*=k;} // the crown is lit as a ball; its rim must not shine like one`); };
   m.customProgramCacheKey = () => 'leaf'; return m;
 }
 export function barkMat(name, sx, sy) { const o = { map: picture(name + '_c.webp', true), normalMap: picture(name + '_n.webp') }; return new THREE.MeshStandardMaterial({ ...o, roughness: .9 }); }

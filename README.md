@@ -37,6 +37,7 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 | `src/talk.js` | what people say in Darija, notes on the streets |
 | `scripts/fetch_layer.py`, `scripts/build_city.py` | map layers from Overture Maps to `data/city.json` |
 | `scripts/infill.mjs` | houses along the street fronts the map leaves empty; run after `build_city.py` |
+| `scripts/scans.py` | walls, roads, paving, sand, grass and bark from scanned surfaces; run after `build_textures.py` |
 | `scripts/build_textures.py`, `scripts/build_people.py`, `scripts/plain_clothes.py`, `scripts/pack_people.mjs` | pictures and people in `assets/` |
 | `scripts/check.mjs` | browser tests: `node scripts/check.mjs [screenshot folder] [test names]` (needs Playwright) |
 
@@ -47,7 +48,8 @@ To rebuild the map: `pip install pyarrow shapely`, run `fetch_layer.py <theme> <
 - Map data © OpenStreetMap contributors ([ODbL](https://www.openstreetmap.org/copyright)) and Overture Maps Foundation.
 - [three.js](https://threejs.org) (MIT). Lalezar and Alexandria typefaces (SIL OFL).
 - People: MakeHuman bodies, clothes and hair (CC0), taken from ara3d-data; items by Margaret Toigo, Elvaerwyn, culturalibre, RehmanPolanski, aethelraed, mindfront and wdg. meshoptimizer (MIT) and esbuild (MIT) are used only to prepare them.
-- Textures, vehicles, buildings, music, sounds and the walk were made for this project.
+- Plaster, peeling paint, asphalt, pavers, tiles, sand, grass and bark are made from [Poly Haven](https://polyhaven.com) scans (CC0): white_plaster_02, white_rough_plaster, white_stucco_02, asphalt_04, large_floor_tiles_02, square_concrete_pavers, concrete_pavers_02, coast_sand_01, leafy_grass, bark_willow_02.
+- The other textures, vehicles, buildings, music, sounds and the walk were made for this project; the brands on the billboards are invented.
 - Photographs on Wikimedia Commons and Openverse were looked at to get the trams, buses, taxis and buildings right. None of them is part of the game.
 
 Landmarks are models on their real footprints; the heights of most ordinary buildings, and what their fronts look like, are estimates. The tram stops stand near their real places, moved to where the map leaves room.
