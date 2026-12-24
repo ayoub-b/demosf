@@ -1,0 +1,84 @@
+// Everything that lies flat. The city is level, so the layers are simply painted over each other, back to front, with no depth test: they can never flicker.
+import * as THREE from 'three';
+import { Flat } from './kit.js';
+
+const NOISE = `float gh(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+float gn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(gh(i),gh(i+vec2(1,0)),f.x),mix(gh(i+vec2(0,1)),gh(i+1.),f.x),f.y);}
+float joint(vec2 p,float w){vec2 f=abs(fract(p)-.5),a=fwidth(p);float fade=1.-smoothstep(.15,.6,max(a.x,a.y));return fade*max(smoothstep(.5-w-a.x,.5,f.x),smoothstep(.5-w-a.y,.5,f.y));}`;
+const DETAIL = {
+  land: 'c*=.86+.2*gn(w*.06)+.10*gn(w*1.7);c=mix(c,c*vec3(.93,1.,.84),smoothstep(.55,.8,gn(w*.03+9.)));',
+  asphalt: 'float a=gn(w*.11),b=gn(w*vec2(9.,9.));c*=.86+.2*a+.12*b;c*=1.-.16*smoothstep(.62,.7,gn(w*.23+40.));',
+  paving: 'c*=.92+.14*gn(w*.2);c*=.95+.1*gh(floor(w/.6));c*=1.-.28*joint(w/.6,.02);',
+  setts: 'vec2 q=vec2(w.x+.5*mod(floor(w.y/.28),2.)*.42,w.y)/vec2(.42,.28);c*=.8+.28*gh(floor(q))*(1.-smoothstep(.2,.8,fwidth(q.x)))+.1*gn(w*.3);c*=1.-.4*joint(q,.05);',
+  plaza: `c*=.95+.08*gn(w*.15);c*=.97+.06*gh(floor(w/1.2));c*=1.-.2*joint(w/1.2,.012);vec2 g=abs(fract(w/14.4)-.5);float dm=abs(g.x+g.y-.5);c=mix(c,vec3(.50,.27,.20),.5*(1.-smoothstep(.02,.03,dm))*(1.-smoothstep(.1,.5,fwidth(w.x)/14.)));`,
+  green: 'c*=.7+.5*gn(w*.16)+.22*gn(w*4.);c=mix(c,vec3(.34,.27,.13),.45*smoothstep(.6,.85,gn(w*.07+3.)));',
+  pitch: 'c*=.9+.16*step(.5,fract(w.x/11.))+.08*gn(w*3.);', dirt: 'c*=.72+.4*gn(w*.2)+.2*gn(w*2.1);', plain: '' };
+const night = { value: 0 }, flat = { depthTest: false, depthWrite: false };
+
+export function groundMat(color, detail, extra = {}) {
+  const m = new THREE.MeshLambertMaterial({ color, ...flat, ...extra });
+  m.onBeforeCompile = s => {
+    s.vertexShader = 'varying vec3 vW;attribute vec2 aS;varying vec2 vS;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;vS=aS;');
+    s.fragmentShader = 'varying vec3 vW;varying vec2 vS;' + NOISE + '\n' + s.fragmentShader.replace('#include <color_fragment>', `{vec2 w=vW.xz;vec3 c=diffuseColor.rgb;${DETAIL[detail]}diffuseColor.rgb=c;}`);
+  };
+  m.customProgramCacheKey = () => 'ground' + detail; return m;
+}
+
+function seaMat(time) {
+  const m = new THREE.MeshStandardMaterial({ color: '#0d4258', roughness: .16, metalness: 0, envMapIntensity: 1.7, ...flat });
+  m.onBeforeCompile = s => {
+    s.uniforms.uT = time;
+    s.vertexShader = 'varying vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
+    s.fragmentShader = 'varying vec3 vW;uniform float uT;' + NOISE + `
+      float wave(vec2 p){float a=gn(p*.035+uT*vec2(.05,.09))*2.6;a+=gn(p*.13+uT*vec2(-.12,.2))*.9;a+=gn(p*.5+uT*vec2(.3,.35))*.28;a+=gn(p*1.7-uT*vec2(.5,.2))*.07;return a;}
+    \n` + s.fragmentShader
+      .replace('#include <color_fragment>', `float far=1.-smoothstep(60.,1100.,length(cameraPosition-vW));float hgt=wave(vW.xz);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.27,.30),smoothstep(1.7,3.2,hgt)*.6);float foam=smoothstep(.72,.82,gn(vW.xz*.5+uT*.2))*smoothstep(2.75,3.2,hgt)*far;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.88,.88),foam*.8);`)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        {float e=.35;float hx=wave(vW.xz+vec2(e,0.))-hgt,hz=wave(vW.xz+vec2(0.,e))-hgt;vec3 nw=normalize(vec3(-hx/e*(.25+.75*far),1.,-hz/e*(.25+.75*far)));normal=normalize((viewMatrix*vec4(nw,0.)).xyz);}`);
+  };
+  return m;
+}
+
+export function buildGround(scene, city, time) {
+  const g = new THREE.Group(), L = {}; let order = -9; const next = () => (order += .3); scene.add(g);
+  const put = (f, mat, y) => g.add(f.meshes(mat, next(), y));
+  // the land runs far past the edge of the data and fades into the haze
+  const base = new THREE.PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2); base.setAttribute('aS', new THREE.Float32BufferAttribute(new Float32Array(8), 2));
+  const land = new THREE.Mesh(base, groundMat('#bfad92', 'land')); land.renderOrder = next(); land.receiveShadow = true; g.add(land);
+  const sea = new Flat(9e9); for (const p of city.ground.sea) sea.poly(p);
+  // beyond the northern edge there is only the Atlantic
+  const [bx0, bz0, bx1] = city.bounds; sea.poly([[-7000, -9000, 7000, -9000, 7000, bz0 + 1, -7000, bz0 + 1]]); sea.poly([[-7000, bz0, bx0 + 1, bz0, bx0 + 1, -1110, -7000, -900]]); sea.poly([[bx1 - 1, bz0, 7000, bz0, 7000, -2000, bx1 - 1, -2000]]);
+  put(sea, seaMat(time));
+  const area = (k, color, det) => { const f = new Flat(); for (const p of city.ground[k] || []) f.poly(p); put(f, groundMat(color, det)); };
+  area('dirt', '#b59b78', 'dirt'); area('plaza', '#dccbb0', 'plaza'); area('green', '#6f8f3f', 'green'); area('pitch', '#5c9a4c', 'pitch'); area('parking', '#6d6a68', 'asphalt'); area('pool', '#3aa9c4', 'plain');
+
+  for (const k of ['side', 'kerb', 'foot', 'ped', 'lane', 'road', 'line', 'zebra', 'rail', 'bed']) L[k] = new Flat();
+  const deg = city.adj.map(l => l.filter(e => e.kind <= 4).length);
+  const rad = new Float32Array(city.adj.length), sid = new Float32Array(city.adj.length), kin = new Uint8Array(city.adj.length).fill(9);
+  for (const e of city.edges) {
+    const lay = e.kind === 6 ? 'foot' : e.kind === 5 ? 'ped' : e.w < 4.6 ? 'lane' : 'road'; L[lay].ribbon(e.pts, e.w / 2);
+    if (e.side > .3) { L.side.ribbon(e.pts, e.w / 2 + e.side); L.kerb.ribbon(e.pts, e.w / 2 + .18); }
+    for (const n of [e.a, e.b]) { if (e.w / 2 > rad[n]) rad[n] = e.w / 2; if (e.w / 2 + e.side > sid[n]) sid[n] = e.w / 2 + e.side; kin[n] = Math.min(kin[n], e.kind === 6 ? 6 : e.kind === 5 ? 5 : e.w < 4.6 ? 4 : 0); }
+    if (e.kind <= 2 && e.w > 7) { // lane paint, kept clear of the junctions
+      const a = deg[e.a] > 2 ? 11 : 0, b = e.len - (deg[e.b] > 2 ? 11 : 0), wide = e.w > 12;
+      const dash = (off, on, gap) => { for (let s = a; s + on < b; s += on + gap) { const p = e.path.at(s), q = e.path.at(s + on); L.line.ribbon([p.x - p.dz * off, p.z + p.dx * off, q.x - q.dz * off, q.z + q.dx * off], .07); } };
+      if (e.one) { if (e.w > 9) dash(0, 3, 5); } else if (wide) { dash(-.12, 6, 0.01); dash(.12, 6, .01); dash(e.w / 4, 3, 5); dash(-e.w / 4, 3, 5); } else dash(0, 3, 5);
+    }
+  }
+  for (let n = 0; n < rad.length; n++) { const x = city.nodes[n * 2], z = city.nodes[n * 2 + 1]; L[kin[n] === 6 ? 'foot' : kin[n] === 5 ? 'ped' : kin[n] === 4 ? 'lane' : 'road'].disc(x, z, rad[n]); if (sid[n] > rad[n] + .3 && kin[n] < 5) { L.side.disc(x, z, sid[n]); L.kerb.disc(x, z, rad[n] + .18); } }
+  for (const [x, z] of city.crossings) {
+    const s = city.nearestStreet(x, z, e => e.kind <= 3 && e.w > 5, 30); if (!s || s.d > 4) continue; const p = s.edge.path.at(s.s), w = s.edge.w / 2 - .4;
+    for (let o = -w + .25; o < w; o += 1) { const cx = s.x - p.dz * o, cz = s.z + p.dx * o; L.zebra.ribbon([cx - p.dx * 1.5, cz - p.dz * 1.5, cx + p.dx * 1.5, cz + p.dz * 1.5], .25); }
+  }
+  for (const t of city.trams) { L.bed.ribbon(t.pts, 1.45); for (const o of [-.75, .75]) L.rail.ribbon(t.pts, .05 - o, .05 + o); }
+  const steel = new Flat(); for (const t of city.rails) { L.bed.ribbon(t.pts, 1.9); for (const o of [-.75, .75]) steel.ribbon(t.pts, .06 - o, .06 + o); }
+  put(L.side, groundMat('#cabda6', 'paving')); put(L.foot, groundMat('#d3c4a8', 'paving')); put(L.ped, groundMat('#d0bfa4', 'setts')); put(L.kerb, groundMat('#e6decf', 'plain'));
+  put(L.lane, groundMat('#bcae99', 'setts')); put(L.road, groundMat('#85807b', 'asphalt')); put(L.line, groundMat('#ebe6da', 'plain')); put(L.zebra, groundMat('#efece4', 'plain'));
+  put(L.bed, groundMat('#b3a694', 'setts')); put(L.rail, groundMat('#4a4646', 'plain')); put(steel, groundMat('#4a4646', 'plain'));
+
+  // a soft dark hem where walls meet the ground
+  const hem = new Flat(500);
+  for (const b of city.buildings) { const r = b.rings[0]; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) { const dx = r[i] - r[j], dz = r[i + 1] - r[j + 1], l = Math.hypot(dx, dz); if (l > 1.2) hem.ribbon([r[j], r[j + 1], r[i], r[i + 1]], 1.7, 0); } }
+  const hm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'attribute vec2 aS;varying float v;void main(){v=aS.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying float v;void main(){gl_FragColor=vec4(.05,.04,.05,.42*v*v);}' });
+  g.add(hem.meshes(hm, 1, .03, false)); return g;
+}

@@ -1,0 +1,109 @@
+// The city file, decoded: streets as a graph, walls as a collision grid, and the questions the rest of the game asks of them.
+const decode = a => { const o = new Float32Array(a.length); let x = 0, z = 0; for (let i = 0; i < a.length; i += 2) { x += a[i]; z += a[i + 1]; o[i] = x / 10; o[i + 1] = z / 10; } return o; };
+
+/** Buckets for "what is near this point". */
+export class Grid {
+  constructor(size) { this.size = size; this.cells = new Map(); }
+  key(i, j) { return (i + 4096) * 8192 + j + 4096; }
+  addSegment(x1, z1, x2, z2, item, pad = 0) {
+    const s = this.size, a = Math.floor((Math.min(x1, x2) - pad) / s), b = Math.floor((Math.max(x1, x2) + pad) / s), c = Math.floor((Math.min(z1, z2) - pad) / s), d = Math.floor((Math.max(z1, z2) + pad) / s);
+    for (let i = a; i <= b; i++) for (let j = c; j <= d; j++) { const k = this.key(i, j); let l = this.cells.get(k); if (!l) this.cells.set(k, l = []); l.push(item); }
+  }
+  near(x, z, r, f) {
+    const s = this.size;
+    for (let i = Math.floor((x - r) / s); i <= Math.floor((x + r) / s); i++) for (let j = Math.floor((z - r) / s); j <= Math.floor((z + r) / s); j++) { const l = this.cells.get(this.key(i, j)); if (l) for (const it of l) f(it); }
+  }
+}
+
+export function closest(x, z, x1, z1, x2, z2) {
+  const dx = x2 - x1, dz = z2 - z1, l = dx * dx + dz * dz, t = l ? Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / l)) : 0;
+  const px = x1 + dx * t, pz = z1 + dz * t; return { x: px, z: pz, t, d: Math.hypot(x - px, z - pz) };
+}
+
+export function insideRings(x, z, rings) {
+  let c = false;
+  for (const r of rings) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < (r[j] - r[i]) * (z - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) c = !c;
+  return c;
+}
+
+/** A line you can ask "where is metre s, and which way does it point there". */
+export class Path {
+  constructor(pts) { this.pts = pts; this.cum = [0]; for (let i = 2; i < pts.length; i += 2) this.cum.push(this.cum.at(-1) + Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1])); this.length = this.cum.at(-1); }
+  at(s, out = {}) {
+    s = Math.max(0, Math.min(this.length, s)); let lo = 0, hi = this.cum.length - 2;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (this.cum[m] <= s) lo = m; else hi = m - 1; }
+    const p = this.pts, i = lo * 2, l = this.cum[lo + 1] - this.cum[lo] || 1, t = (s - this.cum[lo]) / l;
+    out.dx = (p[i + 2] - p[i]) / l; out.dz = (p[i + 3] - p[i + 1]) / l; out.x = p[i] + (p[i + 2] - p[i]) * t; out.z = p[i + 1] + (p[i + 3] - p[i + 1]) * t; return out;
+  }
+  project(x, z, from = 0, to = Infinity) {
+    let best = { d: Infinity, s: 0 }; const p = this.pts;
+    for (let i = 0; i < this.cum.length - 1; i++) { if (this.cum[i + 1] < from || this.cum[i] > to) continue; const c = closest(x, z, p[i * 2], p[i * 2 + 1], p[i * 2 + 2], p[i * 2 + 3]); if (c.d < best.d) best = { ...c, s: this.cum[i] + c.t * (this.cum[i + 1] - this.cum[i]) }; }
+    return best;
+  }
+}
+
+export class City {
+  constructor(d) {
+    this.raw = d; this.bounds = d.bounds; this.names = d.names; this.nodes = decode(d.nodes);
+    this.edges = d.edges.map(([a, b, kind, w, side, one, name, pts], id) => { const path = new Path(decode(pts)); return { id, a, b, kind, w: w / 10, side: side / 10, one, name, path, pts: path.pts, len: path.length }; });
+    this.adj = Array.from({ length: this.nodes.length / 2 }, () => []);
+    for (const e of this.edges) { this.adj[e.a].push(e); this.adj[e.b].push(e); }
+    this.buildings = d.buildings.map(([h, style, seed, rings]) => ({ h: h / 10, style, seed: seed / 256, rings: rings.map(decode) }));
+    this.ground = Object.fromEntries(Object.entries(d.ground).map(([k, v]) => [k, v.map(p => p.map(decode))]));
+    const pt = l => l.map(p => [p[0] / 10, p[1] / 10]);
+    for (const k of ['trees', 'signals', 'crossings', 'fountains', 'stops']) this[k] = pt(d[k]);
+    this.walls = d.walls.map(([hedge, l]) => ({ hedge, pts: decode(l) }));
+    this.trams = d.trams.map(l => new Path(decode(l))); this.rails = d.rails.map(l => new Path(decode(l)));
+
+    this.solid = new Grid(16); this.streets = new Grid(50);
+    for (const b of this.buildings) for (const r of b.rings) this.addSolidRing(r);
+    for (const p of this.ground.sea || []) for (const r of p) this.addSolidRing(r);
+    for (const w of this.walls) for (let i = 2; i < w.pts.length; i += 2) this.addSolid(w.pts[i - 2], w.pts[i - 1], w.pts[i], w.pts[i + 1], .15);
+    for (const e of this.edges) for (let i = 2; i < e.pts.length; i += 2) this.streets.addSegment(e.pts[i - 2], e.pts[i - 1], e.pts[i], e.pts[i + 1], [e, i], 0);
+    this.findMainland();
+  }
+  addSolid(x1, z1, x2, z2, r = 0) { this.solid.addSegment(x1, z1, x2, z2, [x1, z1, x2, z2, r], r); }
+  addSolidRing(r) { for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) this.addSolid(r[j], r[j + 1], r[i], r[i + 1]); }
+  /** The part of the street network you can actually get around in. */
+  findMainland() {
+    const seen = new Int32Array(this.adj.length).fill(-1); let best = 0, bestN = 0;
+    for (let s = 0, c = 0; s < seen.length; s++) if (seen[s] < 0) { let n = 0; const st = [s]; seen[s] = c; while (st.length) { const u = st.pop(); n++; for (const e of this.adj[u]) { const v = e.a === u ? e.b : e.a; if (seen[v] < 0) { seen[v] = c; st.push(v); } } } if (n > bestN) { bestN = n; best = c; } c++; }
+    this.main = Uint8Array.from(seen, c => +(c === best));
+  }
+  inSea(x, z) { return this.ground.sea.some(p => insideRings(x, z, p)); }
+  /** Distance to the nearest wall, up to r. */
+  clearance(x, z, r) { let d = r; this.solid.near(x, z, r, s => { d = Math.min(d, closest(x, z, s[0], s[1], s[2], s[3]).d - s[4]); }); return d; }
+  nearestStreet(x, z, ok = () => true, max = 400) {
+    for (let r = 30; r <= max; r *= 2) {
+      let best = null;
+      this.streets.near(x, z, r, ([e, i]) => { if (!this.main[e.a] || !ok(e)) return; const c = closest(x, z, e.pts[i - 2], e.pts[i - 1], e.pts[i], e.pts[i + 1]); if (!best || c.d < best.d) best = { ...c, edge: e, s: e.path.cum[i / 2 - 1] + c.t * (e.path.cum[i / 2] - e.path.cum[i / 2 - 1]) }; });
+      if (best && best.d <= r) return best;
+    }
+    return null;
+  }
+  /** Shortest pleasant way between two points, as a Path. Bikes may use any street in either direction. */
+  route(x1, z1, x2, z2) {
+    const A = this.nearestStreet(x1, z1, e => e.kind <= 5), B = this.nearestStreet(x2, z2, e => e.kind <= 5); if (!A || !B) return null;
+    const N = this.adj.length, g = new Float64Array(N).fill(Infinity), from = new Array(N), heap = [], n = this.nodes, cost = [1.25, 1.05, 1, 1, 1.15, 1, 2.5];
+    const push = (f, v) => { let i = heap.length; heap.push([f, v]); while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const pop = () => { const t = heap[0], l = heap.pop(); if (heap.length) { heap[0] = l; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[i][0] <= heap[c][0]) break; [heap[c], heap[i]] = [heap[i], heap[c]]; i = c; } } return t; };
+    const h = v => Math.hypot(n[v * 2] - x2, n[v * 2 + 1] - z2);
+    const slice = (e, s0, s1) => { const o = [], p = e.path, a = p.at(s0), b = p.at(s1); o.push(a.x, a.z); if (s0 < s1) { for (let i = 0; i < p.cum.length; i++) if (p.cum[i] > s0 && p.cum[i] < s1) o.push(p.pts[2 * i], p.pts[2 * i + 1]); } else for (let i = p.cum.length - 1; i >= 0; i--) if (p.cum[i] < s0 && p.cum[i] > s1) o.push(p.pts[2 * i], p.pts[2 * i + 1]); o.push(b.x, b.z); return o; };
+    if (A.edge === B.edge) return new Path(clean(slice(A.edge, A.s, B.s)));
+    g[A.edge.a] = A.s; g[A.edge.b] = A.edge.len - A.s; push(g[A.edge.a] + h(A.edge.a), A.edge.a); push(g[A.edge.b] + h(A.edge.b), A.edge.b);
+    const done = new Uint8Array(N); let left = 2;
+    while (heap.length && left) {
+      const [, u] = pop(); if (done[u]) continue; done[u] = 1; if (u === B.edge.a || u === B.edge.b) left--;
+      for (const e of this.adj[u]) { const v = e.a === u ? e.b : e.a, c = g[u] + e.len * cost[e.kind]; if (c < g[v]) { g[v] = c; from[v] = e; push(c + h(v), v); } }
+    }
+    const viaA = g[B.edge.a] + B.s, viaB = g[B.edge.b] + B.edge.len - B.s, end = viaA < viaB ? B.edge.a : B.edge.b; if (!isFinite(Math.min(viaA, viaB))) return null;
+    const legs = [slice(B.edge, end === B.edge.a ? 0 : B.edge.len, B.s)]; let u = end;
+    while (from[u]) { const e = from[u], rev = e.b !== u; legs.push(slice(e, rev ? e.len : 0, rev ? 0 : e.len)); u = rev ? e.b : e.a; }
+    legs.push(slice(A.edge, A.s, u === A.edge.a ? 0 : A.edge.len));
+    return new Path(clean(legs.reverse().flat()));
+  }
+}
+const clean = p => { const o = [p[0], p[1]]; for (let i = 2; i < p.length; i += 2) if (Math.hypot(p[i] - o.at(-2), p[i + 1] - o.at(-1)) > .05) o.push(p[i], p[i + 1]); if (o.length < 4) o.push(o[0] + .1, o[1]); return o; };
+
+/** Repeatable randomness, so the city is the same city every time. */
+export const seeded = s => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };

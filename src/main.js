@@ -1,0 +1,137 @@
+import * as THREE from 'three';
+import { City, Grid, Path } from './city.js';
+import { Sky } from './sky.js';
+import { buildGround } from './ground.js';
+import { buildBuildings } from './buildings.js';
+import { buildLandmarks } from './landmarks.js';
+import { buildProps } from './props.js';
+import { Life } from './life.js';
+import { Bike } from './bike.js';
+import { Audio } from './audio.js';
+import { Maps } from './map.js';
+import { UI } from './ui.js';
+import { PLACES, W } from './words.js';
+import { Flat } from './kit.js';
+
+const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window: nothing is kept */ } } };
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, guess = (navigator.language || 'en').slice(0, 2);
+const set = store.get('casa.settings', { lang: W[guess] ? guess : 'en', cam: 'first', quality: 'auto', sound: true, flow: true, hour: 17.4 }), save = store.get('casa.ride', { reached: [], best: 0 });
+if (!W[set.lang]) set.lang = 'en';
+const reached = new Set(save.reached), canvas = document.getElementById('view'), audio = new Audio(); audio.on = set.sound;
+let mode = 'title', open = false, route = null, target = null, order = null, auto = false, purse = 0, G = null, hour = set.hour;
+const keep = () => { store.set('casa.settings', { ...set, hour }); store.set('casa.ride', { reached: [...reached], best: save.best, ...(G && mode !== 'title' ? { x: G.bike.x, z: G.bike.z, yaw: G.bike.yaw } : { x: save.x, z: save.z, yaw: save.yaw }) }); };
+
+const act = {
+  start(m) { audio.start(); audio.mute(!set.sound); mode = m; ui.title(false); canvas.focus(); order = null; target = null; auto = false; setRoute(null); if (m !== 'title' && save.x !== undefined && m !== 'tour') putBike(save.x, save.z, save.yaw); else toStart(); if (m === 'deliver') { purse = 0; newOrder(); } if (m === 'tour') nextTour(); snap = true; slowTick = 0; },
+  menu() { open = true; ui.menu(hour); }, map() { open = true; ui.map(G.maps, G.bike, { route, target, reached }); }, close() { ui.close(); open = false; canvas.focus(); keep(); },
+  bell() { audio.bell(); rung = .4; }, lang(l) { ui.lang(l); slowTick = 0; if (G) keep(); },
+  set(k, v) { set[k] = v; if (k === 'sound') { audio.start(); audio.mute(!v); } if (k === 'quality') quality(); if (k === 'cam') snap = true; keep(); }, hour(h) { hour = h; G.sky.setHour(h); lights(); },
+  street() { const s = G.city.nearestStreet(G.bike.x, G.bike.z, e => e.kind <= 4 && e.w > 3); if (s) { const p = s.edge.path.at(s.s); putBike(s.x, s.z, Math.atan2(p.dx, -p.dz)); } act.close(); },
+  home() { keep(); Object.assign(save, { x: G.bike.x, z: G.bike.z, yaw: G.bike.yaw }); ui.close(); open = false; mode = 'title'; setRoute(null); target = null; order = null; ui.title(true); },
+  go(id) { const p = PLACES.find(q => q.id === id); act.close(); stopJobs(); aim(p); }, jump(id) { const p = PLACES.find(q => q.id === id); act.close(); stopJobs(); setRoute(null); target = null; putBike(p.x, p.z, Math.atan2(p.look[0] - p.x, -(p.look[1] - p.z))); snap = true; },
+  photo() { ui.close(); open = true; const { renderer, scene, cam } = G, vis = guide.visible; guide.visible = beacon.visible = false; const r = renderer.getPixelRatio(); renderer.setPixelRatio(Math.min(2, Math.max(r, 1920 / innerWidth))); renderer.render(scene, cam); const url = canvas.toDataURL('image/jpeg', .92); renderer.setPixelRatio(r); guide.visible = vis; ui.photo(url); } };
+const ui = new UI(set, act); let snap = true, rung = 0, guide, beacon;
+const T = () => W[set.lang];
+
+// ---- jobs: finding the way, delivering, being carried ------------------------
+function setRoute(r) { route = r; if (!G) return; guide.visible = !!r; if (r) { guide.geometry.dispose(); const f = new Flat(9e9); f.ribbon(r.pts, .75); guide.geometry = f.meshes(guide.material, 5).children[0].geometry; } }
+const open2 = (x, z, X, Z) => { const l = Math.hypot(X - x, Z - z); for (let s = 0; s <= l; s += 1) if (G.city.clearance(x + (X - x) * s / l, z + (Z - z) * s / l, 1.2) < 1) return false; return l > 0; };
+function aim(p) { target = p; const b = G.bike; let r = null; if (Math.hypot(p.x - b.x, p.z - b.z) < 220 && open2(b.x, b.z, p.x, p.z)) r = new Path([b.x, b.z, p.x, p.z]); else { r = G.city.route(b.x, b.z, p.x, p.z); if (r) { const x = r.pts.at(-2), z = r.pts.at(-1), d = Math.hypot(p.x - x, p.z - z); if (d > 1 && d < 80 && open2(x, z, p.x, p.z)) r = new Path([...r.pts, p.x, p.z]); } } setRoute(r); if (!r) ui.toast(T().noWay); return r; }
+function stopJobs() { order = null; auto = false; mode = 'ride'; ui.job(null); }
+const placeName = p => p[set.lang], addr = e => { const [fr, ar] = G.city.names[e.name]; return set.lang === 'ar' ? ar || fr : fr || ar; };
+function newOrder() {
+  const b = G.bike, near = PLACES.map(p => [Math.hypot(p.x - b.x, p.z - b.z), p]).filter(q => q[0] > 60).sort((a, c) => a[0] - c[0]), from = near[Math.floor(Math.random() * 3)][1];
+  let to = null; for (let i = 0; i < 400 && !to; i++) { const e = G.city.edges[Math.floor(Math.random() * G.city.edges.length)]; if (e.kind > 3 || !G.city.main[e.a] || e.len < 25 || !addr(e)) continue; const p = e.path.at(e.len / 2), d = Math.hypot(p.x - from.x, p.z - from.z); if (d > 350 && d < 1300) to = { x: p.x, z: p.z, edge: e }; }
+  order = { from, to, item: Math.floor(Math.random() * 8), phase: 'pick' }; if (!aim(from)) order = null;
+}
+function nextTour() { const b = G.bike, left = PLACES.filter(p => !(tourSeen.has(p.id))); if (!left.length) tourSeen.clear(); const p = (left.length ? left : PLACES).map(q => [Math.hypot(q.x - b.x, q.z - b.z), q]).sort((a, c) => a[0] - c[0])[0][1]; auto = !!aim(p); }
+const tourSeen = new Set();
+function arrive(dt) {
+  const b = G.bike;
+  for (const p of PLACES) if (Math.hypot(p.x - b.x, p.z - b.z) < 26 && here !== p.id) { here = p.id; tourSeen.add(p.id); if (!reached.has(p.id)) { reached.add(p.id); keep(); audio.chime(); ui.toast(placeName(p), reached.size === 10 ? T().all : p.t[set.lang], 9000); } else if (mode === 'tour' || target === p) ui.toast(placeName(p), p.t[set.lang], 8000); if (mode === 'ride' && target === p) { target = null; setRoute(null); auto = false; } if (mode === 'tour') { pauseTour = 7; } }
+  if (here) { const p = PLACES.find(q => q.id === here); if (Math.hypot(p.x - b.x, p.z - b.z) > 60) here = null; }
+  if (mode === 'tour') { if (pauseTour > 0) { pauseTour -= dt; if (pauseTour <= 0) nextTour(); } ui.job({ head: target ? placeName(target) : '', sub: T().tourS, link: T().stopTour, off: () => { stopJobs(); setRoute(null); target = null; canvas.focus(); } }); }
+  if (order) {
+    const o = order, off = () => { stopJobs(); setRoute(null); target = null; canvas.focus(); }; if (o.phase === 'drop') o.time -= dt;
+    if (Math.hypot(target.x - b.x, target.z - b.z) < 13) {
+      if (o.phase === 'pick') { o.phase = 'drop'; const r = aim(o.to); if (!r) { newOrder(); return; } o.par = r.length / 4.8 + 16; o.time = o.par; o.len = r.length; audio.chime(); }
+      else { const k = o.time / o.par, st = k > .33 ? 3 : k > .14 ? 2 : 1, pay = Math.round(8 + o.len / 50 + st * 4); purse += pay; save.best = Math.max(save.best, purse); audio.chime(); ui.toast(`${T().done}: +${pay} DH`, `${st}/3 ${T().stars}. ${purse} ${T().earned}. ${T().best}: ${save.best}`, 5000); keep(); newOrder(); }
+    } else if (o.phase === 'drop' && o.time < 0) { audio.fail(); ui.toast(T().late); newOrder(); }
+    if (order) { const o = order, item = T().items[o.item]; o.phase === 'pick' ? ui.job({ head: `${T().order} ${item}`, sub: `${T().from} ${placeName(o.from)}`, link: T().stop, off }) : ui.job({ head: `${T().drop} ${addr(o.to.edge)}`, sub: item, time: o.time, link: T().stop, off }); }
+  } else if (mode === 'ride') ui.job(null);
+  if (route && target) { const q = route.project(b.x, b.z); if (q.d > 32 && (lost += dt) > 1) { lost = 0; aim(target); } else if (q.d <= 32) lost = 0; }
+}
+let here = null, pauseTour = 0, lost = 0;
+function steerSelf(b) { // follow the line, slowing for corners
+  if (!route || pauseTour > 0) return { go: b.v > .4 ? -.5 : 0, turn: 0 }; const q = route.project(b.x, b.z), p = route.at(q.s + 3 + Math.max(0, b.v) * .75), f = route.at(q.s + 13, {}); const want = Math.atan2(p.x - b.x, -(p.z - b.z)), d = Math.atan2(Math.sin(want - b.yaw), Math.cos(want - b.yaw)), far = Math.atan2(f.x - b.x, -(f.z - b.z)) - b.yaw, bend = Math.abs(Math.atan2(Math.sin(far), Math.cos(far))), max = 7.2 - Math.min(5, bend * 5.5); if (route.length - q.s < 5) return { go: b.v > .4 ? -.6 : 0, turn: 0 }; return { go: b.v < max ? .9 : b.v > max + 1.2 ? -.6 : 0, turn: Math.max(-1, Math.min(1, d * 2.6)) };
+}
+function putBike(x, z, yaw = 0) { const b = G.bike; Object.assign(b, { x, z, yaw, v: 0, steer: 0, lean: 0 }); for (let i = 0; i < 12; i++) b.collide(); b.pose(); snap = true; here = null; }
+const toStart = () => putBike(-1082, -1212, Math.atan2(-104, 228));
+
+// ---- input -----------------------------------------------------------------
+const down = new Set(); let stick = null;
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return; if (e.code === 'Escape') { if (open) act.close(); else if (mode !== 'title' && G) act.menu(); return; } if (open || mode === 'title' || !G) return; if (/^(Arrow|Space)/.test(e.code)) { if (e.code === 'Space' && e.target.closest?.('button')) return; e.preventDefault(); } down.add(e.code); down.add('k:' + e.key.toLowerCase()); if (e.repeat) return;
+  const k = e.key.toLowerCase(); if (e.code === 'Space') act.bell(); else if (k === 'm') act.map(); else if (k === 'c') act.set('cam', set.cam === 'first' ? 'third' : 'first'); else if (k === 'p') act.photo(); else if (k === 'g' && route) auto = !auto;
+});
+addEventListener('keyup', e => { down.delete(e.code); down.delete('k:' + e.key.toLowerCase()); }); addEventListener('blur', () => down.clear());
+canvas.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch' || mode === 'title' || stick) return; stick = { id: e.pointerId, x: e.clientX, y: e.clientY, a: 0, b: 0 }; canvas.setPointerCapture(e.pointerId); ui.stick([e.clientX, e.clientY], [0, 0]); });
+canvas.addEventListener('pointermove', e => { if (stick?.id !== e.pointerId) return; let a = (e.clientX - stick.x) / 56, b = (e.clientY - stick.y) / 56; const l = Math.max(1, Math.hypot(a, b)); stick.a = a / l; stick.b = b / l; ui.stick([stick.x, stick.y], [stick.a * 40, stick.b * 40]); });
+for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, e => { if (stick?.id === e.pointerId) { stick = null; ui.stick(null); } });
+let padBell = false, padMenu = false;
+function input() {
+  const has = (...k) => k.some(q => down.has(q)); let go = +has('ArrowUp', 'KeyW', 'k:w', 'k:z') - +has('ArrowDown', 'KeyS', 'k:s'), turn = +has('ArrowRight', 'KeyD', 'k:d') - +has('ArrowLeft', 'KeyA', 'k:a', 'k:q'), sprint = has('ShiftLeft', 'ShiftRight');
+  if (stick) { go = stick.b < -.18 ? Math.min(1, -stick.b * 1.3) : stick.b > .4 ? -1 : 0; turn = Math.abs(stick.a) > .1 ? stick.a : 0; sprint = stick.b < -.94; }
+  const p = [...(navigator.getGamepads?.() || [])].find(q => q?.connected); if (p) { const a = p.axes[0] || 0, r = p.buttons[7]?.value || 0, l = p.buttons[6]?.value || 0; if (Math.abs(a) > .12) turn = a; if (r > .05) go = r; if (l > .05) go = -l; sprint ||= !!p.buttons[0]?.pressed; const b = !!p.buttons[2]?.pressed, m = !!p.buttons[9]?.pressed; if (b && !padBell) act.bell(); if (m && !padMenu) open ? act.close() : act.menu(); padBell = b; padMenu = m; }
+  return { go, turn, sprint };
+}
+
+// ---- picture -----------------------------------------------------------------
+let ratio = 1, slow = 0, frames = 0, acc = 0, level = 2;
+function quality() { const q = set.quality; level = q === 'low' ? 0 : q === 'high' ? 3 : matchMedia('(pointer:coarse)').matches ? 1 : 2; ratio = [1, 1.25, 1.5, 2][level]; apply(); }
+function apply() { G.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2) >= ratio ? ratio : Math.min(ratio, devicePixelRatio || 1)); const px = [0, 1024, 2048, 4096][level]; if (px !== G.px) { G.px = px; G.sky.shadowSize(px, level > 2 ? 120 : 85); G.renderer.shadowMap.enabled = px > 0; G.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); } fit(); }
+function adapt(dt) { if (set.quality !== 'auto' || document.hidden) return; acc += dt; if (++frames < 50) return; const ms = acc / frames * 1000; frames = acc = 0; if (ms > 24 && ratio > .65) { ratio = Math.max(.65, ratio * .84); if (ms > 45 && level > 0 && ++slow > 2) { level--; slow = 0; } apply(); } else if (ms < 13 && ratio < 1.5) { ratio = Math.min(1.5, ratio * 1.06); apply(); } }
+function fit() { const { renderer, cam } = G; renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.fov = cam.aspect < 1 ? 82 : 66; cam.updateProjectionMatrix(); }
+const lights = () => { G.props.light(); G.marks.update(); };
+
+const eye = new THREE.Vector3(), look = new THREE.Vector3(), cp = new THREE.Vector3(), cl = new THREE.Vector3(); let camYaw = 0, orbit = 0;
+function camera(dt, now) {
+  const { cam, bike: b } = G;
+  if (mode === 'title') { if (!calm) orbit += dt * .05; const a = .55 + Math.sin(orbit) * .5, s = Math.sin(a), c = Math.cos(a), off = cam.aspect < 1 ? 0 : 150; eye.set(-1186 + s * 520, 120, -1450 + c * 520); look.set(-1186 - c * off, cam.aspect < 1 ? -70 : 74, -1450 + s * off); cam.position.copy(eye); cam.lookAt(look); snap = true; G.bike.group.visible = false; return; }
+  b.group.visible = true; const first = set.cam === 'first'; b.rider.visible = !first; const shake = calm ? 0 : Math.min(1, Math.abs(b.v) / 9), bob = Math.sin(b.crank * 2) * .008 * shake + Math.sin(b.dist * 5.1) * .003 * shake;
+  if (first) { let d = b.yaw - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw = snap ? b.yaw : camYaw + d * (1 - Math.exp(-dt * 14)); const s = Math.sin(camYaw), c = Math.cos(camYaw), port = cam.aspect < 1 ? .16 : 0; cam.position.set(b.x - s * (.38 + port), 1.66 + bob + b.bump * .06, b.z + c * (.38 + port)); const t = b.steer * .5, fx = Math.sin(camYaw + t), fz = -Math.cos(camYaw + t); look.set(cam.position.x + fx * 10, cam.position.y - 1.75, cam.position.z + fz * 10); cam.up.set(0, 1, 0); cam.lookAt(look); cam.rotateZ(-b.lean * (calm ? .1 : .42)); }
+  else { let d = b.yaw - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw = snap ? b.yaw : camYaw + d * (1 - Math.exp(-dt * 3.2)); const s = Math.sin(camYaw), c = Math.cos(camYaw); let r = 0; const R = 4.6; while (r < R && G.city.clearance(b.x - s * (r + .5), b.z + c * (r + .5), .4) > .3) r += .35; cp.set(b.x - s * r, 2.35 + (R - r) * .45, b.z + c * r); if (snap) eye.copy(cp); else eye.lerp(cp, 1 - Math.exp(-dt * 9)); cl.set(b.x + s * 2.2, 1.25, b.z - c * 2.2); if (snap) look.copy(cl); else look.lerp(cl, 1 - Math.exp(-dt * 12)); cam.position.copy(eye); cam.up.set(0, 1, 0); cam.lookAt(look); }
+  snap = false;
+}
+
+let last = 0, slowTick = 0, name = null, coast = 999;
+function frame(now) {
+  requestAnimationFrame(frame); const raw = Math.min(1, (now - last) / 1000); last = now; const dt = Math.min(.05, raw); if (document.hidden) return; step(dt, now); G.renderer.render(G.scene, G.cam); adapt(raw);
+}
+function step(dt, now) {
+  const { bike: b, sky, life, cam } = G, live = mode !== 'title' && !open; rung = Math.max(0, rung - dt);
+  if (live) { let i = input(); if (auto) { if (i.go || i.turn) { if (mode !== 'tour') auto = false; else if (i.go < 0) i = { go: -1, turn: 0 }; else i = steerSelf(b); } else i = steerSelf(b); } b.update(dt, i, audio); arrive(dt); if (set.flow) { hour = (hour + dt / 75) % 24; } }
+  if (!open || mode === 'title') life.update(dt, mode === 'title' ? { x: -900, z: -1000, yaw: 0, v: 0 } : b, coast, rung > 0, cam.position);
+  if (live) { if (life.horn) audio.horn(); if (life.ding) { audio.tram(); life.ding = false; } if (life.flutter) { audio.flutter(); life.flutter = false; } } audio.update(dt, live ? b.v : 0, b.pedal, mode === 'title' ? 200 : coast, life.tram);
+  if ((slowTick -= dt) <= 0) { slowTick = .15; if (Math.abs(hour - sky.hour) > .004) { sky.setHour(hour); lights(); } if (mode !== 'title') { const s = G.city.nearestStreet(b.x, b.z, e => G.city.names[e.name].some(Boolean), 60); name = s && s.d < s.edge.w / 2 + 14 ? G.city.names[s.edge.name] : null; coast = 999; G.coast.near(b.x, b.z, 400, p => { coast = Math.min(coast, Math.hypot(p[0] - b.x, p[1] - b.z)); }); ui.tick(Math.abs(b.v) * 3.6, name, reached.size); const c = document.getElementById('mini'); if (c && !open) G.maps.mini(c, b, route, target, reached); } }
+  camera(dt, now); b.lamp.intensity = sky.night.value * 60; const f = mode === 'title' ? { x: cam.position.x, z: cam.position.z } : b; for (const s of G.scatters) s.update(f.x, f.z); sky.update(dt, cam, mode === 'title' ? { x: -1100, z: -1300 } : b);
+  beacon.visible = !!target && mode !== 'title'; if (target) { beacon.position.set(target.x, 0, target.z); beacon.rotation.y = now * .0012; }
+}
+
+async function boot() {
+  const res = await fetch('data/city.json'); if (!res.ok) throw new Error('city.json: ' + res.status); const reader = res.body.getReader(), parts = []; let got = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; ui.progress(.04 + .4 * Math.min(1, got / 1650890)); }
+  const wait = f => { ui.progress(f); return new Promise(r => setTimeout(r, 20)); }; await wait(.45); const city = new City(JSON.parse(await new Blob(parts).text())); await wait(.55);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.type = THREE.PCFShadowMap;
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(66, 1, .08, 9000), sky = new Sky(scene, renderer);
+  for (const m of PLACES) { const s = city.nearestStreet(m.x, m.z, e => e.kind <= 5 || e.kind === 6); if (s && (city.clearance(m.x, m.z, 1) < 1 || city.inSea(m.x, m.z))) { m.x = s.x; m.z = s.z; } }
+  buildGround(scene, city, sky.time); await wait(.68); const detail = buildBuildings(scene, city, sky.night); await wait(.8); const marks = buildLandmarks(scene, city, sky.time, sky.night); await wait(.88);
+  // keep trees off the monuments and off the spots where people arrive
+  const props = buildProps(scene, city, sky.time, sky.night, [[-1100, -1250, 24], [...marks.globe, 11], [...marks.fountain, 15], [-424, 594, 14], [262, -214, 7], ...PLACES.map(p => [p.x, p.z, 4])]); await wait(.95);
+  const coastG = new Grid(120); for (const p of city.ground.sea) for (const r of p) for (let i = 0; i < r.length; i += 2) coastG.addSegment(r[i], r[i + 1], r[i], r[i + 1], [r[i], r[i + 1]]);
+  G = { renderer, scene, cam, sky, city, marks, props, scatters: [...detail, ...props.scatters], bike: new Bike(scene, city), life: new Life(scene, city, sky.time, sky.night, marks), maps: new Maps(city), coast: coastG };
+  guide = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: sky.time }, vertexShader: 'attribute vec2 aS;varying vec2 v;varying float d;void main(){v=aS;vec4 m=modelViewMatrix*vec4(position,1.);d=-m.z;gl_Position=projectionMatrix*m;}', fragmentShader: 'varying vec2 v;varying float d;uniform float uT;void main(){float k=abs(v.y*2.-1.),c=fract((v.x+k*.75)/2.6-uT*.55);float a=smoothstep(.42,.5,c)*(1.-smoothstep(.92,1.,c))*(1.-smoothstep(.86,1.,k));gl_FragColor=vec4(.07,.33,.80,(.25+.65*a)*(1.-smoothstep(90.,170.,d)));\n#include <colorspace_fragment>\n}' })); guide.position.y = .045; guide.frustumCulled = false; guide.renderOrder = 8; guide.visible = false; scene.add(guide);
+  beacon = new THREE.Group(); const red = new THREE.MeshBasicMaterial({ color: '#d5241f' }), col = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 60, 24, 1, true).translate(0, 30, 0), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: 'varying float y;void main(){y=position.y/60.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying float y;void main(){gl_FragColor=vec4(.84,.12,.10,.5*pow(1.-y,2.2));}' })), pin = new THREE.Mesh(new THREE.ConeGeometry(.7, 1.3, 4).rotateX(Math.PI), red), halo = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.2, 40).rotateX(-Math.PI / 2), red); pin.position.y = 4.4; halo.position.y = .06; beacon.add(col, pin, halo); beacon.traverse(o => { o.renderOrder = 21; }); beacon.visible = false; scene.add(beacon);
+  quality(); sky.setHour(hour, true); lights(); addEventListener('resize', fit); addEventListener('pagehide', keep); document.addEventListener('visibilitychange', () => { if (document.hidden) { down.clear(); if (G && mode !== 'title') keep(); audio.c?.suspend(); } else audio.c?.resume(); });
+  toStart(); step(.016, 0); renderer.compile(scene, cam); ui.progress(1); ui.ready(); window.ride = { G, act, step, set, state: () => ({ mode, open, order, target, route, auto, reached: reached.size, name, hour, coast }), aim: id => { aim(PLACES.find(p => p.id === id)); auto = true; }, draw: () => renderer.render(scene, cam) }; last = performance.now(); requestAnimationFrame(frame);
+}
+boot().catch(e => { console.error(e); ui.fail(e.message); });
