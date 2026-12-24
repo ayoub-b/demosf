@@ -75,6 +75,7 @@ def heap(box, fruit, nx, ny, sx, sy, z, tint=(1, 1, 1), s=1, bump=.05, colour=(1
     for i in range(nx):
         for j in range(ny): x, y = ((i + .5) / nx * 2 - 1) * sx, ((j + .5) / ny * 2 - 1) * sy; h = z + bump * (1 - (x / sx) ** 2) * (1 - (y / sy) ** 2); k = rnd(.86, 1.06); l.append(put(G[fruit], at(x + rnd(-.008, .008), y + rnd(-.008, .008), h + rnd(-.008, .008), rnd(0, 6.3), s * rnd(.92, 1.08), (rnd(-1.4, 1.4), rnd(-1.4, 1.4))), tuple(c * k for c in tint)))
     hi = join(*l); lo = list(put(G[box + '0'], Matrix(), colour)); q = [(-sx, -sy), (sx, -sy), (sx, sy), (-sx, sy)]; V = G[fruit][2]; u0 = V.mean(0); f = np.array([[*q[i], z + .02] for i in (0, 1, 2, 0, 2, 3)]); lo = join(tuple(lo), (f, np.tile([0, 0, 1.], (6, 1)), np.tile(u0, (6, 1)) + np.random.rand(6, 2) * .004, np.ones((6, 4)) * np.array([*tint, 1]) * [.8, .8, .8, 1])); return hi, lo
+for k in ('bin', 'bin0'): G[k] = put(G[k], at(-.5)) # it stood beside its own middle
 O = {}
 for k in ('chair', 'table', 'crateb', 'box', 'bin', 'power', 'util', 'utilb', 'barrier', 'car', 'lid', 'plant', 'sprig', 'wood', 'truck', 'tyre', 'jerry', 'broom', 'barrel', 'stool', 'bench', 'board', 'ladder', 'ball', 'pot', 'wiremesh'): O[k] = (G[k], G[k + '0'])
 O['tea'] = (put(G['tea'], at(0, 0, .75, .4, .8)), None)

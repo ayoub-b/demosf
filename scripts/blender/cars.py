@@ -110,7 +110,7 @@ def build(name, c, lod):
         elif kind == 'tail': recess(bag, P, F, N, .004, TAIL, (1, 1, 1))
         elif kind == 'lamp':
             if not fine: recess(bag, P, F, N, .004 if lod < 2 else 0, HEAD, (.7, .7, .72)); continue
-            recess(bag, P, F, N, .060, CHROME, (.62, .63, .65), CHROME, (.75, .76, .78)); bag.add(P - N * .003, F, LENS); cx = np.mean([p[0] for p in poly]); cy = np.mean([p[1] for p in poly]); s = np.sign(cx)
+            recess(bag, P, F, N, .060, HEAD, (.40, .41, .43), HEAD, (.30, .31, .33)); bag.add(P - N * .003, F, LENS); cx = np.mean([p[0] for p in poly]); cy = np.mean([p[1] for p in poly]); s = np.sign(cx)
             for dx, r, kk in ((-.085, .048, HEAD), (.05, .042, HEAD)): x = cx + s * dx; near = P[np.argmin(np.hypot(P[:, 0] - x, P[:, 1] - cy))]; bag.ring(x, cy + dx * .12, near[2] + .028, r + .008, .008, 0, CHROME, (.75, .76, .78), 14, 5); bag.ball(x, cy + dx * .12, near[2] + .050, r, r, .020, kk, (1, 1, 1), 7)
             x = cx + s * .16; near = P[np.argmin(np.hypot(P[:, 0] - x, P[:, 1] - cy))]; bag.ball(x, cy + .02, near[2] + .04, .026, .030, .018, AMBER, (1, 1, 1), 6)
         else:
@@ -124,8 +124,8 @@ def build(name, c, lod):
     if fine: m = body.modifiers.new('d', 'DECIMATE'); m.ratio = .50; bpy.context.view_layer.update(); body = bpy.data.objects.new('d', bpy.data.meshes.new_from_object(body.evaluated_get(bpy.context.evaluated_depsgraph_get())))
     P, F = surface(body.data, 0); bag.add(P, F, PAINT)
     def spot(y, d): # where a number plate rests: height, depth, lean
-        hit = lambda h, x: H.ray_cast((x, h, d * (hz + 1)), (0, 0, -d))[1][2] * d; E = [e / 100 for e in range(-7, 8)]; D = [max(hit(y + e, x) for x in (0, .13, .25)) for e in E]; k = max(-.3, min(.3, float(np.polyfit(E, D, 1)[0]))); return [round(y, 4), round(d * (max(q - k * e for q, e in zip(D, E)) + .006), 4), round(-math.atan(k), 3)]
-    info[name] = dict({k: c[k] for k in ('L', 'W', 'H', 'R', 'ax', 'cab', 'wb', 'wt')}, lift=lift, clad=c.get('clad', 0), boxy=old, pil=[k1, k2], front=spot((.455 if not old else .40) + lift, -1), back=spot(c['plate'] + (.12 if not old else .10), 1), mirror=[round(float(T(z0 + .36)), 3), round(z0 + .36, 3)], handles=[[round(float(H.ray_cast((2, float(T(z)) - .125, z), (-1, 0, 0))[1][0]), 3), round(float(T(z)) - .125, 3), round(z, 3)] for z in (lerp(z0, z1, k1) - .13, min(lerp(z0, z1, k2) - .10, c['ax'][1] - .16))])
+        out = BVHTree.FromPolygons([v.co[:] for v in body.data.vertices], [tuple(p.vertices) for p in body.data.polygons]); hit = lambda h, x: max([H.ray_cast((x, h, d * (hz + 1)), (0, 0, -d))[1][2] * d] + [q[2] * d for q in [out.ray_cast((x, h, d * (hz + 1)), (0, 0, -d))[0]] if q]); E = [e / 100 for e in range(-7, 8)]; D = [max(hit(y + e, x) for x in (0, .09, .18, .265, -.265)) for e in E]; k = max(-.3, min(.3, float(np.polyfit(E, D, 1)[0]))); return [round(y, 4), round(d * (max(q - k * e for q, e in zip(D, E)) + .006), 4), round(-math.atan(k), 3)]
+    if not lod: info[name] = dict({k: c[k] for k in ('L', 'W', 'H', 'R', 'ax', 'cab', 'wb', 'wt')}, lift=lift, clad=c.get('clad', 0), boxy=old, pil=[k1, k2], front=spot((.455 if not old else .40) + lift, -1), back=spot(c['plate'] + (.12 if not old else .10), 1), mirror=[round(float(T(z0 + .36)), 3), round(z0 + .36, 3)], handles=[[round(float(H.ray_cast((2, float(T(z)) - .125, z), (-1, 0, 0))[1][0]), 3), round(float(T(z)) - .125, 3), round(z, 3)] for z in (lerp(z0, z1, k1) - .13, min(lerp(z0, z1, k2) - .10, c['ax'][1] - .16))])
     # ---- inside
     if fine: inside(bag, c, T, k1, lift, z0, z1, hz)
     return finish(bag, lod, true_normal)
@@ -156,7 +156,7 @@ head, info, blob = {}, {}, b''
 def pack(name, P, N, K, C):
     global blob
     T = K[::3]; rank = np.where(np.isin(T, (SKIN, SHIRT)), 0, np.where(np.isin(T, (GLASS, LENS)), 2, 1)); o = np.argsort(rank, kind='stable'); o = (o[:, None] * 3 + np.arange(3)).ravel(); P, N, K, C = P[o], N[o], K[o], C[o] # driver, body, glass
-    S = np.abs(P).max() / 32000; row = np.concatenate([np.round(P / S), np.round(N * 63), K[:, None], np.round(np.clip(C, 0, 1) * 255)], 1).astype(int); u, first, inv = np.unique(row, axis=0, return_index=True, return_inverse=True); inv = inv.reshape(-1); order = np.argsort(first); rank = np.empty_like(order); rank[order] = np.arange(len(order)); u = u[order]; I = rank[inv].reshape(-1, 3); n = len(u); assert n < 65536
+    S = np.abs(P).max() / 32000; row = np.concatenate([np.round(P / S), np.round(N * 63), K[:, None], np.round(np.clip(C, 0, 1) * 255)], 1).astype(int); u, first, inv = np.unique(row, axis=0, return_index=True, return_inverse=True); inv = inv.reshape(-1); order = np.argsort(first); place = np.empty_like(order); place[order] = np.arange(len(order)); u = u[order]; I = place[inv].reshape(-1, 3); n = len(u); assert n < 65536
     b = np.concatenate([u[:, :3], np.zeros((n, 1), int)], 1).astype('<i2').tobytes() + np.concatenate([u[:, 3:6], np.zeros((n, 1), int)], 1).astype('i1').tobytes() + np.concatenate([u[:, 7:10], u[:, 6:7]], 1).astype('u1').tobytes() + I.astype('<u2').tobytes(); b += b'\0' * (-len(b) % 4); head[name] = [len(blob), n, I.size, float(S), int((rank == 0).sum()) * 3, int((rank == 2).sum()) * 3]; blob += b; print(name, n, 'points', len(I), 'triangles', {int(k): int((K[::3] == k).sum()) for k in np.unique(K)}, flush=True)
 if __name__ == '__main__':
     out = sys.argv[1]; shot = sys.argv[2] if len(sys.argv) > 2 else None; names = sys.argv[3:] or list(MODELS)

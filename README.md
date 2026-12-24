@@ -39,7 +39,7 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 | `scripts/infill.mjs` | houses along the street fronts the map leaves empty; run after `build_city.py` |
 | `scripts/scans.py` | walls, roads, paving, sand, grass and bark from scanned surfaces; run after `build_textures.py` |
 | `scripts/build_textures.py`, `scripts/people.sh` | pictures and people in `assets/` |
-| `scripts/blender/` | models made in Blender (`pip install bpy pymeshlab scipy scikit-image`): `cars.py`, `facades.py`, `clutter.py`, `tailor.py` (clothes sewn round each body and simulated while it walks), `cloth.py` (the rider's clothes in the wind) |
+| `scripts/blender/` | models made in Blender (`pip install bpy pymeshlab scipy scikit-image`): `cars.py`, `moped.py`, `facades.py`, `clutter.py`, `tailor.py` (clothes sewn round each body and simulated while it walks), `cloth.py` (the rider's clothes in the wind) |
 | `scripts/check.mjs` | browser tests: `node scripts/check.mjs [screenshot folder] [test names]` (needs Playwright) |
 
 To rebuild the map: `pip install pyarrow shapely`, run `fetch_layer.py <theme> <type> <folder>/<type>.parquet` for `buildings building`, `transportation segment`, `base water`, `base land`, `base land_use`, `base infrastructure`, then `build_city.py <folder>`.

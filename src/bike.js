@@ -84,7 +84,7 @@ export class Bike {
     const [x0, z0, x1, z1] = this.city.bounds; this.x = Math.max(x0 + 40, Math.min(x1 - 40, this.x)); this.z = Math.max(z0 + 40, Math.min(z1 - 40, this.z));
     this.dist += Math.abs(v) * dt; this.v = v; this.spin -= v * dt / .335; this.pedal = go > 0 && v > -.1; if (this.pedal) this.crank -= Math.max(1.5, v * 1.05) * dt; this.bump *= Math.exp(-dt * 6); this.clock += dt; this.brake += ((go < 0 && v > .1 ? 1 : 0) - this.brake) * (1 - Math.exp(-dt * 12)); this.pose(dt);
   }
-  collide(R = .42) { // returns how head-on the contact was, 0 to 1
+  collide(R = .42) { if (this.onFoot) return 0; // returns how head-on the contact was, 0 to 1
     let hit = 0; for (let k = 0; k < 2; k++) { let best = null, D = 0; this.city.solid.near(this.x, this.z, 1.6, s => { const c = closest(this.x, this.z, s[0], s[1], s[2], s[3]), p = R + s[4] - c.d; if (p > D) { D = p; best = c; } }); if (!best) break; const nx = (this.x - best.x) / (best.d || 1), nz = (this.z - best.z) / (best.d || 1); this.x += nx * D; this.z += nz * D; hit = Math.max(hit, Math.abs(nx * Math.sin(this.yaw) - nz * Math.cos(this.yaw))); } return hit;
   }
   pose(dt = 0) {

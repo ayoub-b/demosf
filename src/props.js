@@ -1,6 +1,6 @@
 // Palms, trees, lamps, signals, bus stops and parked cars.
 import * as THREE from 'three';
-import { Shape, Scatter, paint, due, rest } from './kit.js';
+import { grab, Shape, Scatter, paint, due, rest } from './kit.js';
 import { seeded, Grid, closest, insideRings } from './city.js';
 import { Kerbs } from './kerbs.js';
 import { leafMat, barkMat, fronds, palmTrunk, ficus, ficusTrunk, hedge } from './plants.js';
@@ -46,7 +46,7 @@ export async function buildProps(scene, city, time, night, marks, cafes = []) {
   const stop = new Shape().box(3.6, .1, 1.5, { at: [0, 2.5, 0], color: '#23486f' }).box(3.4, 1.9, .05, { at: [0, 1.4, .65], color: '#a9c0c6' }).box(2.6, .08, .45, { at: [0, .5, .35], color: '#8a6a45' }).cyl(.05, .05, 2.5, 6, { at: [-1.7, 1.25, .6], color: '#333' }).cyl(.05, .05, 2.5, 6, { at: [1.7, 1.25, .6], color: '#333' }).build();
   const beside = (l, out) => l.map(([x, z]) => { const s = city.nearestStreet(x, z, e => e.kind <= 3, 40); if (!s) return null; const p = s.edge.path.at(s.s), k = (x - p.x) * -p.dz + (z - p.z) * p.dx >= 0 ? 1 : -1, o = (s.edge.w / 2 + out) * k; return { x: p.x - p.dz * o, z: p.z + p.dx * o, yaw: Math.atan2(p.dz * k, p.dx * k) }; }).filter(t => t && clear(t.x, t.z, .3));
   const covered = cars.filter((_, i) => i % 19 === 7); for (const c of covered) cars.splice(cars.indexOf(c), 1);
-  await rest(); await carsReady; const models = []; for (const [k, shape, tx] of FLEET) { const g = []; for (const i of [0, 1, 2]) { g.push(carShape(shape, i, tx, true)); if (due()) await rest(); } models.push([k, g]); }
+  await rest(); await Promise.all([carsReady, mopedsReady]); const models = []; for (const [k, shape, tx] of FLEET) { const g = []; for (const i of [0, 1, 2]) { g.push(carShape(shape, i, tx, true)); if (due()) await rest(); } models.push([k, g]); }
   const S = (i, g, m, o) => new Scatter(scene, i, g, m, o), list = [
     S(palms, fronds(52, 7, 8), leaf, { max: 60, cap: 120, shadow: true, step: 8 }), S(palms, fronds(34, 4, 8, 1.15), leaf, { min: 60, max: 240, cap: 900, shadow: true }), S(palms, fronds(17, 3, 8, 1.7), leaf, { min: 240, max: 1500, cap: 3500 }), S(palms, palmTrunk(8, 14), scars, { max: 150, cap: 600, shadow: true }), S(palms, palmTrunk(8, 5), scars, { min: 150, max: 1100, cap: 3000 }),
     S(talls, fronds(44, 5, 13, 1, .62), leaf, { max: 60, cap: 120, shadow: true, step: 8 }), S(talls, fronds(30, 3, 13, 1.2, .62), leaf, { min: 60, max: 240, cap: 900, shadow: true }), S(talls, fronds(14, 2, 13, 1.8, .62), leaf, { min: 240, max: 1500, cap: 3000 }), S(talls, palmTrunk(13, 10, .62), bark, { max: 150, cap: 500, shadow: true }), S(talls, palmTrunk(13, 5, .62), bark, { min: 150, max: 1100, cap: 2500 }),
@@ -62,14 +62,34 @@ export async function buildProps(scene, city, time, night, marks, cafes = []) {
     for (let s = 10 + q() * 40; s < e.len - 9; s += 45 + q() * 70) { const p = e.path.at(s), k = q() < .5 ? 1 : -1, o = (e.w / 2 + .75) * k, x = p.x - p.dz * o, z = p.z + p.dx * o; if (q() < .6 && clear(x, z, 1) && !near(x, z, e) && !track(x, z) && city.open(x, z, x, z, .35)) clutter.byKerb(x, z, Math.atan2(p.dz * k, -p.dx * k)); }
     for (let s = q() * 40; s < e.len - 6; s += 50 + q() * 40) { const p = e.path.at(s), o = (q() - .5) * e.w * .5; if (!track(p.x - p.dz * o, p.z + p.dx * o)) clutter.put('lid', p.x - p.dz * o, p.z + p.dx * o, q() * 6, { y: .035 }); } }
   for (const t of cafes) clutter.cafe(t); for (const c of covered) clutter.put('car', c.x, c.z, c.yaw, { color: ['#ffffff', '#cfd3d8', '#b9a88c'][Math.floor(clutter.r() * 3)] });
-  const street = buildStreet(scene, city, time, lamps, clutter); list.push(await clutter.build(scene)); list.push(...street.scatters, ...tramway.scatters, S(mopeds, mopedShape(true), paint({ roughness: .4, metalness: .15, side: THREE.DoubleSide }), { max: 95, cap: 160, shadow: true, step: 6 })); return { clutter: clutter.list, parked: cars, wires: tramway.wires, carts: street.carts, benches, shiny: list.flatMap(l => l.mesh.material).filter(m => m.userData.u), scatters: list, light: () => { headM.emissiveIntensity = night.value * 5; } };
+  const mm = mopedMat(), street = buildStreet(scene, city, time, lamps, clutter); list.push(await clutter.build(scene)); list.push(...street.scatters, ...tramway.scatters, S(mopeds, mopedShape(0), mm, { max: 13, cap: 24, shadow: true, step: 3 }), S(mopeds, mopedShape(1), mm, { min: 13, max: 95, cap: 160, shadow: true, step: 3 })); return { clutter: clutter.list, parked: cars, wires: tramway.wires, carts: street.carts, benches, shiny: list.flatMap(l => l.mesh.material).filter(m => m.userData.u), scatters: list, light: () => { headM.emissiveIntensity = night.value * 5; } };
 }
 /** A step-through moped, as they lean along every pavement. The panels take the instance colour. */
-export function mopedShape(stand) {
-  const s = new Shape(), k = '#15171a', m = '#8d9194'; for (const z of [-.62, .60]) { s.torus(.235, .05, { at: [0, .28, z], rot: [0, Math.PI / 2, 0], color: k }, 8, 22).torus(.19, .012, { at: [0, .28, z], rot: [0, Math.PI / 2, 0], color: m }, 5, 20).cyl(.05, .05, .11, 10, { at: [0, .28, z], rot: [0, 0, Math.PI / 2], color: m }); for (let i = 0; i < 6; i++) s.box(.012, .40, .012, { at: [0, .28, z], rot: [i * Math.PI / 6, 0, 0], color: m }); }
-  s.tube([[0, .98, -.40], [0, .62, -.52]], .024, { color: m }).tube([[.055, .66, -.50], [.055, .28, -.62]], .02, { color: m }).tube([[-.055, .66, -.50], [-.055, .28, -.62]], .02, { color: m }).add(new THREE.TorusGeometry(.29, .055, 5, 12, 1.9), { at: [0, .28, -.62], rot: [0, Math.PI / 2, 0], tint: 1 });
-  s.box(.30, .50, .035, { at: [0, .60, -.42], rot: [-.24, 0, 0], tint: 1 }).box(.24, .035, .42, { at: [0, .335, -.14], color: k }).box(.20, .22, .62, { at: [0, .50, .34], rot: [-.08, 0, 0], tint: 1 }).ball(.13, { at: [0, .56, .60], scale: [.8, .8, 1.4], tint: 1 }).box(.22, .08, .56, { at: [0, .70, .26], color: '#1d1b1a' }).ball(.11, { at: [0, .70, .54], scale: [1, .4, 1], color: '#1d1b1a' }).box(.17, .22, .34, { at: [0, .30, .22], color: '#55585b' }).cyl(.035, .045, .5, 9, { at: [.13, .24, .56], rot: [Math.PI / 2, 0, 0], color: m });
-  s.tube([[-.33, 1.0, -.26], [-.12, 1.03, -.38], [.12, 1.03, -.38], [.33, 1.0, -.26]], .014, { color: k }).ball(.085, { at: [0, .93, -.45], color: '#e8e6da' }).ball(.09, { at: [0, .93, -.43], tint: 1 }).box(.10, .05, .03, { at: [0, .62, .79], color: '#a01712' }).box(.17, .11, .01, { at: [0, .47, .80], color: '#e9e7df' }); for (const x of [-1, 1]) s.tube([[x * .2, 1.03, -.36], [x * .26, 1.17, -.34]], .007, { color: k }).ball(.045, { at: [x * .26, 1.19, -.34], scale: [1, .8, .3], color: k }); if (stand) s.box(.02, .3, .03, { at: [-.14, .14, .1], rot: [0, 0, -.5], color: k }); return s.build();
+/** The moped, modelled by scripts/blender/moped.py: whole, and simpler for further away. */
+const MOPED = {};
+export const mopedsReady = (async () => {
+  const b = await (await grab(new URL('../assets/moped.bin', import.meta.url).href)).arrayBuffer(), n = new Uint32Array(b, 0, 1)[0], h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
+  for (const [k, [o, N, I, s]] of Object.entries(h)) {
+    const a = 4 + n + o, q = new Int16Array(b, a, N * 4), nr = new Int8Array(b, a + N * 8, N * 4), c = new Uint8Array(b, a + N * 12, N * 4), P = new Float32Array(N * 3), D = new Int8Array(N * 4), C = new Uint8Array(N * 3), T = new Uint8Array(N); for (let i = 0; i < N; i++) { for (let j = 0; j < 3; j++) { P[i * 3 + j] = q[i * 4 + j] * s; D[i * 4 + j] = nr[i * 4 + j]; C[i * 3 + j] = c[i * 4 + j]; } T[i] = c[i * 4 + 3]; }
+    const g = MOPED[k] = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(D, 4, true)); g.setAttribute('color', new THREE.BufferAttribute(C, 3, true)); g.setAttribute('aTint', new THREE.BufferAttribute(T, 1, true)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(b, a + N * 16, I), 1));
+  }
+})(); mopedsReady.catch(() => {});
+export function mopedShape(lod) { const a = MOPED['moped' + lod], g = new THREE.BufferGeometry(); for (const k in a.attributes) g.setAttribute(k, a.attributes[k]); return g.setIndex(a.index); }
+/** Enamel, bright steel and rubber told apart by their own colour; road dust low down. */
+export function mopedMat() {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5, metalness: 0, side: THREE.DoubleSide });
+  m.onBeforeCompile = s => {
+    s.vertexShader = 'attribute float aTint;varying vec4 vPart;\n' + s.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+      #ifdef USE_INSTANCING_COLOR
+        vColor.rgb=mix(color.rgb,instanceColor.rgb*color.rgb,aTint);
+      #endif
+      vPart=vec4(position,aTint);`);
+    s.fragmentShader = 'varying vec4 vPart;\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      float pale=max(vColor.r,max(vColor.g,vColor.b)),grey=1.-smoothstep(.02,.12,(pale-min(vColor.r,min(vColor.g,vColor.b)))/max(pale,.01)),steel=grey*(1.-vPart.w)*smoothstep(.12,.28,pale);
+      float dust=smoothstep(.55,.02,vPart.y)*(.35+.65*fract(sin(dot(floor(vPart.xyz*90.),vec3(12.9,78.2,37.7)))*43758.5));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.21,.17,.125),dust*.38);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(mix(.62,.26,vPart.w),.24,steel)+dust*.3;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=steel*.9*(1.-dust*.5);');
+  };
+  return m;
 }
 /** An open helmet with its peak; the middle is the middle of the head. */
 export function helmet() { return new Shape().add(new THREE.SphereGeometry(.142, 18, 10, 0, 6.2832, 0, 1.5), { at: [0, .03, 0], scale: [.92, 1.04, 1.1], tint: 1 }).add(new THREE.CylinderGeometry(.142, .132, .11, 16, 1, true, .95 - Math.PI / 2 - .35, 4.0 + .5), { at: [0, -.015, 0], rot: [0, Math.PI / 2 - .05, 0], scale: [.92, 1, 1.1], tint: 1 }).torus(.142, .008, { at: [0, .038, 0], rot: [Math.PI / 2, 0, 0], scale: [.92, 1.1, 1], color: '#17181a' }, 5, 20).box(.17, .012, .07, { at: [0, .055, -.165], rot: [.18, 0, 0], color: '#17181a' }).build(); }

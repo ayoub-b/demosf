@@ -131,9 +131,9 @@ void vehicle(inout vec3 c){
       #endif
     }else if(k<11.5){R_=.04;M_=0.;C_=0.;c=vec3(.03);A_=.05;float rib=step(.86,fract(ax*30.));A_+=rib*.10*uCab.w;}
     else if(k<12.5){float w=fract(vP.y*34.);c=mix(vec3(.20,.002,.002),vec3(.09,.001,.001),step(.5,w));C_=.3;float rev=bnd(vP.y,uStyle.w-.02,uStyle.w+.04)*step(ax,hw*.86);c=mix(c,vec3(.42,.39,.37),rev);R_=.08;E_=vec3(1.,.04,.02)*(uNight*1.5+.02)*(1.-rev)*(.6+.4*w);}
-    else if(k<13.5){c=vec3(.80,.83,.86);R_=.08;
+    else if(k<13.5){float bulb=step(.6,vN.g);c=mix(vN*(.8+.35*sin(vP.x*260.)),vec3(.80,.83,.86),bulb);R_=mix(.34,.08,bulb);
       #ifdef SEE
-        M_=.45;E_=vec3(1.,.94,.80)*uNight*7.;
+        M_=mix(.25,.45,bulb);E_=vec3(1.,.94,.80)*uNight*mix(1.1,7.,bulb);
       #else
         M_=.2;c*=.6;E_=vec3(1.,.94,.80)*uNight*3.;
       #endif
