@@ -18,7 +18,7 @@ export class UI {
   progress(f) { $('bar').style.width = Math.round(f * 100) + '%'; }
   /** Nothing is written while the first pictures are drawn behind the title. */
   ready() { $('loading').hidden = true; $('modes').hidden = false; if (!this.touch) $('modes').firstChild.focus(); }
-  fail(m, again) { const l = $('loadText'); l.textContent = m + ' '; const b = document.createElement('button'); b.className = 'link'; b.textContent = again; b.onclick = () => location.reload(); l.append(b); b.focus(); }
+  fail(m, again, go = () => location.reload()) { const l = $('loadText'); l.textContent = m + ' '; const b = document.createElement('button'); b.className = 'link'; b.textContent = again; b.onclick = go; l.append(b); b.focus(); }
   title(on) { $('title').hidden = !on; $('langs').hidden = !on; if (on) $('hud')?.remove(); else this.hud(); }
   hud() {
     if ($('hud')) return; const t = this.t; el(`<div id="hud"><div id="where"><canvas id="mini" role="button" aria-label="${t.map}"></canvas><div id="speed" dir="ltr"><span>0</span><small>km/h</small><i id="breath"><b></b></i></div><div id="street" class="plaque" style="opacity:0"><b lang="ar" dir="rtl"></b><span lang="fr" dir="ltr"></span></div></div><div id="tools">${this.touch ? `<button class="tool eye" id="bEye" aria-label="${t.camera}">${ICON('<path d="M4 9h4l2-3h6l2 3h4v11H4z"/><circle cx="13" cy="14" r="4"/>')}</button>` : ''}<button class="tool" id="bMap"></button><button class="tool" id="bMenu">${t.menu}</button></div><div id="job" hidden></div><div id="says"></div><div id="air"></div><div id="toast" class="plaque" role="status"></div><div id="note" role="status"></div><button id="stop" hidden></button>${this.touch ? this.pads() : ''}</div>`);

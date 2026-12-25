@@ -1,11 +1,12 @@
 // Materials made from pictures: colour with roughness in its alpha, and a normal map. Texture coordinates are in metres.
 import * as THREE from 'three';
 import { grab } from './kit.js';
-const SMALL = matchMedia('(pointer:coarse)').matches; // phones get pictures of half the size: a quarter of the memory
+import { PHONE, THRIFT } from './device.js';
+const SIDE = [PHONE ? 1024 : 0, 512, 256][THRIFT]; // phones get pictures of half the size: a quarter of the memory
 const cache = new Map(); export const waiting = [], later = [];
 const at = f => new URL('../assets/' + f, import.meta.url).href, OPT = { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 /** Decodes a picture away from the main thread. */
-export async function bitmap(file, flip = true) { const r = await grab(at(file)), b = await r.blob(), half = SMALL && !file.startsWith('small/') && !file.startsWith('people/') ? { resizeWidth: 1024, resizeQuality: 'high' } : {}; return createImageBitmap(b, flip ? { ...OPT, ...half } : { ...OPT, imageOrientation: 'none' }).catch(() => new Promise((y, n) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); if (flip) { g.translate(0, i.height); g.scale(1, -1); } g.drawImage(i, 0, 0); y(c); }; i.onerror = n; i.src = URL.createObjectURL(b); })); }
+export async function bitmap(file, flip = true) { const r = await grab(at(file)), b = await r.blob(), half = SIDE && !file.startsWith('small/') && !file.startsWith('people/rider') && file !== 'sky.webp' ? { resizeWidth: file.startsWith('people/') ? SIDE * .75 : SIDE, resizeQuality: 'high' } : {}; return createImageBitmap(b, flip ? { ...OPT, ...half } : { ...OPT, ...half, imageOrientation: 'none' }).catch(() => new Promise((y, n) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); const k = half.resizeWidth ? Math.min(1, half.resizeWidth / i.width) : 1; c.width = i.width * k; c.height = i.height * k; const g = c.getContext('2d'); if (flip) { g.translate(0, c.height); g.scale(1, -1); } g.drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(i.src); y(c); }; i.onerror = n; i.src = URL.createObjectURL(b); })); }
 export function fill(t, img) { t.flipY = false; t.dispose(); t.image = img; t.needsUpdate = true; }
 /** A picture that appears small at once and is replaced by the full one later. */
 export function picture(file, srgb) {

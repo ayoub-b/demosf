@@ -20,6 +20,12 @@ export function closest(x, z, x1, z1, x2, z2) {
   const px = x1 + dx * t, pz = z1 + dz * t; return { x: px, z: pz, t, d: Math.hypot(x - px, z - pz) };
 }
 
+/** Just the distance, leaving nothing behind in memory: this is asked millions of times. */
+export function apart(x, z, x1, z1, x2, z2) {
+  const dx = x2 - x1, dz = z2 - z1, l = dx * dx + dz * dz; let t = l ? ((x - x1) * dx + (z - z1) * dz) / l : 0; if (t < 0) t = 0; else if (t > 1) t = 1;
+  const a = x - x1 - dx * t, b = z - z1 - dz * t; return Math.sqrt(a * a + b * b);
+}
+
 export function insideRings(x, z, rings) {
   let c = false;
   for (const r of rings) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < (r[j] - r[i]) * (z - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) c = !c;
@@ -36,9 +42,9 @@ export class Path {
     out.dx = (p[i + 2] - p[i]) / l; out.dz = (p[i + 3] - p[i + 1]) / l; out.x = p[i] + (p[i + 2] - p[i]) * t; out.z = p[i + 1] + (p[i + 3] - p[i + 1]) * t; return out;
   }
   project(x, z, from = 0, to = Infinity) {
-    let best = { d: Infinity, s: 0 }; const p = this.pts;
-    for (let i = 0; i < this.cum.length - 1; i++) { if (this.cum[i + 1] < from || this.cum[i] > to) continue; const c = closest(x, z, p[i * 2], p[i * 2 + 1], p[i * 2 + 2], p[i * 2 + 3]); if (c.d < best.d) best = { ...c, s: this.cum[i] + c.t * (this.cum[i + 1] - this.cum[i]) }; }
-    return best;
+    let bd = Infinity, bi = -1; const p = this.pts, cum = this.cum;
+    for (let i = 0; i < cum.length - 1; i++) { if (cum[i + 1] < from || cum[i] > to) continue; const d = apart(x, z, p[i * 2], p[i * 2 + 1], p[i * 2 + 2], p[i * 2 + 3]); if (d < bd) { bd = d; bi = i; } }
+    if (bi < 0) return { d: Infinity, s: 0 }; const c = closest(x, z, p[bi * 2], p[bi * 2 + 1], p[bi * 2 + 2], p[bi * 2 + 3]); c.s = cum[bi] + c.t * (cum[bi + 1] - cum[bi]); return c;
   }
 }
 
@@ -90,18 +96,18 @@ export class City {
   /** Would something r metres thick standing from (x1, z1) to (x2, z2) leave every street open? foot: half the width kept on footways; lanes: also on roads that the map draws over the tracks. */
   open(x1, z1, x2 = x1, z2 = z1, r = .2, foot = 1.6, lanes = false) {
     const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / .8)); let ok = true;
-    for (let i = 0; i <= n && ok; i++) { const x = x1 + (x2 - x1) * i / n, z = z1 + (z2 - z1) * i / n; this.streets.near(x, z, 9, ([e, k]) => { if (ok && e.kind <= 6 && closest(x, z, e.pts[k - 2], e.pts[k - 1], e.pts[k], e.pts[k + 1]).d < (e.kind < 5 && !lanes ? e.w / 2 : Math.min(e.w / 2, foot)) + r + .12) ok = false; }); }
+    for (let i = 0; i <= n && ok; i++) { const x = x1 + (x2 - x1) * i / n, z = z1 + (z2 - z1) * i / n; this.streets.near(x, z, 9, q => { const e = q[0], k = q[1]; if (ok && e.kind <= 6 && apart(x, z, e.pts[k - 2], e.pts[k - 1], e.pts[k], e.pts[k + 1]) < (e.kind < 5 && !lanes ? e.w / 2 : Math.min(e.w / 2, foot)) + r + .12) ok = false; }); }
     return ok;
   }
   /** Is there a tram line within r? */
-  railed(x, z, r) { let hit = false; this.lines.near(x, z, r, q => { hit ||= closest(x, z, q[0], q[1], q[2], q[3]).d < r; }); return hit; }
+  railed(x, z, r) { let hit = false; this.lines.near(x, z, r, q => { hit ||= apart(x, z, q[0], q[1], q[2], q[3]) < r; }); return hit; }
   /** Distance to the nearest wall, up to r. */
-  clearance(x, z, r) { let d = r; this.solid.near(x, z, r, s => { d = Math.min(d, closest(x, z, s[0], s[1], s[2], s[3]).d - s[4]); }); return d; }
+  clearance(x, z, r) { let d = r; this.solid.near(x, z, r, s => { d = Math.min(d, apart(x, z, s[0], s[1], s[2], s[3]) - s[4]); }); return d; }
   nearestStreet(x, z, ok = () => true, max = 400) {
     for (let r = 30; r <= max; r *= 2) {
-      let best = null;
-      this.streets.near(x, z, r, ([e, i]) => { if (!this.main[e.a] || !ok(e)) return; const c = closest(x, z, e.pts[i - 2], e.pts[i - 1], e.pts[i], e.pts[i + 1]); if (!best || c.d < best.d) best = { ...c, edge: e, s: e.path.cum[i / 2 - 1] + c.t * (e.path.cum[i / 2] - e.path.cum[i / 2 - 1]) }; });
-      if (best && best.d <= r) return best;
+      let bd = Infinity, be = null, bi = 0;
+      this.streets.near(x, z, r, q => { const e = q[0], i = q[1]; if (!this.main[e.a] || !ok(e)) return; const d = apart(x, z, e.pts[i - 2], e.pts[i - 1], e.pts[i], e.pts[i + 1]); if (d < bd) { bd = d; be = e; bi = i; } });
+      if (be && bd <= r) { const p = be.pts, c = closest(x, z, p[bi - 2], p[bi - 1], p[bi], p[bi + 1]), u = be.path.cum; c.edge = be; c.s = u[bi / 2 - 1] + c.t * (u[bi / 2] - u[bi / 2 - 1]); return c; }
     }
     return null;
   }

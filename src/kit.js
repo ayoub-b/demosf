@@ -74,27 +74,38 @@ export function paint({ move = '', uniforms = {}, types = {}, vary = '', lit = '
   m.customProgramCacheKey = () => 'paint' + move + lit; return m;
 }
 
-/** Many copies of one thing, of which only those near the camera are drawn. items: {x,z,y?,yaw?,s?,color?} */
+/** Copies packed tight: seven numbers each, sorted by square of the city, with the [first, last] of every square. */
+export class Pack {
+  constructor(items, cell = 60) {
+    const key = t => Math.floor(t.x / cell) * 4096 + Math.floor(t.z / cell), n = items.length, K = new Float64Array(n), O = new Uint32Array(n); for (let i = 0; i < n; i++) { K[i] = key(items[i]); O[i] = i; } O.sort((a, b) => K[a] - K[b]); this.n = n; this.cell = cell;
+    const d = this.data = new Float32Array(n * 7), col = this.tint = items[0]?.color ? new Uint8Array(n * 3) : null, B = this.box = [1e9, 1e9, -1e9, -1e9]; this.cells = new Map();
+    for (let i = 0; i < n; i++) { const o = O[i], t = items[o], s = t.s || 1, q = i * 7; d[q] = t.x; d[q + 1] = t.y || 0; d[q + 2] = t.z; d[q + 3] = t.yaw || 0; d[q + 4] = s; d[q + 5] = t.sy || s; d[q + 6] = t.sz || s; if (col) { col[i * 3] = Math.min(255, Math.sqrt(t.color.r) * 255 + .5); col[i * 3 + 1] = Math.min(255, Math.sqrt(t.color.g) * 255 + .5); col[i * 3 + 2] = Math.min(255, Math.sqrt(t.color.b) * 255 + .5); } if (t.x < B[0]) B[0] = t.x; if (t.z < B[1]) B[1] = t.z; if (t.x > B[2]) B[2] = t.x; if (t.z > B[3]) B[3] = t.z; const c = this.cells.get(K[o]); if (c) c[1] = i + 1; else this.cells.set(K[o], [i, i + 1]); }
+  }
+  static of(items, cell) { let m = packs.get(items); if (!m) packs.set(items, m = {}); return m[cell] ||= new Pack(items, cell); }
+}
+const packs = new WeakMap(), SQ = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2);
+/** Many copies of one thing, of which only those near the camera are drawn. items: {x,z,y?,yaw?,s?,color?}, or 'live' when they come and go by the square (load, drop). */
 export class Scatter {
   constructor(scene, items, geo, mat, { min = 0, max = 300, cap = 4000, shadow = false, cast = 64, cell = 60, step = 18 } = {}) {
-    Object.assign(this, { min, max, step, cell, cast }); const key = t => Math.floor(t.x / cell) * 4096 + Math.floor(t.z / cell), n = items.length, K = new Float64Array(n), O = Array.from({ length: n }, (_, i) => i); for (let i = 0; i < n; i++) K[i] = key(items[i]); O.sort((a, b) => K[a] - K[b]);
-    // seven numbers a copy, gathered by square of the city: [first, last] for each square
-    const d = this.data = new Float32Array(n * 7), col = items[0]?.color ? this.tint = new Float32Array(n * 3) : null; this.cells = new Map(); O.forEach((o, i) => { const t = items[o], s = t.s || 1; d.set([t.x, t.y || 0, t.z, t.yaw || 0, s, t.sy || s, t.sz || s], i * 7); if (col) col.set([t.color.r, t.color.g, t.color.b], i * 3); const c = this.cells.get(K[o]); if (c) c[1] = i + 1; else this.cells.set(K[o], [i, i + 1]); });
-    this.cap = Math.min(cap, n); this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, this.cap)); this.mesh.frustumCulled = false; this.mesh.castShadow = shadow; this.mesh.receiveShadow = shadow; this.mesh.count = 0; this.mesh.renderOrder = 10;
-    if (items[0]?.color) this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+    Object.assign(this, { min, max, step, cell, cast }); const live = items === 'live', P = live ? null : Pack.of(items, cell), col = live || !!P.tint; this.packs = new Map(live ? [] : [[0, P]]); this.live = live;
+    this.cap = live ? cap : Math.min(cap, P.n); this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, this.cap)); this.mesh.frustumCulled = false; this.mesh.castShadow = shadow; this.mesh.receiveShadow = shadow; this.mesh.count = 0; this.mesh.renderOrder = 10;
+    if (col) this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     // only the copies close enough to matter are drawn into the shadow map; update() puts those first
     const m = this.mesh; let all = 0; this.all = 0; m.onBeforeShadow = () => { all = m.count; m.count = this.short ? this.all : Math.min(all, this.close); }; m.onAfterShadow = () => { m.count = all; }; this.close = 0;
     scene.add(this.mesh); this.last = null;
   }
+  load(k, pack) { this.packs.set(k, pack); this.last = null; }
+  drop(k) { if (this.packs.delete(k)) this.last = null; }
   /** yaw: where the camera looks; half: half its width of view. Copies behind it are left out unless they are near enough to throw a shadow. */
   update(x, z, force, yaw = null, half = 1) {
     const L = this.last; if (!force && L && Math.hypot(x - L[0], z - L[1]) < this.step && (yaw === null || L[2] !== null && Math.abs(Math.atan2(Math.sin(yaw - L[2]), Math.cos(yaw - L[2]))) < .2)) return false; if (L) { L[0] = x; L[1] = z; L[2] = yaw; } else this.last = [x, z, yaw];
-    const c = this.cell, K = Scatter.reach, r = this.max * K, lo = this.min * K, e = this.mesh.instanceMatrix.array, col = this.mesh.instanceColor?.array, D7 = this.data, tint = this.tint, S = this.mesh.castShadow ? this.cast : 30, C = c * .71, short = this.short = r <= S && yaw !== null, fx = short ? Math.sin(yaw) : 0, fz = short ? -Math.cos(yaw) : 0, wide = short ? half + .3 : 0, late = this.late ||= []; let n = 0; late.length = 0;
-    for (let far = 0; far < 2; far++) { if (far && r <= S) break; const R = far ? r : Math.min(r, S), i1 = Math.floor((x + R) / c), j1 = Math.floor((z + R) / c); for (let i = Math.floor((x - R) / c); i <= i1; i++) for (let j = Math.floor((z - R) / c); j <= j1; j++) {
-      const l = this.cells.get(i * 4096 + j); if (!l) continue; if (far) { const X = (i + .5) * c - x, Z = (j + .5) * c - z, D = Math.hypot(X, Z); if (D - C > r || D + C < S || D + C < lo) continue; if (yaw !== null && D > C) { const a = Math.atan2(X, -Z) - yaw; if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > half + .24 + Math.asin(Math.min(1, C / D))) continue; } }
-      for (let k = l[0]; k < l[1]; k++) { const q = k * 7, X = D7[q] - x, Z = D7[q + 2] - z, d = Math.sqrt(X * X + Z * Z); if (d > r || d < lo || n >= this.cap || (d > S) !== (far === 1)) continue; if (short && d > 5 && Math.acos(Math.max(-1, Math.min(1, (X * fx + Z * fz) / d))) > wide + 3 / d) { late.push(k); continue; } place(e, n, D7[q], D7[q + 1], D7[q + 2], D7[q + 3], D7[q + 4], D7[q + 5], D7[q + 6]); if (col) { const c = k * 3; col[n * 3] = tint[c]; col[n * 3 + 1] = tint[c + 1]; col[n * 3 + 2] = tint[c + 2]; } n++; }
-    } if (!far) this.close = n; }
-    const seen = n; if (this.mesh.castShadow) for (const k of late) { if (n >= this.cap) break; const q = k * 7; place(e, n, D7[q], D7[q + 1], D7[q + 2], D7[q + 3], D7[q + 4], D7[q + 5], D7[q + 6]); if (col) { const c = k * 3; col[n * 3] = tint[c]; col[n * 3 + 1] = tint[c + 1]; col[n * 3 + 2] = tint[c + 2]; } n++; }
+    const c = this.cell, K = Scatter.reach, r = this.max * K, lo = this.min * K, e = this.mesh.instanceMatrix.array, col = this.mesh.instanceColor?.array, S = this.mesh.castShadow ? this.cast : 30, C = c * .71, short = this.short = r <= S && yaw !== null, fx = short ? Math.sin(yaw) : 0, fz = short ? -Math.cos(yaw) : 0, wide = short ? half + .3 : 0, late = this.late ||= []; let n = 0; late.length = 0;
+    const set = (D7, tint, k) => { const q = k * 7; place(e, n, D7[q], D7[q + 1], D7[q + 2], D7[q + 3], D7[q + 4], D7[q + 5], D7[q + 6]); if (col && tint) { const c = k * 3; col[n * 3] = SQ[tint[c]]; col[n * 3 + 1] = SQ[tint[c + 1]]; col[n * 3 + 2] = SQ[tint[c + 2]]; } n++; };
+    for (let far = 0; far < 2; far++) { if (far && r <= S) break; const R = far ? r : Math.min(r, S); for (const P of this.packs.values()) { const B = P.box; if (x + R < B[0] || x - R > B[2] || z + R < B[1] || z - R > B[3]) continue; const D7 = P.data, tint = P.tint, i1 = Math.floor(Math.min(x + R, B[2]) / c), j0 = Math.floor(Math.max(z - R, B[1]) / c), j1 = Math.floor(Math.min(z + R, B[3]) / c); for (let i = Math.floor(Math.max(x - R, B[0]) / c); i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const l = P.cells.get(i * 4096 + j); if (!l) continue; if (far) { const X = (i + .5) * c - x, Z = (j + .5) * c - z, D = Math.hypot(X, Z); if (D - C > r || D + C < S || D + C < lo) continue; if (yaw !== null && D > C) { const a = Math.atan2(X, -Z) - yaw; if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > half + .24 + Math.asin(Math.min(1, C / D))) continue; } }
+      for (let k = l[0]; k < l[1]; k++) { const q = k * 7, X = D7[q] - x, Z = D7[q + 2] - z, d = Math.sqrt(X * X + Z * Z); if (d > r || d < lo || n >= this.cap || (d > S) !== (far === 1)) continue; if (short && d > 5 && Math.acos(Math.max(-1, Math.min(1, (X * fx + Z * fz) / d))) > wide + 3 / d) { late.push(P, k); continue; } set(D7, tint, k); }
+    } } if (!far) this.close = n; }
+    const seen = n; if (this.mesh.castShadow) for (let i = 0; i < late.length && n < this.cap; i += 2) set(late[i].data, late[i].tint, late[i + 1]);
     const m = this.mesh; this.all = n; m.count = short ? seen : n; m.visible = n > 0; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true; if (col) { m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, n * 3); m.instanceColor.needsUpdate = true; } return true;
   }
 }
@@ -107,10 +118,18 @@ Scatter.reach = 1;
 /** Writes one instance matrix. yaw 0 faces north (-z) and grows clockwise, as on a compass. */
 export function place(e, n, x, y, z, yaw, sx = 1, sy = sx, sz = sx) { const c = Math.cos(yaw), s = Math.sin(yaw), o = n * 16; e[o] = c * sx; e[o + 1] = 0; e[o + 2] = s * sx; e[o + 3] = 0; e[o + 4] = 0; e[o + 5] = sy; e[o + 6] = 0; e[o + 7] = 0; e[o + 8] = -s * sz; e[o + 9] = 0; e[o + 10] = c * sz; e[o + 11] = 0; e[o + 12] = x; e[o + 13] = y; e[o + 14] = z; e[o + 15] = 1; }
 
+/** A compact list of numbers that grows as needed. */
+class Grow {
+  constructor(K, n = 384) { this.a = new K(n); this.length = 0; }
+  need(k) { const n = this.length + k; if (n > this.a.length) { const b = new this.a.constructor(Math.max(n, Math.ceil(this.a.length * 1.6))); b.set(this.a); this.a = b; } }
+  two(a, b) { this.need(2); const n = this.length; this.a[n] = a; this.a[n + 1] = b; this.length = n + 2; }
+  three(a, b, c) { this.need(3); const n = this.length; this.a[n] = a; this.a[n + 1] = b; this.a[n + 2] = c; this.length = n + 3; }
+  done() { const o = this.a.slice(0, this.length); this.a = null; return o; }
+}
 /** Flat strips and patches lying on the ground, gathered per square of the city so the camera can skip most of them. */
 export class Flat {
   constructor(tile = 260) { this.tile = tile; this.t = new Map(); }
-  bin(x, z) { const k = Math.floor(x / this.tile) + ',' + Math.floor(z / this.tile); let b = this.t.get(k); if (!b) this.t.set(k, b = { p: [], a: [], i: [] }); return b; }
+  bin(x, z) { const k = Math.floor(x / this.tile) + ',' + Math.floor(z / this.tile); let b = this.t.get(k); if (!b) this.t.set(k, b = { p: new Grow(Float32Array), a: new Grow(Float32Array), i: new Grow(Uint32Array) }); return b; }
   /** A strip along a line, from half-width l on the left to r on the right. Mitred at the bends. */
   ribbon(pts, l, r = l, s0 = 0) {
     const n = pts.length / 2, b = this.bin(pts[0], pts[1]), base = b.p.length / 3; let s = s0;
@@ -118,23 +137,23 @@ export class Flat {
       const x = pts[i * 2], z = pts[i * 2 + 1]; let ax, az, bx, bz; if (i) { ax = x - pts[i * 2 - 2]; az = z - pts[i * 2 - 1]; const d = Math.hypot(ax, az) || 1; s += d; ax /= d; az /= d; } if (i < n - 1) { bx = pts[i * 2 + 2] - x; bz = pts[i * 2 + 3] - z; const d = Math.hypot(bx, bz) || 1; bx /= d; bz /= d; }
       if (!i) { ax = bx; az = bz; } if (i === n - 1) { bx = ax; bz = az; }
       let nx = -(az + bz), nz = ax + bx; const d = Math.hypot(nx, nz) || 1; nx /= d; nz /= d; const k = Math.min(1.8, 1 / Math.max(.4, nx * -az + nz * ax));
-      b.p.push(x - nx * l * k, 0, z - nz * l * k, x + nx * r * k, 0, z + nz * r * k); b.a.push(s, 0, s, 1);
-      if (i) { const q = base + i * 2; b.i.push(q - 2, q - 1, q, q - 1, q + 1, q); }
+      b.p.three(x - nx * l * k, 0, z - nz * l * k); b.p.three(x + nx * r * k, 0, z + nz * r * k); b.a.two(s, 0); b.a.two(s, 1);
+      if (i) { const q = base + i * 2; b.i.three(q - 2, q - 1, q); b.i.three(q - 1, q + 1, q); }
     }
   }
-  disc(x, z, r, n = 12) { const b = this.bin(x, z), c = b.p.length / 3; b.p.push(x, 0, z); b.a.push(0, 0); for (let i = 0; i < n; i++) { const t = i / n * Math.PI * 2; b.p.push(x + Math.cos(t) * r, 0, z + Math.sin(t) * r); b.a.push(0, 1); b.i.push(c, c + 1 + (i + 1) % n, c + 1 + i); } }
+  disc(x, z, r, n = 12) { const b = this.bin(x, z), c = b.p.length / 3; b.p.three(x, 0, z); b.a.two(0, 0); for (let i = 0; i < n; i++) { const t = i / n * Math.PI * 2; b.p.three(x + Math.cos(t) * r, 0, z + Math.sin(t) * r); b.a.two(0, 1); b.i.three(c, c + 1 + (i + 1) % n, c + 1 + i); } }
   poly(rings) {
     const b = this.bin(rings[0][0], rings[0][1]), v = rings.map(r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push(new THREE.Vector2(r[i], r[i + 1])); return o; }), c = b.p.length / 3;
     const outer = v[0]; if (THREE.ShapeUtils.isClockWise(outer)) outer.reverse(); for (const h of v.slice(1)) if (!THREE.ShapeUtils.isClockWise(h)) h.reverse();
-    for (const r of v) for (const q of r) { b.p.push(q.x, 0, q.y); b.a.push(0, 0); }
-    for (const f of THREE.ShapeUtils.triangulateShape(outer, v.slice(1))) b.i.push(c + f[0], c + f[2], c + f[1]);
+    for (const r of v) for (const q of r) { b.p.three(q.x, 0, q.y); b.a.two(0, 0); }
+    for (const f of THREE.ShapeUtils.triangulateShape(outer, v.slice(1))) b.i.three(c + f[0], c + f[2], c + f[1]);
   }
   geos() {
     const g = [];
     for (const b of this.t.values()) {
-      if (!b.i.length) continue; const q = new THREE.BufferGeometry(), nn = new Float32Array(b.p.length); for (let i = 1; i < nn.length; i += 3) nn[i] = 1;
-      q.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); q.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); q.setAttribute('aS', new THREE.Float32BufferAttribute(b.a, 2)); q.setIndex(b.i); g.push([q]);
-    }
+      if (!b.i.length) continue; const q = new THREE.BufferGeometry(), n = b.p.length / 3, up = new Int8Array(n * 4); for (let i = 1; i < up.length; i += 4) up[i] = 127;
+      q.setAttribute('position', new THREE.BufferAttribute(b.p.done(), 3)); q.setAttribute('normal', new THREE.BufferAttribute(up, 4, true)); q.setAttribute('aS', new THREE.BufferAttribute(b.a.done(), 2)); const I = b.i.done(); q.setIndex(new THREE.BufferAttribute(n < 65536 ? Uint16Array.from(I) : I, 1)); g.push([q]);
+    } this.t.clear();
     return g;
   }
   meshes(mat, order, y = 0, shadow = true, reach = 0) {

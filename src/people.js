@@ -17,7 +17,7 @@ export const clothGLSL = (c, phase, amount = '1.') => `{int ci=int(aRef),cc=ci%1
   vec3 cd=mix(texelFetch(tCloth,ivec2(cc,c0*${c.rows * 2}+cr),0).xyz,texelFetch(tCloth,ivec2(cc,c1*${c.rows * 2}+cr),0).xyz,ck),cn=mix(texelFetch(tCloth,ivec2(cc,c0*${c.rows * 2}+${c.rows}+cr),0).xyz,texelFetch(tCloth,ivec2(cc,c1*${c.rows * 2}+${c.rows}+cr),0).xyz,ck);
   strayed=(cd*255.-128.)*uLim*(${amount});facing=normalize(cn*255.-128.);}`
 export async function loadPerson(name) {
-  const [buf, map] = await Promise.all([grab(at(name + '.json')).then(r => r.json()).then(j => { const s = atob(j.base64), u = new Uint8Array(s.length); for (let i = 0; i < u.length; i++) u[i] = s.charCodeAt(i); return u.buffer }), bitmap('people/' + name + '.webp', false).then(b => { const t = new THREE.Texture(b); t.needsUpdate = true; return t })])
+  const [buf, map] = await Promise.all([grab(at(name + '.json')).then(r => r.json()).then(j => { const s = atob(j.base64), u = new Uint8Array(s.length); for (let i = 0; i < u.length; i++) u[i] = s.charCodeAt(i); return u.buffer }), bitmap('people/' + name + '.webp', false).then(b => { const t = new THREE.Texture(b); t.needsUpdate = true; if (b.close) t.onUpdate = () => { b.close(); t.onUpdate = null }; return t })])
   map.colorSpace = THREE.SRGBColorSpace; map.flipY = false; map.anisotropy = 4
   const n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), A = {}
   const T = { Int16Array, Int8Array, Uint16Array, Uint8Array, Float32Array }

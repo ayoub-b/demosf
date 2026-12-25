@@ -35,6 +35,7 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 | `src/bike.js`, `src/rider.js`, `src/play.js`, `src/stops.js` | the bike, its rider, and things to do |
 | `src/audio.js`, `src/radio.js` | synthesised sound and music |
 | `src/surface.js`, `src/post.js`, `src/kit.js` | materials, image finishing, small tools |
+| `src/device.js` | what the machine can carry; asks for less after a crash |
 | `src/ui.js`, `src/map.js`, `src/words.js` | screens, maps, texts in three languages |
 | `src/talk.js` | what people say in Darija, notes on the streets |
 | `scripts/walks.mjs` | pavements, zebra crossings and places to stand, to `data/walks.json` (run after `build_city.py`) |
