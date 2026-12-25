@@ -1,5 +1,7 @@
 # Casablanca by bicycle
 
+**Play it: https://ayoub-b.github.io/casablanca-by-bicycle/**
+
 A bicycle ride through the real streets of central Casablanca, in the browser. No build step and no server code: the city is made from open map data when the page loads.
 
 **Run it:** `python3 -m http.server` in this folder, then open http://localhost:8000. Any static host works, including GitHub Pages.
