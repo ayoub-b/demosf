@@ -23,7 +23,7 @@ export class Finder {
   inside(x, z, m = 30) { return this.city.areas.some(([a, b, c, d]) => x > a + m && z > b + m && x < c - m && z < d - m); }
   build() {
     const C = this.city, L = this.items = [], add = (o, ...n) => { o.keys = n.filter(Boolean).map(key); L.push(o); };
-    for (const p of PLACES) add({ kind: 'place', id: p.id, x: p.x, z: p.z, fr: p.fr, en: p.en, ar: p.ar, w: 1.3 }, p.fr, p.en, p.ar);
+    for (const p of PLACES) add({ kind: 'place', id: p.id, x: p.x, z: p.z, fr: p.fr, en: p.en, ar: p.ar, w: 1.3 }, p.fr, p.en, p.ar, ALSO[p.en]);
     const S = this.streets = new Map(); for (const e of C.edges) { if (e.kind > 6 || !C.names[e.name][0] && !C.names[e.name][1]) continue; if (!S.has(e.name)) S.set(e.name, []); S.get(e.name).push(e); }
     for (const [i, l] of S) { // the middle of the street, or of the longest of its pieces
       const n = C.names[i], sum = l.reduce((s, e) => s + e.len, 0); let x = 0, z = 0; for (const e of l) { const p = e.path.at(e.len / 2); x += p.x * e.len / sum; z += p.z * e.len / sum; } let D = 1e9, at = null; for (const e of l) { const p = e.path.at(e.len / 2), d = Math.hypot(p.x - x, p.z - z); if (d < D) { D = d; at = p; } }

@@ -18,21 +18,21 @@ let night = { value: 0 }; const flat = { depthWrite: false };
 export function groundMat(color, detail, extra = {}) {
   const [pic, size, code] = LOOK[detail], m = new THREE.MeshStandardMaterial({ color, roughness: 1, envMapIntensity: .35, ...flat, ...extra }), u = { tC: { value: picture(pic + '_c.webp', true) }, tN: { value: picture(pic + '_n.webp') }, uNight: night };
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, u); s.vertexShader = 'varying vec3 vW;attribute vec2 aS;varying vec2 vS;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz;vS=aS;');
+    Object.assign(s.uniforms, u); s.vertexShader = 'varying vec3 vW;attribute vec2 aS;varying vec2 vS;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_BATCHING\nvW=(modelMatrix*batchingMatrix*vec4(transformed,1.)).xyz;\n#else\nvW=(modelMatrix*vec4(transformed,1.)).xyz;\n#endif\nvS=aS;');
     s.fragmentShader = 'varying vec3 vW;varying vec2 vS;uniform sampler2D tC,tN;uniform float uNight;float gRough,gGlow;vec2 gBump;' + NOISE + '\n' + s.fragmentShader
       .replace('#include <color_fragment>', `{vec2 w=vW.xz,q=vec2(w.x,-w.y)/${size.toFixed(1)};vec4 t=texture2D(tC,q);vec3 c=t.rgb;gRough=t.a;gBump=(texture2D(tN,q).xy*2.-1.)*exp(-length(cameraPosition-vW)*.012);${code}diffuseColor.rgb*=c;gGlow=.05+.22*pow(gn(w*.045+5.),2.);}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(gRough,.2,1.);')
       .replace('#include <normal_fragment_maps>', 'normal=normalize((viewMatrix*vec4(gBump.x,1.,-gBump.y,0.)).xyz);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.66,.36)*uNight*gGlow*3.;');
   };
-  m.customProgramCacheKey = () => 'ground' + detail; return m;
+  m.customProgramCacheKey = () => 'ground' + detail; if (/vS/.test(code)) m.userData.lay = 'along'; return m;
 }
 
 function seaMat(time) {
   const m = new THREE.MeshStandardMaterial({ color: '#0d4258', roughness: .16, metalness: 0, envMapIntensity: 1.7, ...flat });
   m.onBeforeCompile = s => {
     s.uniforms.uT = time;
-    s.vertexShader = 'varying vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz;');
+    s.vertexShader = 'varying vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_BATCHING\nvW=(modelMatrix*batchingMatrix*vec4(transformed,1.)).xyz;\n#else\nvW=(modelMatrix*vec4(transformed,1.)).xyz;\n#endif\n');
     s.fragmentShader = 'varying vec3 vW;uniform float uT;' + NOISE + `
       float wave(vec2 p){float a=gn(p*.035+uT*vec2(.05,.09))*2.6;a+=gn(p*.13+uT*vec2(-.12,.2))*.9;a+=gn(p*.5+uT*vec2(.3,.35))*.28;a+=gn(p*1.7-uT*vec2(.5,.2))*.07;return a;}
     \n` + s.fragmentShader
@@ -47,16 +47,16 @@ export function buildGround(scene, city, time, dark) {
   night = dark; const g = new THREE.Group(), L = {}; let order = 50; const next = () => (order += .3); scene.add(g);
   const put = (f, mat, y, reach) => g.add(f.meshes(mat, next(), y, true, reach));
   // the land runs far past the edge of the data and fades into the haze
-  const base = new THREE.PlaneGeometry(14000, 14000, 70, 70).rotateX(-Math.PI / 2); { const n = new Int8Array(71 * 71 * 4); for (let i = 1; i < n.length; i += 4) n[i] = 127; base.setAttribute('normal', new THREE.BufferAttribute(n, 4, true)); } base.setAttribute('aS', new THREE.Float32BufferAttribute(new Float32Array(71 * 71 * 2), 2)); // small tiles: one huge triangle has too coarse a depth and shines through wheels
+  const base = new THREE.PlaneGeometry(14000, 14000, 70, 70).rotateX(-Math.PI / 2).translate((city.bounds[0] + city.bounds[2]) / 2, 0, (city.bounds[1] + city.bounds[3]) / 2); { const n = new Int8Array(71 * 71 * 4); for (let i = 1; i < n.length; i += 4) n[i] = 127; base.setAttribute('normal', new THREE.BufferAttribute(n, 4, true)); } base.setAttribute('aS', new THREE.Float32BufferAttribute(new Float32Array(71 * 71 * 2), 2)); // small tiles: one huge triangle has too coarse a depth and shines through wheels
   const land = new THREE.Mesh(base, groundMat('#ffffff', 'land')); land.renderOrder = next(); land.receiveShadow = true; g.add(land);
   const sea = new Flat(9e9); for (const p of city.ground.sea) sea.poly(p);
   // beyond the northern edge there is only the Atlantic
-  const [bx0, bz0, bx1] = city.bounds; sea.poly([[-7000, -9000, 7000, -9000, 7000, bz0 + 1, -7000, bz0 + 1]]); sea.poly([[-7000, bz0, bx0 + 1, bz0, bx0 + 1, -1110, -7000, -900]]); sea.poly([[bx1 - 1, bz0, 7000, bz0, 7000, -2000, bx1 - 1, -2000]]);
+  const [bx0, bz0, bx1] = city.bounds; let shore = -1110; for (const p of city.ground.sea) for (let i = 0; i < p[0].length; i += 2) if (p[0][i] < bx0 + 2) shore = Math.max(shore, p[0][i + 1]); sea.poly([[-9500, -9000, 7000, -9000, 7000, bz0 + 1, -9500, bz0 + 1]]); sea.poly([[-9500, bz0, bx0 + 1, bz0, bx0 + 1, shore, -9500, shore + 900]]); sea.poly([[bx1 - 1, bz0, 7000, bz0, 7000, -2000, bx1 - 1, -2000]]);
   put(sea, seaMat(time));
   const area = (k, color, det) => { const f = new Flat(); for (const p of city.ground[k] || []) f.poly(p); put(f, groundMat(color, det)); };
   area('dirt', '#ffffff', 'dirt'); area('plaza', '#ffffff', 'plaza'); area('green', '#ffffff', 'green'); area('pitch', '#e8ffe8', 'pitch'); area('parking', '#ffffff', 'asphalt'); area('pool', '#3aa9c4', 'plain');
 
-  for (const k of ['side', 'kerb', 'foot', 'ped', 'lane', 'road', 'line', 'zebra', 'rail', 'bed', 'edge', 'slot']) L[k] = new Flat();
+  for (const k of ['side', 'kerb', 'foot', 'ped', 'lane', 'road', 'line', 'zebra', 'rail', 'bed', 'edge', 'slot', 'lawn']) L[k] = new Flat();
   const deg = city.adj.map(l => l.filter(e => e.kind <= 4).length);
   const rad = new Float32Array(city.adj.length), sid = new Float32Array(city.adj.length), kin = new Uint8Array(city.adj.length).fill(9);
   for (const e of city.edges) {
@@ -70,20 +70,20 @@ export function buildGround(scene, city, time, dark) {
     }
   }
   // pavement runs up to the walls
-  for (const b of city.buildings) { const p = b.rings[0]; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if (Math.hypot(p[i] - p[j], p[i + 1] - p[j + 1]) > 3) L.side.ribbon([p[j], p[j + 1], p[i], p[i + 1]], 2.4, 0); }
+  for (const b of city.buildings) { const p = b.rings[0], v = b.style === 5; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if (Math.hypot(p[i] - p[j], p[i + 1] - p[j + 1]) > 3) (v ? L.lawn : L.side).ribbon([p[j], p[j + 1], p[i], p[i + 1]], v ? 4.5 : 2.4, 0); } // and lawns up to those of the villas
   for (let n = 0; n < rad.length; n++) { const x = city.nodes[n * 2], z = city.nodes[n * 2 + 1]; L[kin[n] === 6 ? 'foot' : kin[n] === 5 ? 'ped' : kin[n] === 4 ? 'lane' : 'road'].disc(x, z, rad[n]); if (sid[n] > rad[n] + .3 && kin[n] < 5) { L.side.disc(x, z, sid[n]); L.kerb.disc(x, z, rad[n] + .18); } }
   for (const [x, z, X, Z] of city.walks.zebra) { // white bars from kerb to kerb, along the way the cars go
     const l = Math.hypot(X - x, Z - z), dx = (X - x) / l, dz = (Z - z) / l; for (let o = .55; o < l - .3; o += 1) { const cx = x + dx * o, cz = z + dz * o; L.zebra.ribbon([cx - dz * 1.5, cz + dx * 1.5, cx + dz * 1.5, cz - dx * 1.5], .25); }
   }
   for (const t of city.trams) { L.edge.ribbon(t.pts, 2.0); L.bed.ribbon(t.pts, 1.72); for (const o of [-.75, .75]) { L.slot.ribbon(t.pts, .06 - o, .06 + o); L.rail.ribbon(t.pts, .028 - o, .028 + o); } }
   const steel = new Flat(); for (const t of city.rails) { L.bed.ribbon(t.pts, 1.9); for (const o of [-.75, .75]) steel.ribbon(t.pts, .06 - o, .06 + o); }
-  put(L.side, groundMat('#fff8ee', 'paving')); put(L.foot, groundMat('#fff4e4', 'paving')); put(L.ped, groundMat('#fff0dc', 'setts')); put(L.kerb, groundMat('#ffffff', 'kerb'), 0, 400);
+  put(L.lawn, groundMat('#e8eed8', 'green')); put(L.side, groundMat('#fff8ee', 'paving')); put(L.foot, groundMat('#fff4e4', 'paving')); put(L.ped, groundMat('#fff0dc', 'setts')); put(L.kerb, groundMat('#ffffff', 'kerb'), 0, 400);
   put(L.lane, groundMat('#f4ece0', 'setts')); put(L.road, groundMat('#ffffff', 'asphalt')); put(L.line, groundMat('#ffffff', 'line'), 0, 330); put(L.zebra, groundMat('#ffffff', 'line'), 0, 260);
   put(L.edge, groundMat('#c9c8c6', 'kerb')); put(L.bed, groundMat('#d2c6b6', 'bed')); put(L.slot, groundMat('#2c2a29', 'plain')); put(L.rail, groundMat('#c9c9cc', 'plain', { metalness: .9 })); put(steel, groundMat('#c9c9cc', 'plain', { metalness: .9 }));
 
   // a soft dark hem where walls meet the ground
   const hem = new Flat(200);
   for (const b of city.buildings) { const r = b.rings[0]; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) { const dx = r[i] - r[j], dz = r[i + 1] - r[j + 1], l = Math.hypot(dx, dz); if (l > 1.2) hem.ribbon([r[j], r[j + 1], r[i], r[i + 1]], 1.7, 0); } }
-  const hm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'attribute vec2 aS;varying float v;\n#include <batching_pars_vertex>\nvoid main(){v=aS.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying float v;void main(){gl_FragColor=vec4(.05,.04,.05,.42*v*v);}' });
-  g.add(hem.meshes(hm, 1, .03, false, 300)); g.traverse(o => o.layers.enable(1)); return g;
+  const hm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'varying float v;\n#include <batching_pars_vertex>\nvoid main(){\n#include <batching_vertex>\nv=position.y;gl_Position=projectionMatrix*modelViewMatrix*batchingMatrix*vec4(position.x,0.,position.z,1.);}', fragmentShader: 'varying float v;void main(){gl_FragColor=vec4(.05,.04,.05,.42*v*v);}' });
+  hm.userData.lay = 'edge'; g.add(hem.meshes(hm, 1, .03, false, 300)); g.traverse(o => o.layers.enable(1)); return g;
 }

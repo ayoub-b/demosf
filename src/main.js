@@ -16,7 +16,7 @@ import { Maps } from './map.js';
 import { Finder, toGeo } from './find.js';
 import { UI } from './ui.js';
 import { PLACES, W } from './words.js';
-import { Flat, Scatter, release, rest, near, grab } from './kit.js';
+import { Flat, Scatter, release, rest, near, grab, batch, early } from './kit.js';
 import { waiting, stream, later, bitmap, fill } from './surface.js';
 import { Post, Probe } from './post.js';
 import { buildSigns } from './signs.js';
@@ -140,7 +140,7 @@ function adapt(ms) {
   else { if (calmFor > 6 && tried) tried = false; const i = other(1); if (calmFor > patience && i >= 0) { stepAt = i; tried = true; calmFor = 0; useStep(); } }
 }
 let trimming = false; const gd = new THREE.Vector3(), gazeAt = () => { G.cam.getWorldDirection(gd); return Math.atan2(gd.x, -gd.z); };
-function fit() { const { renderer, cam } = G; renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; lens(0); }
+function fit() { const { renderer, cam } = G; renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; lens(0); still = 1; } // a new size wipes the picture: draw at once
 /** The lens: wide through the rider's own eyes, 35 mm over the shoulder. */
 function lens(z) { const { cam } = G, tall = cam.aspect < 1, own = mode === 'title' || set.cam === 'first' || stops?.seated; cam.fov = (own ? tall ? 82 : 66 : tall ? 62 : 42) + z; cam.updateProjectionMatrix(); G.half = Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect); G.lens = own + '' + z; }
 /** The sun's shadows are redrawn every other frame, every third on small machines. */
@@ -164,7 +164,7 @@ function camera(dt, now) {
 
 const H0 = c => c ? c.pan : 0; let still = 0, hearTick = 0, under = 'asphalt'; let last = 0, slowTick = 0, name = null, coast = 999;
 function frame(now) {
-  requestAnimationFrame(frame); const raw = Math.min(1, (now - last) / 1000); last = now; const dt = Math.min(.05, raw); if (document.hidden) return; step(dt, now); if (open && mode !== 'title') { if ((still += raw) < .25) return; still = 0; ignore = 1; paintAll(); return; } paintAll(); adapt(raw * 1000); if (loadMore && !loadMore()) loadMore = null;
+  requestAnimationFrame(frame); const raw = Math.min(1, (now - last) / 1000); last = now; const dt = Math.min(.05, raw); if (document.hidden) return; step(dt, now); if (open && mode !== 'title') { if ((still += raw) < .25) return; still = 0; ignore = 1; paintAll(); return; } adapt(raw * 1000); paintAll(); if (loadMore && !loadMore()) loadMore = null;
 }
 function step(dt, now) {
   const { bike: b, sky, life, cam } = G, live = mode !== 'title' && !open; rung = Math.max(0, rung - dt);
@@ -191,24 +191,24 @@ async function b0(wait) {
 let broken = 0; // the graphics card gave up on us
 async function boot() {
   if (falls > 2) { ui.fail(T().tooMuch + ' (' + fell + ')', T().again, retry); return; } addEventListener('pagehide', () => broken || left()); mark('0%');
-  const folk = Promise.all(['rider', 'karim', 'khadija'].map(loadPerson)); folk.catch(() => 0); const cloth = loadCloth('rider').catch(() => null); const lit = skyLight().catch(() => 0); const ways = grab('data/walks.json').then(r => r.json()); ways.catch(() => 0); const res = await grab('data/city.json'); const reader = res.body.getReader(), parts = []; let got = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; ui.progress(.04 + .4 * Math.min(1, got / 1650890)); }
+  const folk = Promise.all(['rider', 'karim', 'khadija'].map(loadPerson)); folk.catch(() => 0); const cloth = loadCloth('rider').catch(() => null); const lit = skyLight().catch(() => 0); const ways = grab('data/walks.json').then(r => r.json()); ways.catch(() => 0); const res = await grab('data/city.json'); const reader = res.body.getReader(), parts = []; let got = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; ui.progress(.04 + .4 * Math.min(1, got / 3622745)); }
   const wait = f => { ui.progress(f); mark(Math.round(f * 1000) / 10 + '%'); return new Promise(r => setTimeout(r, 20)); }; await wait(.45); const city = new City(JSON.parse(await new Blob(parts).text())); city.walks = new Walks(await ways); await wait(.55);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, stencil: false, powerPreference: 'high-performance' }); renderer.toneMapping = THREE.AgXToneMapping; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.enabled = THRIFT < 2; renderer.shadowMap.autoUpdate = false; const anew = () => { if (!broken) return; broken = 2; if (G) keep(); location.reload(); }; canvas.addEventListener('webglcontextlost', () => { broken = 1; setTimeout(anew, 4000); }); canvas.addEventListener('webglcontextrestored', anew);
   await lit; const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(66, 1, .1, 9000), sky = new Sky(scene, renderer);
   for (const m of PLACES) { const s = city.nearestStreet(m.x, m.z, e => e.kind <= 5 || e.kind === 6); if (s && (city.clearance(m.x, m.z, 1) < 1 || city.inSea(m.x, m.z))) { m.x = s.x; m.z = s.z; } }
   await Promise.all(['700 40px Alexandria', '52px Lalezar'].map(f => document.fonts.load(f, 'Aé مخ'))).catch(() => {});
-  buildGround(scene, city, sky.time, sky.night); await wait(.68); const detail = await buildBuildings(scene, city, sky, k => ui.progress(.68 + .12 * k)); await wait(.8); const marks = buildLandmarks(scene, city, sky.time, sky.night); await wait(.88);
+  batch.done = early(renderer); buildGround(scene, city, sky.time, sky.night); await wait(.68); const detail = await buildBuildings(scene, city, sky, k => ui.progress(.68 + .12 * k)); await wait(.8); const marks = buildLandmarks(scene, city, sky.time, sky.night); await wait(.88);
   // keep trees off the monuments and off the spots where people arrive
   const props = await buildProps(scene, city, sky.time, sky.night, [[-1100, -1250, 24], [...marks.globe, 11], [...marks.fountain, 15], [-424, 594, 14], [262, -214, 7], ...PLACES.map(p => [p.x, p.z, 4])], detail.cafes); await wait(.95);
   const signs = buildSigns(scene, city, detail.blind, sky.night); const coastG = new Grid(120); for (const p of city.ground.sea) for (const r of p) for (let i = 0; i < r.length; i += 2) coastG.addSegment(r[i], r[i + 1], r[i], r[i + 1], [r[i], r[i + 1]]);
   const [me, ...cast] = await folk, bike = new Bike(scene, city); bike.rider = new Rider(me, bike, await cloth);
   await rest(); const life = new Life(scene, city, sky.time, sky.night, marks, cast, detail.cafes); await rest();
-  G = { renderer, scene, cam, sky, city, signs, trim: detail.trim, marks, props, scatters: [...detail, ...props.scatters, ...signs.scatters], bike, life, maps: new Maps(city), coast: coastG, post: new Post(renderer, PHONE), probe: new Probe(renderer, scene, sky.pm) };
+  city.roofs = null; G = { renderer, scene, cam, sky, city, signs, trim: detail.trim, marks, props, scatters: [...detail, ...props.scatters, ...signs.scatters], bike, life, maps: new Maps(city), coast: coastG, post: new Post(renderer, PHONE), probe: new Probe(renderer, scene, sky.pm) };
   // on small machines only the big shapes throw shadows: not every capital and window grille, nor cars far down the street
   G.casts = []; scene.traverse(o => { if (!o.isMesh || !o.castShadow) return; const g = o.geometry, n = (g.index || g.attributes.position)?.count / 3, all = n * (o.isInstancedMesh ? o.count : 1); if (o.isInstancedMesh && o.count > 3 && n > 200 && all > 20000) G.casts.push([o, all > 60000 && o.count > 100 ? 2 : 1]); }); for (const k in G.life.fleet) G.life.fleet[k].forEach((m, i) => { if (i) G.casts.push([m, i]); });
   sky.setHour(hour, true); play = new Play({ G, save, set, ui, audio, reached, T, keep, coast: () => coast }); play.setup(); stops = play.stops = new Stops({ G, save, set, ui, audio, T, play, gaze, keep, calm, cafes: detail.cafes });
   G.probe.use(sky.env.texture, ...G.life.shiny, ...props.shiny, ...bike.shiny);
-  { const g = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000, 80, 80).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 40 })); g.position.y = -.05; g.renderOrder = 90; scene.add(g); } // the ground is painted without depth; this gives it one
+  { const g = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000, 80, 80).rotateX(-Math.PI / 2).translate((city.bounds[0] + city.bounds[2]) / 2, 0, (city.bounds[1] + city.bounds[3]) / 2), new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 40 })); g.position.y = -.05; g.renderOrder = 90; scene.add(g); } // the ground is painted without depth; this gives it one
   guide = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: sky.time }, vertexShader: 'attribute vec2 aS;varying vec2 v;varying float d;void main(){v=aS;vec4 m=modelViewMatrix*vec4(position,1.);d=-m.z;gl_Position=projectionMatrix*m;}', fragmentShader: 'varying vec2 v;varying float d;uniform float uT;void main(){float k=abs(v.y*2.-1.),c=fract((v.x+k*.75)/2.6-uT*.55);float a=smoothstep(.42,.5,c)*(1.-smoothstep(.92,1.,c))*(1.-smoothstep(.86,1.,k));gl_FragColor=vec4(.07,.33,.80,(.25+.65*a)*(1.-smoothstep(90.,170.,d)));\n#include <colorspace_fragment>\n}' })); guide.position.y = .045; guide.frustumCulled = false; guide.renderOrder = 80; guide.visible = false; scene.add(guide);
   beacon = new THREE.Group(); const red = new THREE.MeshBasicMaterial({ color: '#d5241f' }), col = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 60, 24, 1, true).translate(0, 30, 0), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: 'varying float y;void main(){y=position.y/60.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying float y;void main(){gl_FragColor=vec4(.84,.12,.10,.5*pow(1.-y,2.2));}' })), pin = new THREE.Mesh(new THREE.ConeGeometry(.7, 1.3, 4).rotateX(Math.PI), red), halo = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.2, 40).rotateX(-Math.PI / 2), red); pin.position.y = 4.4; halo.position.y = .06; beacon.add(col, pin, halo); beacon.traverse(o => { o.renderOrder = 21; }); beacon.visible = false; scene.add(beacon);
   quality(); sky.setHour(hour, true); lights(); addEventListener('resize', fit); addEventListener('pagehide', keep); document.addEventListener('visibilitychange', () => { if (document.hidden) { down.clear(); if (G && mode !== 'title') keep(); audio.c?.suspend(); } else audio.c?.resume(); });

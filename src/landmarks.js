@@ -5,6 +5,7 @@ import { groundMat } from './ground.js';
 import { buildMosque, slab, strip, rect, move, hip as greenHip, arch as horseshoe, spandrel, column } from './mosque.js';
 import { Parts, surface, picture, twin } from './surface.js';
 import { buildCivic } from './civic.js';
+import { buildAnfa } from './anfa.js';
 import { insideRings, seeded } from './city.js';
 const D = Math.PI / 180;
 
@@ -112,14 +113,14 @@ export function buildLandmarks(scene, city, time, night) {
   { // The little concrete dome in the Arab League Park
     const g = site(-424, 594, 0), s = new Shape(); s.add(new THREE.SphereGeometry(12, 32, 10, 0, 7, 0, 1.05), { at: [0, -2.2, 0], color: '#eee7da' }); for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283; s.box(.7, 4.2, 1.4, { at: [Math.cos(a) * 10.6, 2, Math.sin(a) * 10.6], rot: [0, -a, 0], color: '#eee7da' }); } s.torus(10.6, .4, { rot: [Math.PI / 2, 0, 0], at: [0, 4, 0], color: '#2b6fb3' }, 6, 48); painted.side = THREE.DoubleSide; mesh(g, s.build(), painted);
   }
-  const civic = buildCivic(root, city, night, WALL);
+  const civic = buildCivic(root, city, night, WALL), anfa = buildAnfa(root, city, night);
   { // Boats in the marina
     const r = seeded(21), hull = new Shape().box(2.6, 1, 7, { at: [0, .4, 0], tint: 1 }).cone(1.3, 2.6, 4, { at: [0, .4, -4.7], rot: [-Math.PI / 2, Math.PI / 4, 0], scale: [1.38, 1, .55], tint: 1 }).box(1.8, .8, 2.6, { at: [0, 1.2, .6], color: '#e9eef0' }).box(1.84, .35, 2, { at: [0, 1.3, .4], color: '#1d2b36' }).cyl(.06, .08, 11, 6, { at: [0, 6.2, -1], color: '#e8e8e4' }).cyl(.05, .05, 4.4, 5, { at: [0, 2.3, 1.1], rot: [Math.PI / 2, 0, 0], color: '#e8e8e4' }).box(.26, .3, 4.2, { at: [0, 2.55, 1.1], color: '#2b5c94' }).build();
     const spots = []; for (let i = 0; i < 1500 && spots.length < 90; i++) { const x = 160 + r() * 330, z = -1230 + r() * 520; if (city.inSea(x, z) && city.clearance(x, z, 9) >= 7 && spots.every(s => Math.hypot(s[0] - x, s[1] - z) > 8)) spots.push([x, z, r()]); }
     const m = new THREE.InstancedMesh(hull, painted, spots.length), o = new THREE.Object3D(), c = new THREE.Color(); spots.forEach(([x, z, k], i) => { o.position.set(x, 0, z); o.rotation.set(0, .7 + (k < .5 ? Math.PI : 0), 0); o.scale.setScalar(.8 + k * .8); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.set(['#f7f7f4', '#24507e', '#f7f7f4', '#a5332b', '#dfe6e8'][Math.floor(k * 50) % 5])); }); m.renderOrder = 10; m.castShadow = true; root.add(m);
   }
   gather(root, 420);
-  root.traverse(o => o.layers.enable(1)); root.userData.update = () => { const n = night.value; civic.userData.theatre.emissiveIntensity = n * .9; mats.clock.emissiveIntensity = n * .9; mats.lat.emissiveIntensity = n * .8; root.userData.hall.emissiveIntensity = n * .35; root.userData.portsign.emissiveIntensity = .1 + n; mats.stained.emissiveIntensity = n * 1.3; root.userData.stall.emissiveIntensity = n * .7; root.userData.laser.material.opacity = n * .28; };
+  root.traverse(o => o.layers.enable(1)); root.userData.update = () => { const n = night.value; anfa?.(); civic.userData.theatre.emissiveIntensity = n * .9; mats.clock.emissiveIntensity = n * .9; mats.lat.emissiveIntensity = n * .8; root.userData.hall.emissiveIntensity = n * .35; root.userData.portsign.emissiveIntensity = .1 + n; mats.stained.emissiveIntensity = n * 1.3; root.userData.stall.emissiveIntensity = n * .7; root.userData.laser.material.opacity = n * .28; };
   return root.userData;
 }
 

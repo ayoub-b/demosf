@@ -8,11 +8,11 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 
 ## What you can do
 
-- **Ride** anywhere in a 4.6 × 4.4 km area and find ten places. Each has something for your bike.
+- **Ride** anywhere in the centre, and in CIL and Casablanca Finance City to the south-west, and find twelve places. Each has something for your bike.
 - **Go to** any street, corner (“Zerktouni Anfa”), café, mosque or district: type it, tap the map, or paste a Google Maps link. Jump there, or follow the painted line. `#@33.59,-7.62` after the page's address starts the ride at that point.
 - **Stop somewhere**: mint tea at a café table, a bench in the shade, orange juice or warm bread from a cart (E).
 - **Look around**: stroke the thirty cats, knock a football back to the players, ring at people, change the radio, slip past the traffic.
-- **Sit back** and let the bike visit the ten places by itself.
+- **Sit back** and let the bike visit the twelve places by itself.
 - Any hour of the day, two cameras, photos, English, French and Arabic. Keyboard, touch and gamepad.
 
 | Key | |
@@ -29,6 +29,7 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 | `src/city.js` | decodes the map; street graph, routes, collisions |
 | `src/ground.js`, `src/buildings.js`, `src/sky.js` | streets and sea, the buildings, daylight |
 | `src/mosque.js`, `src/landmarks.js` | the Hassan II Mosque; the other monuments |
+| `src/anfa.js` | the tower of Casablanca Finance City |
 | `src/civic.js` | Place Mohammed V (courthouse, Wilaya, post office, Grand Théâtre), the old town wall, the port |
 | `src/tramway.js`, `src/props.js`, `src/plants.js` | tram stops, wires and fences; lamps, parked cars and mopeds; trees |
 | `src/street.js`, `src/clutter.js` | shop goods on the pavement, vendors' carts, market stalls, flags; crates, gas bottles, bins and chairs |

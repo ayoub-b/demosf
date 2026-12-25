@@ -51,9 +51,9 @@ void facade(inout vec3 c){
   float fu=fwidth(u),fv=fwidth(v),w=max(fu,.004)*.8,wv=max(fv,.004)*.8;
   // weather: rain streaks from the parapet, damp and soot at the foot, patches where the render has come off
   {vec3 w0=mix(vec3(.78),pl.rgb,.6)/.80;float cl=dot(c,vec3(.33));if(st<2.5)c=mix(c,cl*vec3(1.015,1.,.97),.38)*1.05;c*=w0;}facN=vec3(pn.xy*near,1.);c*=.92+.12*hn(vF*.22+sd*50.);
-  float age=.35+.65*fract(sd*41.),streak=hn(vec2(u*2.3+sd*90.,v*.07))*hn(vec2(u*7.+sd*30.,v*.15));c*=1.-(.38*age*smoothstep(.28,.62,streak)*smoothstep(H-9.,H,v));c=mix(c,c*vec3(.80,.74,.66),age*.34*smoothstep(.42,.75,hn(vec2(u*.8+sd*70.,v*.13))));
+  bool tidy=st>2.5&&st<3.5||st>4.5&&st<5.5;float age=(.35+.65*fract(sd*41.))*(tidy?.22:1.),streak=hn(vec2(u*2.3+sd*90.,v*.07))*hn(vec2(u*7.+sd*30.,v*.15));c*=1.-(.38*age*smoothstep(.28,.62,streak)*smoothstep(H-9.,H,v));c=mix(c,c*vec3(.80,.74,.66),age*.34*smoothstep(.42,.75,hn(vec2(u*.8+sd*70.,v*.13))));
   float damp=1.-smoothstep(.1,2.2,v+1.5*hn(vec2(u*.7,sd*30.))-.4);c*=mix(vec3(1.),vec3(.64,.60,.56),damp*.7);
-  float lost=hn(vF*.45+sd*133.)*.7+hn(vF*2.6+sd*17.)*.3-(.80-.17*age*age-.10*damp),bare=0.;{vec4 pe=texture2D(tPeel,vF/3.+sd*5.);bare=smoothstep(.0,.10,lost)*pe.a;float rim=smoothstep(-.06,.10,lost);c=mix(c,c*mix(vec3(1.),pe.rgb*1.2,.6),rim*(1.-pe.a));c=mix(c,pe.rgb*vec3(.74,.70,.64),bare);}
+  float lost=hn(vF*.45+sd*133.)*.7+hn(vF*2.6+sd*17.)*.3-(.80-.17*age*age-.10*damp)-(tidy?.4:0.),bare=0.;{vec4 pe=texture2D(tPeel,vF/3.+sd*5.);bare=smoothstep(.0,.10,lost)*pe.a;float rim=smoothstep(-.06,.10,lost);c=mix(c,c*mix(vec3(1.),pe.rgb*1.2,.6),rim*(1.-pe.a));c=mix(c,pe.rgb*vec3(.74,.70,.64),bare);}
   vec3 base=c;
   if(st>5.5){if(L>1.01){ // a blind wall between two houses: rough render, the floors showing through, patches of block and old paint
     float fy=v/3.2,fl2=bx(fract(fy),0.,.09,wv/3.2),pt=smoothstep(.52,.60,hn(vF*.16+sd*70.)*.75+hn(vF*.9+sd*9.)*.25);c*=.90-.10*fl2;c=mix(c,vec3(.50,.45,.39)*(.85+.3*hn(vF*3.)),pt*.55*step(.35,fract(sd*31.)));vec2 bl=vec2(u*2.5+.5*step(.5,fract(v*2.5)),v*5.);float jt=max(1.-smoothstep(.03,.07,abs(fract(bl.x)-.5)),1.-smoothstep(.05,.12,abs(fract(bl.y)-.5)))*(1.-smoothstep(.1,.5,fv*5.));c*=1.-.22*jt*pt*step(.35,fract(sd*31.));
@@ -80,7 +80,12 @@ void facade(inout vec3 c){
   float cw=L/n,co=floor(u/cw),x=(fract(u/cw)-.5)*cw,r=hh(vec2(co+sd*311.,fl+sd*77.)),lod=smoothstep(.35,1.3,max(fu,fv*.8));
   vec3 wood=medina&&fract(sd*9.)<.7?mix(vec3(.20,.47,.47),vec3(.10,.30,.52),fract(sd*5.)):paintOf(fract(sd*13.7));vec3 night=mix(vec3(1.,.56,.24),vec3(1.,.78,.52),fract(r*7.));float lit=step(1.-.42,fract(r*3.7+.13))*uNight;
   vec3 q=c,em=vec3(0.);float ro=pl.a,in0=0.;
-  if(glass){float mu=bx(abs(x),cw*.5-.06,cw,w),sp=bx(y,0.,.75,wv);vec3 gl=mix(vec3(.02,.04,.055),vec3(.05,.08,.10),r);q=mix(gl,base*.6,max(mu,sp));ro=mix(.05,.5,max(mu,sp));in0=1.-max(mu,sp);em=night*lit*in0*.45;}
+  if(glass){float kd=fract(sd*23.),mu=bx(abs(x),cw*.5-.06,cw,w),sp=bx(y,0.,.75,wv);vec3 gl=mix(vec3(.02,.04,.055),vec3(.05,.08,.10),r),fa=base*.6;
+    if(kd>.36){vec3 wh=mix(vec3(.80,.785,.75),vec3(.62,.50,.38),step(.90,kd))*pl.rgb/.80;float X=abs(x);
+      if(kd<.58){sp=bx(y,0.,1.25,wv);mu*=.9;fa=wh*(1.-.4*bx(y,1.25,1.33,wv));} // white bands and long windows
+      else if(kd<.80){float col=mod(co,2.)<.5?bx(x,-cw,-cw*.5+.34,w):bx(x,cw*.5-.34,cw,w);mu=max(col,mu*.8);sp=bx(y,0.,.62,wv);fa=wh*mix(1.,.82,step(.5,1.-col));gl*=1.-.55*bx(y,2.75,3.2,wv);} // a deep white grid
+      else{float fin=bx(abs(fract(u/.8)-.5)*.8,-1.,.09,w);mu=max(fin,mu);sp=bx(y,0.,.4,wv);fa=wh*mix(.75,1.,fin);}} // upright blades
+    q=mix(gl,fa,max(mu,sp));ro=mix(.05,.6,max(mu,sp));in0=1.-max(mu,sp);em=night*lit*in0*.45;}
   else if(fl<.5){
     bool shop=(medina?fract(sd*7.)>.5&&L>4.5:(deco||flats)&&fract(sd*7.)>.35&&L>6.),walk=shop&&deco&&H>13.5;
     if(walk){ // a covered walk, three metres deep, with the shops at the back of it
@@ -223,11 +228,11 @@ export async function buildBuildings(scene, city, sky, told = () => 0) {
       for (let i = 0; i < 8; i += 2) wall(t, q[i], q[i + 1], q[(i + 2) % 8], q[(i + 3) % 8], H, H + 2.6, H + 9, b.seed, 6, col); roof(t, [new Float32Array(q)], H + 2.6, col, b.seed);
     }
   };
-  let done = 0; for (const b of city.buildings) { done++; if (due()) { told(done / city.buildings.length); await rest(); } if (!b.skip) house(b); }
+  let done = 0; for (const b of city.buildings) { done++; if (due()) { told(done / city.buildings.length); await rest(); } if (!b.skip && !b.bare) house(b); }
   const kit = await KIT;
   const group = new THREE.Group(); scene.add(group);
-  const cut = {}; { const list = [], yards = []; for (const [k, t] of tiles) { tiles.delete(k); if (due()) await rest(); if (t.homes.length) yards.push({ x: t.ox, z: t.oz, homes: t.homes, mesh: null }); if (t.m) list.push([t.build(), new THREE.Matrix4().makeScale(.01, .01, .01).setPosition(t.ox, 0, t.oz)]); }
-    const m = batch(list, mat); m.castShadow = m.receiveShadow = true; m.renderOrder = 10; m.layers.enable(1); group.add(m); list.length = 0;
+  const cut = {}; { const list = [], yards = [], some = Math.ceil(tiles.size / 4), wrap = () => { if (!list.length) return; const m = batch(list, mat); m.castShadow = m.receiveShadow = true; m.renderOrder = 10; m.layers.enable(1); group.add(m); list.length = 0; }; for (const [k, t] of tiles) { tiles.delete(k); if (due()) await rest(); if (t.homes.length) yards.push({ x: t.ox, z: t.oz, homes: t.homes, mesh: null }); if (t.m) list.push([t.build(), new THREE.Matrix4().makeScale(.01, .01, .01).setPosition(t.ox, 0, t.oz)]); if (list.length >= some) wrap(); }
+    wrap();
     /** Mouldings and stonework are only there where they can be made out: made square by square as the rider comes near, dropped behind.
      * A few milliseconds a call, or `all` at once. Returns whether there is more to do. */
     let job = null; const gap = (y, x, z) => Math.max(Math.abs(x - y.x), Math.abs(z - y.z)) - T / 2, work = until => { // the houses of one square, as many as the time allows

@@ -3,6 +3,8 @@
 usage: python scripts/build_city.py <folder with the .parquet layers>
 Coordinates: metres from ORIGIN, x east, z south, stored as decimetre integers,
 each line or ring as [x0, z0, dx1, dz1, ...].
+The city is made of the BOXES below; add one to add a district. If data/city.json exists, the buildings it has keep
+their numbers (src/city.js knows some by number) and its infill, and only new ones are added behind them.
 """
 import sys, re, json, math, hashlib, random
 from collections import defaultdict
@@ -15,10 +17,13 @@ from shapely.strtree import STRtree
 SRC = sys.argv[1].rstrip('/') + '/'
 LON0, LAT0 = -7.620, 33.595
 KX, KZ = 111320 * math.cos(math.radians(LAT0)), 110920
-W, S, E, N = -7.645, 33.575, -7.595, 33.615
+BOXES = [(-7.645, 33.575, -7.595, 33.615),  # the centre, from the mosque to Mers Sultan
+         (-7.6745, 33.5550, -7.6290, 33.5905)]  # CIL, Casablanca Finance City, Beauséjour, Val Fleuri
 P = lambda lon, lat: ((lon - LON0) * KX, -(lat - LAT0) * KZ)
-AREA = box(P(W, N)[0], P(W, N)[1], P(E, S)[0], P(E, S)[1])
-load = lambda n: pq.read_table(SRC + n + '.parquet').to_pylist()
+AREAS = [box(*P(w, n), *P(e, s)) for w, s, e, n in BOXES]
+AREA, FRAME = unary_union(AREAS), box(*unary_union(AREAS).bounds)
+W, S, E, N = (f(b[i] for b in BOXES) for i, f in enumerate((min, min, max, max)))
+def load(n, m=.003): return [r for r in pq.read_table(SRC + n + '.parquet').to_pylist() if r['bbox']['xmin'] < E + m and r['bbox']['xmax'] > W - m and r['bbox']['ymin'] < N + m and r['bbox']['ymax'] > S - m]
 proj = lambda g: transform(lambda x, y, z=None: ((x - LON0) * KX, -(y - LAT0) * KZ), g)
 geom = lambda r: proj(shapely.from_wkb(r['geometry']))
 rnd = lambda r: random.Random(int(hashlib.md5(r['id'].encode()).hexdigest()[:8], 16))
@@ -83,16 +88,17 @@ nodes, nid, edges = [], {}, []
 def node(cid, p):
     if cid not in nid: nid[cid] = len(nodes); nodes.append(p)
     return nid[cid]
-nm_list, nm_id = [], {}
-for s in segs:
+nm_list, nm_id = [['', '']], {('', ''): 0}
+todo = [(s, 0) for s in segs] + [(s, 1) for s in segs]
+for s, late in todo:  # the first box first, so that adding a district leaves the numbers of the old streets alone
     key = s['name']
-    if key not in nm_id: nm_id[key] = len(nm_list); nm_list.append(list(key))
     L = s['g'].length
     cs = sorted(s['con'], key=lambda c: c['at'])
     for a, b in zip(cs, cs[1:]):
         part = shapely.ops.substring(s['g'], a['at'] * L, b['at'] * L)
         if part.geom_type != 'LineString' or part.length < .5: continue
-        if not AREA.contains(part): continue
+        if not AREA.contains(part) or AREAS[0].contains(part) == bool(late): continue
+        if key not in nm_id: nm_id[key] = len(nm_list); nm_list.append(list(key))
         part = part.simplify(.15)
         na, nb = node(a['connector_id'], part.coords[0]), node(b['connector_id'], part.coords[-1])
         edges.append([na, nb, s['k'], round(s['w'] * 10), round(s['side'] * 10), int(s['one']), nm_id[key], enc(part.coords)])
@@ -101,6 +107,7 @@ print('road edges', len(edges), 'nodes', len(nodes))
 # ---- buildings -------------------------------------------------------------
 MEDINA = Polygon([P(*c) for c in [(-7.6245, 33.6030), (-7.6190, 33.6048), (-7.6145, 33.6020), (-7.6135, 33.5985), (-7.6165, 33.5965), (-7.6205, 33.5975), (-7.6240, 33.6000)]])
 DECO = Point(P(-7.6125, 33.5925))
+ANFA = Polygon([(-4650, 3060), (-4120, 3160), (-3850, 3090), (-3710, 3115), (-3060, 3250), (-2950, 4437), (-4650, 4437)])  # the old airfield, being built over
 HAND = [  # drawn by hand in src/landmarks.js: the mapped footprint is left out
     'Mosquée Hassan II', 'Cathédrale du Sacré-Coeur', 'Marché central', 'La coupole du Parc de la Ligue Arabe']
 carve = [s['g'].buffer(max(1.3, min(s['w'] / 2, 3)), cap_style='round') for s in segs if s['k'] <= 5]
@@ -123,13 +130,14 @@ for r, g in raw_b:
         if med: f = R.choice([2, 2, 3, 3, 3, 4])
         elif r['class'] == 'house': f = R.choice([2, 2, 3])
         elif a < 60: f = R.choice([1, 2, 3])
+        elif ANFA.contains(c): f = R.choice([5, 6, 7, 8]) if a > 500 else R.choice([4, 5, 6]) if a > 150 else 2
         elif deco < 950: f = R.choice([4, 5, 5, 6, 6, 7, 8]) if a > 130 else R.choice([3, 4, 5])
         elif a > 4000: f = 3
         else: f = R.choice([3, 4, 4, 5, 5, 6]) if a > 130 else R.choice([2, 3, 4])
         if r['class'] in ('school', 'warehouse', 'retail'): f = min(f, 3)
         h = f * 3.2 + 1
     port = c.x > 500 and c.y < -650 or c.x > 1500 and c.y < -200
-    st = 0 if med else 4 if (r['class'] == 'warehouse' or port and a > 500 and h < 30) else 3 if h > 42 or r['class'] == 'office' and h > 24 \
+    st = 0 if med else 4 if (r['class'] == 'warehouse' or port and a > 500 and h < 30) else 3 if h > 42 or r['class'] == 'office' and h > 24 or ANFA.contains(c) and a > 150 \
         else 1 if deco < 950 else 5 if r['class'] == 'house' and h < 12 else 2
     for p in polys(g):
         if p.area < 9: continue
@@ -137,12 +145,36 @@ for r, g in raw_b:
         if p.is_valid and not p.is_empty: buildings.append([round(h * 10), st, R.randrange(256), poly_out(p)])
 print('buildings', len(buildings), 'by hand', list(hand))
 
+old = None
+try: old = json.load(open('data/city.json'))
+except FileNotFoundError: pass
+if old:
+    def centre(b):
+        x = z = X = Z = 0
+        for i in range(0, len(b[3][0]), 2): x += b[3][0][i]; z += b[3][0][i + 1]; X += x; Z += z
+        n = len(b[3][0]) / 2; return X / n / 10, Z / n / 10
+    spots = defaultdict(list)
+    for i, b in enumerate(buildings): c = centre(b); spots[round(c[0] / 4), round(c[1] / 4)].append((c, i))
+    used, lost = set(), 0
+    for b in old['buildings']:
+        c, best = centre(b), None
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                for q, n in spots[round(c[0] / 4) + i, round(c[1] / 4) + j]:
+                    d = math.dist(c, q)
+                    if d < 2.5 and n not in used and (best is None or d < best[0]): best = (d, n)
+        if best: used.add(best[1])
+        else: lost += 1
+    print('buildings kept', len(old['buildings']), 'of which gone from the map', lost)
+    buildings = old['buildings'] + [b for i, b in enumerate(buildings) if i not in used]
+
 # ---- ground ----------------------------------------------------------------
 layers = defaultdict(list)
 def add(kind, g):
-    for p in polys(shapely.make_valid(g).intersection(AREA)):
+    for p in polys(shapely.make_valid(g).intersection(FRAME if kind == 'sea' else AREA)):
         p = p.simplify(.3)
         if p.area > 12: layers[kind].append(p)
+add('dirt', ANFA.buffer(-20))
 for r in load('water'):
     g = geom(r)
     if 'Polygon' in g.geom_type: add('sea' if r['class'] in ('ocean',) else 'pool', g)
@@ -180,12 +212,13 @@ print('trams', [round(l.length) for l in tl], 'rail', [round(l.length) for l in 
 
 P1 = lambda p: [round(p.x * 10), round(p.y * 10)]
 city = dict(
-    source='Overture Maps 2026-12-16.0, with data © OpenStreetMap contributors (ODbL)', bounds=[round(v) for v in AREA.bounds],
+    source='Overture Maps 2026-12-16.0, with data © OpenStreetMap contributors (ODbL)', bounds=[round(v) for v in FRAME.bounds], areas=[[round(v) for v in a.bounds] for a in AREAS],
     names=nm_list, nodes=enc(nodes), edges=edges, buildings=buildings,
     ground={k: [poly_out(p) for p in v] for k, v in layers.items()},
     trees=[P1(p) for p in trees], signals=[P1(p) for p in signals], crossings=[P1(p) for p in crossings], fountains=[P1(p) for p in fountains], stops=[P1(p) for p in stops],
     walls=[[int(h), enc(l.simplify(.2).coords)] for h, l in walls],
     trams=[enc(l.simplify(.1).coords) for l in tl], rails=[enc(l.simplify(.2).coords) for l in join(rails)])
+if old: city['infill'] = old['infill']; city['filled'] = old.get('filled') or old.get('areas') or [old['bounds']]
 def dump(v, d=0):
     if d < 2 and isinstance(v, dict): return '{\n' + ',\n'.join(json.dumps(k) + ':' + dump(x, d + 1) for k, x in v.items()) + '\n}'
     if isinstance(v, list) and v and isinstance(v[0], list): return '[\n' + ',\n'.join(json.dumps(x, ensure_ascii=False, separators=(',', ':')) for x in v) + '\n]'

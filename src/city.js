@@ -15,6 +15,20 @@ export class Grid {
   }
 }
 
+/** The same for walls, of which there are hundreds of thousands: five numbers each in one long list. What `near` hands over is only good until the next one. */
+class Walls {
+  constructor(size) { this.size = size; this.d = new Float32Array(1 << 16); this.n = 0; this.m = 0; this.what = new Int32Array(1 << 16); this.then = new Int32Array(1 << 16); this.cells = new Map(); this.out = [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0]]; this.deep = 0; }
+  addSegment(x1, z1, x2, z2, r = 0) {
+    const more = a => { const b = new a.constructor(Math.ceil(a.length * 1.5)); b.set(a); return b; }, s = this.size, a = Math.floor((Math.min(x1, x2) - r) / s), b = Math.floor((Math.max(x1, x2) + r) / s), c = Math.floor((Math.min(z1, z2) - r) / s), e = Math.floor((Math.max(z1, z2) + r) / s), q = this.n++, o = q * 5; if (o + 5 > this.d.length) this.d = more(this.d); const D = this.d; D[o] = x1; D[o + 1] = z1; D[o + 2] = x2; D[o + 3] = z2; D[o + 4] = r;
+    for (let i = a; i <= b; i++) for (let j = c; j <= e; j++) { const k = (i + 4096) * 8192 + j + 4096, m = this.m++; if (m >= this.what.length) { this.what = more(this.what); this.then = more(this.then); } this.what[m] = q; this.then[m] = this.cells.get(k) ?? -1; this.cells.set(k, m); }
+  }
+  near(x, z, r, f) {
+    const s = this.size, D = this.d, t = this.out[this.deep] || [0, 0, 0, 0, 0]; this.deep++;
+    for (let i = Math.floor((x - r) / s); i <= Math.floor((x + r) / s); i++) for (let j = Math.floor((z - r) / s); j <= Math.floor((z + r) / s); j++) for (let m = this.cells.get((i + 4096) * 8192 + j + 4096) ?? -1; m >= 0; m = this.then[m]) { const o = this.what[m] * 5; t[0] = D[o]; t[1] = D[o + 1]; t[2] = D[o + 2]; t[3] = D[o + 3]; t[4] = D[o + 4]; f(t); }
+    this.deep--;
+  }
+}
+
 export function closest(x, z, x1, z1, x2, z2) {
   const dx = x2 - x1, dz = z2 - z1, l = dx * dx + dz * dz, t = l ? Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / l)) : 0;
   const px = x1 + dx * t, pz = z1 + dz * t; return { x: px, z: pz, t, d: Math.hypot(x - px, z - pz) };
@@ -55,11 +69,12 @@ export class City {
     this.adj = Array.from({ length: this.nodes.length / 2 }, () => []);
     for (const e of this.edges) { this.adj[e.a].push(e); this.adj[e.b].push(e); }
     this.buildings = d.buildings.concat(d.infill || []).map(([h, style, seed, rings]) => ({ h: h / 10, style, seed: seed / 256, rings: rings.map(decode) }));
+    { const f = this.buildings.find(b => b.h > 118 && b.rings[0].length === 8 && Math.hypot(b.rings[0][0] + 3798, b.rings[0][1] - 3485) < 45); if (f) f.bare = true; } // src/anfa.js draws the tower of Casablanca Finance City
     for (const [ids, o] of SPECIAL) for (const i of ids) Object.assign(this.buildings[i], o);
     this.ground = Object.fromEntries(Object.entries(d.ground).map(([k, v]) => [k, v.map(p => p.map(decode))]));
     const pt = l => l.map(p => [p[0] / 10, p[1] / 10]);
     for (const k of ['trees', 'signals', 'crossings', 'fountains', 'stops']) this[k] = pt(d[k]);
-    this.walls = d.walls.map(([hedge, l]) => ({ hedge, pts: decode(l) }));
+    this.walls = d.walls.map(([hedge, l]) => ({ hedge: hedge === 1, gate: hedge === 2, pts: decode(l) }));
     this.trams = d.trams.map(l => new Path(decode(l))); this.rails = d.rails.map(l => new Path(decode(l)));
 
     { // the white city turns its corners in a curve: some houses at a crossing get a rounded one
@@ -71,14 +86,14 @@ export class City {
     this.lines = new Grid(20); for (const t of this.trams) if (t.length > 500) for (let i = 2; i < t.pts.length; i += 2) { const q = [t.pts[i - 2], t.pts[i - 1], t.pts[i], t.pts[i + 1]]; this.lines.addSegment(...q, q); }
     // streets that share the rails: no cars there
     { for (const e of this.edges) if (e.kind > 1 && e.kind < 5 && e.len > 8) { let n = 0; for (const k of [.2, .5, .8]) { const p = e.path.at(e.len * k); n += this.railed(p.x, p.z, 3.5); } e.rail = n > 1; } }
-    this.solid = new Grid(16); this.streets = new Grid(50);
+    this.solid = new Walls(16); this.streets = new Grid(50);
     for (const b of this.buildings) if (!b.skip) for (const r of b.rings) this.addSolidRing(r);
     for (const p of this.ground.sea || []) for (const r of p) this.addSolidRing(r);
     for (const w of this.walls) for (let i = 2; i < w.pts.length; i += 2) this.addSolid(w.pts[i - 2], w.pts[i - 1], w.pts[i], w.pts[i + 1], .15);
     for (const e of this.edges) for (let i = 2; i < e.pts.length; i += 2) this.streets.addSegment(e.pts[i - 2], e.pts[i - 1], e.pts[i], e.pts[i + 1], [e, i], 0);
     this.findMainland();
   }
-  addSolid(x1, z1, x2, z2, r = 0) { this.solid.addSegment(x1, z1, x2, z2, [x1, z1, x2, z2, r], r); }
+  addSolid(x1, z1, x2, z2, r = 0) { this.solid.addSegment(x1, z1, x2, z2, r); }
   addSolidRing(r) { for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) this.addSolid(r[j], r[j + 1], r[i], r[i + 1]); }
   /** The part of the street network you can actually get around in. */
   findMainland() {
@@ -86,11 +101,14 @@ export class City {
     for (let s = 0, c = 0; s < seen.length; s++) if (seen[s] < 0) { let n = 0; const st = [s]; seen[s] = c; while (st.length) { const u = st.pop(); n++; for (const e of this.adj[u]) { const v = e.a === u ? e.b : e.a; if (seen[v] < 0) { seen[v] = c; st.push(v); } } } if (n > bestN) { bestN = n; best = c; } c++; }
     this.main = Uint8Array.from(seen, c => +(c === best));
   }
-  /** Height of the house standing at a point, 0 in the open: read from a map of one metre squares, drawn the first time it is asked for. */
+  /** Height of the house standing at a point, 0 in the open: read from maps of one metre squares, 128 m wide, drawn when first asked for. `roofs = null` lets go of them. */
   roof(x, z) {
-    let m = this.roofs; if (!m) { const [x0, z0, x1, z1] = this.bounds, w = Math.ceil(x1 - x0), h = Math.ceil(z1 - z0); m = this.roofs = { x0, z0, w, h, a: new Uint8Array(w * h) }; const X = [];
-      for (const b of this.buildings) { let lo = 1e9, hi = -1e9; const r = b.rings[0]; for (let i = 1; i < r.length; i += 2) { lo = Math.min(lo, r[i]); hi = Math.max(hi, r[i]); } const v = Math.min(255, Math.max(1, b.h * 2)); for (let j = Math.max(0, Math.ceil(lo - z0 - .5)); j < Math.min(h, hi - z0 - .5); j++) { const y = z0 + j + .5; X.length = 0; for (const q of b.rings) for (let i = 0, k = q.length - 2; i < q.length; k = i, i += 2) if (q[i + 1] > y !== q[k + 1] > y) X.push(q[i] + (y - q[i + 1]) / (q[k + 1] - q[i + 1]) * (q[k] - q[i])); X.sort((a, b) => a - b); for (let i = 0; i + 1 < X.length; i += 2) for (let c = Math.max(0, Math.ceil(X[i] - x0 - .5)); c < Math.min(w, X[i + 1] - x0 - .5); c++) if (m.a[j * w + c] < v) m.a[j * w + c] = v; } } }
-    const i = Math.floor(x - m.x0), j = Math.floor(z - m.z0); return i < 0 || j < 0 || i >= m.w || j >= m.h ? 0 : m.a[j * m.w + i] / 2;
+    const N = 128, [x0, z0] = this.bounds, u = Math.floor(x - x0), v = Math.floor(z - z0); if (!(u >= 0 && v >= 0 && x < this.bounds[2] && z < this.bounds[3])) return 0; const bi = u >> 7, bj = v >> 7, key = bi * 4096 + bj;
+    if (!this.under) { const U = this.under = new Map(); for (const b of this.buildings) { let a = 1e9, c = 1e9, d = -1e9, e = -1e9; const r = b.rings[0]; for (let i = 0; i < r.length; i += 2) { a = Math.min(a, r[i]); d = Math.max(d, r[i]); c = Math.min(c, r[i + 1]); e = Math.max(e, r[i + 1]); } for (let i = Math.floor(a - x0) >> 7; i <= Math.floor(d - x0) >> 7; i++) for (let j = Math.floor(c - z0) >> 7; j <= Math.floor(e - z0) >> 7; j++) { const k = i * 4096 + j, l = U.get(k); l ? l.push(b) : U.set(k, [b]); } } }
+    const L = this.under.get(key); if (!L) return 0; let m = (this.roofs ||= new Map()).get(key);
+    if (!m) { this.roofs.set(key, m = new Uint8Array(N * N)); const X = [], ox = x0 + bi * N, oz = z0 + bj * N;
+      for (const b of L) { let lo = 1e9, hi = -1e9; const r = b.rings[0]; for (let i = 1; i < r.length; i += 2) { lo = Math.min(lo, r[i]); hi = Math.max(hi, r[i]); } const v = Math.min(255, Math.max(1, b.h * 2)); for (let j = Math.max(0, Math.ceil(lo - oz - .5)); j < Math.min(N, hi - oz - .5); j++) { const y = oz + j + .5; X.length = 0; for (const q of b.rings) for (let i = 0, k = q.length - 2; i < q.length; k = i, i += 2) if (q[i + 1] > y !== q[k + 1] > y) X.push(q[i] + (y - q[i + 1]) / (q[k + 1] - q[i + 1]) * (q[k] - q[i])); X.sort((a, b) => a - b); for (let i = 0; i + 1 < X.length; i += 2) for (let c = Math.max(0, Math.ceil(X[i] - ox - .5)); c < Math.min(N, X[i + 1] - ox - .5); c++) if (m[j * N + c] < v) m[j * N + c] = v; } } }
+    return m[(v & 127) * N + (u & 127)] / 2;
   }
   inSea(x, z) { return this.ground.sea.some(p => insideRings(x, z, p)); }
   /** Would something r metres thick standing from (x1, z1) to (x2, z2) leave every street open? foot: half the width kept on footways; lanes: also on roads that the map draws over the tracks. */

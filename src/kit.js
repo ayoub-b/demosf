@@ -33,7 +33,12 @@ export function batch(tiles, mat) {
   let v = 0, n = 0; const ids = new Map(); for (const [g] of tiles) { if (ids.has(g)) continue; ids.set(g, -1); v += g.attributes.position.count; n += g.index ? g.index.count : 0; }
   const b = new THREE.BatchedMesh(tiles.length, v, n, mat), I = new THREE.Matrix4(); b.sortObjects = false; b.at = []; const c = new THREE.Vector3();
   const box = new THREE.Box3(), ball = new THREE.Sphere(); for (const [g, m] of tiles) { let G = ids.get(g); if (G < 0) { g.computeBoundingBox(); g.computeBoundingSphere(); ids.set(g, G = b.addGeometry(g)); b.getBoundingBoxAt(G, box); } const id = b.addInstance(G); b.setMatrixAt(id, m || I); b.getBoundingSphereAt(G, ball); b.boundingSphere ? b.boundingSphere.union(ball.clone().applyMatrix4(m || I)) : b.boundingSphere = ball.clone().applyMatrix4(m || I); const s = g.boundingSphere, k = m ? m.getMaxScaleOnAxis() : 1; c.copy(s.center); if (m) c.applyMatrix4(m); b.at.push([c.x, c.z, s.radius * k]); g.dispose(); }
-  b.frustumCulled = false; Batches.push(b); return b;
+  b.frustumCulled = false; Batches.push(b); batch.done?.(b); return b;
+}
+/** Hands a shape to the graphics card right away, so that the city is never in memory twice while it is being built. */
+export function early(renderer) {
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(), to = new THREE.WebGLRenderTarget(1, 1), flat = new THREE.MeshBasicMaterial(); cam.position.y = 9000; cam.lookAt(0, 1e5, 0); cam.updateMatrixWorld();
+  return m => { const mat = m.material, was = renderer.getRenderTarget(); release(m.geometry); m.material = flat; scene.add(m); renderer.setRenderTarget(to); renderer.render(scene, cam); renderer.setRenderTarget(was); scene.remove(m); m.material = mat; };
 }
 const Batches = [];
 /** Joins the parts of the monuments that share a material. Small ones (userData.fine) are left out from afar. */
@@ -148,16 +153,19 @@ export class Flat {
     for (const r of v) for (const q of r) { b.p.three(q.x, 0, q.y); b.a.two(0, 0); }
     for (const f of THREE.ShapeUtils.triangulateShape(outer, v.slice(1))) b.i.three(c + f[0], c + f[2], c + f[1]);
   }
-  geos() {
-    const g = [];
-    for (const b of this.t.values()) {
-      if (!b.i.length) continue; const q = new THREE.BufferGeometry(), n = b.p.length / 3, up = new Int8Array(n * 4); for (let i = 1; i < up.length; i += 4) up[i] = 127;
-      q.setAttribute('position', new THREE.BufferAttribute(b.p.done(), 3)); q.setAttribute('normal', new THREE.BufferAttribute(up, 4, true)); q.setAttribute('aS', new THREE.BufferAttribute(b.a.done(), 2)); const I = b.i.done(); q.setIndex(new THREE.BufferAttribute(n < 65536 ? Uint16Array.from(I) : I, 1)); g.push([q]);
-    } this.t.clear();
+  /** One shape a tile. Places are kept as whole numbers where that is exact enough. s: true or 'along' keeps how far along and across every point lies, 'edge' only across (as the height), false neither. */
+  geos(s = true) {
+    const g = [], all = [...this.t.values()].filter(b => b.i.length); this.t.clear(); const mids = all.map(b => { const p = b.p.a; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < b.p.length; i += 3) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 2]); z1 = Math.max(z1, p[i + 2]); } return [(x0 + x1) / 2, (z0 + z1) / 2, Math.max(x1 - x0, z1 - z0, 1) / 2]; }), tight = s !== true && mids.every(m => m[2] < 900);
+    for (let t = 0; t < all.length; t++) {
+      const b = all[t], q = new THREE.BufferGeometry(), n = b.p.length / 3, up = new Int8Array(n * 4); for (let i = 1; i < up.length; i += 4) up[i] = 127; let M = null;
+      if (tight) { const [cx, cz, r] = mids[t], k = r / 32700, o = new Int16Array(n * 4), p = b.p.a, a = b.a.a; for (let i = 0; i < n; i++) { o[i * 4] = Math.round((p[i * 3] - cx) / k); if (s === 'edge') o[i * 4 + 1] = a[i * 2 + 1]; o[i * 4 + 2] = Math.round((p[i * 3 + 2] - cz) / k); } q.setAttribute('position', new THREE.BufferAttribute(o, 4)); M = new THREE.Matrix4().makeScale(k, k, k).setPosition(cx, 0, cz); }
+      else q.setAttribute('position', new THREE.BufferAttribute(b.p.done(), 3));
+      if (s !== 'edge' || !tight) q.setAttribute('normal', new THREE.BufferAttribute(up, 4, true)); if (s === true || s === 'along' || !tight) q.setAttribute('aS', new THREE.BufferAttribute(b.a.done(), 2)); const I = b.i.done(); q.setIndex(new THREE.BufferAttribute(n < 65536 ? Uint16Array.from(I) : I, 1)); g.push([q, M]); all[t] = null;
+    }
     return g;
   }
   meshes(mat, order, y = 0, shadow = true, reach = 0) {
-    const g = this.geos(); if (!g.length) return new THREE.Group(); const m = batch(g, mat); m.renderOrder = order; m.receiveShadow = shadow; m.position.y = y; m.userData.reach = reach; return m;
+    const g = this.geos(mat.userData.lay || false); if (!g.length) return new THREE.Group(); const m = batch(g, mat); m.renderOrder = order; m.receiveShadow = shadow; m.position.y = y; m.userData.reach = reach; return m;
   }
 }
 

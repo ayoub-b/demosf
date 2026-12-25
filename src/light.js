@@ -2,7 +2,7 @@
 // The picture is made by scripts/skyview.mjs. The change is made in three's own lighting code, so every material has it.
 import * as THREE from 'three';
 import { bitmap } from './surface.js';
-const W = 1159, H = 1109, CELL = 4, X0 = -2318, Z0 = -2218;
+const W = 1843, H = 1664, CELL = 4, X0 = -5054, Z0 = -2218;
 
 export async function skyLight() {
   const t = new THREE.Texture(await bitmap('sky.webp', false)); t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
