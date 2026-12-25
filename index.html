@@ -22,6 +22,8 @@
 <meta name="theme-color" content="#0f4c97">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230f4c97'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2'%3E%3Ccircle cx='9' cy='20' r='5'/%3E%3Ccircle cx='23' cy='20' r='5'/%3E%3Cpath d='M9 20l5-9h6l3 9M14 11l3 9h-8'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
+<!-- before any module: a browser that has the files at hand reads them faster than the rest of this page -->
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 <link rel="modulepreload" href="vendor/three.module.js">
 <link rel="modulepreload" href="vendor/three.core.js">
 <link rel="modulepreload" href="src/main.js">
@@ -36,11 +38,13 @@
 <link rel="modulepreload" href="src/clutter.js">
 <link rel="modulepreload" href="src/civic.js">
 <link rel="modulepreload" href="src/find.js">
+<link rel="modulepreload" href="src/gardens.js">
 <link rel="modulepreload" href="src/ground.js">
 <link rel="modulepreload" href="src/kit.js">
 <link rel="modulepreload" href="src/landmarks.js">
 <link rel="modulepreload" href="src/life.js">
 <link rel="modulepreload" href="src/map.js">
+<link rel="modulepreload" href="src/mood.js">
 <link rel="modulepreload" href="src/mosque.js">
 <link rel="modulepreload" href="src/people.js">
 <link rel="modulepreload" href="src/plants.js">
@@ -57,11 +61,11 @@
 <link rel="modulepreload" href="src/street.js">
 <link rel="modulepreload" href="src/talk.js">
 <link rel="modulepreload" href="src/ui.js">
+<link rel="modulepreload" href="src/villas.js">
 <link rel="modulepreload" href="src/walks.js">
 <link rel="modulepreload" href="src/words.js">
 <link rel="preload" href="data/city.json" as="fetch" crossorigin>
 <link rel="preload" href="data/walks.json" as="fetch" crossorigin>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="Casablanca by bicycle. Arrow keys ride, M opens the map, Escape opens the menu."></canvas>

@@ -1,6 +1,6 @@
 // What there is to find: thirty cats, things for the bike, and what people call after you.
 import * as THREE from 'three';
-import { Shape, paint, place } from './kit.js';
+import { Shape, Scatter, paint, place } from './kit.js';
 import { seeded } from './city.js';
 import { line, CATS } from './talk.js';
 
@@ -23,7 +23,7 @@ export class Play {
     for (let i = 0; i < 12000 && spots.length < 30; i++) { const e = c.edges[Math.floor(r() * c.edges.length)]; if (!good(e) || e.len < 20) continue; const q = seat(e, e.len * (.2 + r() * .6), r() < .5 ? 1 : -1, 170); if (q) add(q); }
     const s = new Shape(), leg = (x, z, h) => s.cyl(.016, .018, h, 7, { at: [x, h / 2, z], tint: 1 }).ball(.022, { at: [x, .014, z - .012], color: '#efe9df', scale: [1, .7, 1.4] }, 8); s.ball(.105, { at: [0, .125, .07], scale: [.95, 1.05, 1.15], tint: 1 }, 16).ball(.082, { at: [0, .21, -.015], scale: [.92, 1.25, .95], rot: [.35, 0, 0], tint: 1 }, 14).ball(.05, { at: [0, .2, -.075], scale: [.8, 1.3, .5], color: '#efe9df' }, 12).ball(.066, { at: [0, .34, -.065], scale: [1, .92, .95], tint: 1 }, 16).ball(.027, { at: [0, .322, -.122], scale: [1.15, .75, .8], color: '#efe9df' }, 10).ball(.007, { at: [0, .332, -.143], color: '#c9727a' }, 6); leg(.034, -.075, .15); leg(-.034, -.075, .15);
     for (const k of [-1, 1]) s.cone(.024, .05, 4, { at: [k * .038, .402, -.055], rot: [0, .78, k * -.2], tint: 1 }).ball(.0115, { at: [k * .026, .349, -.119], color: '#c9b23a' }, 8).ball(.0055, { at: [k * .027, .349, -.1295], color: '#101010', scale: [.6, 1.3, 1] }, 6).ball(.05, { at: [k * .075, .055, .05], scale: [.7, .85, 1.3], tint: 1 }, 10); s.tube([[0, .06, .17], [.09, .04, .2], [.16, .045, .12], [.17, .05, .02]], .014, { tint: 1, move: 1 }, 14, 8);
-    const m = this.catMesh = new THREE.InstancedMesh(s.build(), paint({ roughness: .95, uniforms: { uT: G.sky.time }, move: 'if(aMove>0.)transformed.y+=(.5+.5*sin(uT*2.+float(gl_InstanceID)))*.05*smoothstep(.0,.15,position.x);' }), 30), col = FUR.map(q => new THREE.Color(q)); m.count = spots.length; spots.forEach((q, i) => { place(m.instanceMatrix.array, i, q.x, 0, q.z, q.yaw, q.s); m.setColorAt(i, col[(i * 5) % 7]); }); m.frustumCulled = false; m.castShadow = true; m.renderOrder = 10; G.scene.add(m);
+    const col = FUR.map(q => new THREE.Color(q)); G.scatters.push(new Scatter(G.scene, spots.map((q, i) => ({ x: q.x, z: q.z, yaw: q.yaw, s: q.s, color: col[(i * 5) % 7] })), s.build(), paint({ roughness: .95, uniforms: { uT: G.sky.time }, move: 'if(aMove>0.)transformed.y+=(.5+.5*sin(uT*2.+float(gl_InstanceID)))*.05*smoothstep(.0,.15,position.x);' }), { max: 90, cap: 8, shadow: true }));
     const o = new Shape().ball(.04, { color: '#e8741a' }, 12); this.orange = new THREE.InstancedMesh(o.build(), paint(), 14); this.orange.count = 0; this.orange.frustumCulled = false; this.orange.renderOrder = 10; this.orange.castShadow = true; G.scene.add(this.orange); this.dress();
   }
   dress() { const w = this.h.save.wear, b = this.h.G.bike; b.paint(GOODS.frame.find(q => q[0] === w.frame)[2], w.load); this.h.audio.bellKind = w.bell; }

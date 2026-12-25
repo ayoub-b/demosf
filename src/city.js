@@ -68,13 +68,14 @@ export class City {
     this.edges = d.edges.map(([a, b, kind, w, side, one, name, pts], id) => { const path = new Path(decode(pts)); return { id, a, b, kind, w: w / 10, side: side / 10, one, name, path, pts: path.pts, len: path.length }; });
     this.adj = Array.from({ length: this.nodes.length / 2 }, () => []);
     for (const e of this.edges) { this.adj[e.a].push(e); this.adj[e.b].push(e); }
-    this.buildings = d.buildings.concat(d.infill || []).map(([h, style, seed, rings]) => ({ h: h / 10, style, seed: seed / 256, rings: rings.map(decode) }));
+    this.buildings = d.buildings.concat(d.infill || []).map(([h, style, seed, rings]) => ({ h: h / 10, style, seed: seed / 256, rings: rings.map(decode) })); for (const b of this.buildings) if (b.style === 5) { const r = b.rings[0]; let a = 0; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) a += r[j] * r[i + 1] - r[i] * r[j + 1]; a = Math.abs(a / 2); if (a > 560) b.style = 2; else b.h = a < 45 ? 3.3 : a > 260 && Math.floor(b.seed * 256 + .5) / 256 * 3 % 1 > .75 ? 9.6 : 6.4; } // villas have one floor over the ground floor
     { const f = this.buildings.find(b => b.h > 118 && b.rings[0].length === 8 && Math.hypot(b.rings[0][0] + 3798, b.rings[0][1] - 3485) < 45); if (f) f.bare = true; } // src/anfa.js draws the tower of Casablanca Finance City
     for (const [ids, o] of SPECIAL) for (const i of ids) Object.assign(this.buildings[i], o);
     this.ground = Object.fromEntries(Object.entries(d.ground).map(([k, v]) => [k, v.map(p => p.map(decode))]));
     const pt = l => l.map(p => [p[0] / 10, p[1] / 10]);
     for (const k of ['trees', 'signals', 'crossings', 'fountains', 'stops']) this[k] = pt(d[k]);
-    this.walls = d.walls.map(([hedge, l]) => ({ hedge: hedge === 1, gate: hedge === 2, pts: decode(l) }));
+    this.walls = d.walls.map(([hedge, l, seed]) => { const w = { hedge: hedge === 1, gate: hedge === 2, pts: decode(l) }; if (seed !== undefined) { w.seed = seed / 256; const k = w.seed * 53.7 % 1; w.tall = k < .34 ? 1.85 : k < .60 ? 1.6 : k < .80 ? 1.05 : 2.25; } return w; }); // seed: whose garden it is
+    { let x = 0, z = 0; this.garden = (d.garden || []).map(l => { const o = new Float32Array(l.length); for (let i = 0; i < l.length; i += 2) { o[i] = (x += l[i]) / 2; o[i + 1] = (z += l[i + 1]) / 2; } return o; }); }
     this.trams = d.trams.map(l => new Path(decode(l))); this.rails = d.rails.map(l => new Path(decode(l)));
 
     { // the white city turns its corners in a curve: some houses at a crossing get a rounded one

@@ -31,6 +31,8 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 | `src/mosque.js`, `src/landmarks.js` | the Hassan II Mosque; the other monuments |
 | `src/anfa.js` | the tower of Casablanca Finance City |
 | `src/civic.js` | Place Mohammed V (courthouse, Wilaya, post office, Grand Théâtre), the old town wall, the port |
+| `src/mood.js` | what kind of street it is, and how much goes on there at which hour |
+| `src/villas.js`, `src/gardens.js` | the villas of Anfa and the CIL; their hedges, gates and trees |
 | `src/tramway.js`, `src/props.js`, `src/plants.js` | tram stops, wires and fences; lamps, parked cars and mopeds; trees |
 | `src/street.js`, `src/clutter.js` | shop goods on the pavement, vendors' carts, market stalls, flags; crates, gas bottles, bins and chairs |
 | `src/cars.js`, `src/people.js`, `src/life.js` | vehicles; people; everything that moves by itself |

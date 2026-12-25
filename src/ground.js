@@ -66,18 +66,19 @@ export function buildGround(scene, city, time, dark) {
     if (e.kind <= 3 && e.w > 5.8) { // lane paint, kept clear of the junctions
       const a = deg[e.a] > 2 ? 11 : 0, b = e.len - (deg[e.b] > 2 ? 11 : 0), wide = e.w > 12;
       const dash = (off, on, gap) => { for (let s = a; s + on < b; s += on + gap) { const p = e.path.at(s), q = e.path.at(s + on); L.line.ribbon([p.x - p.dz * off, p.z + p.dx * off, q.x - q.dz * off, q.z + q.dx * off], .07); } };
-      if (e.kind <= 2) for (const o of [-1, 1]) dash((e.w / 2 - .32) * o, 8, .01); if (e.one) { if (e.w > 6.2) dash(0, 3, 5); } else if (wide) { dash(-.12, 6, 0.01); dash(.12, 6, .01); dash(e.w / 4, 3, 5); dash(-e.w / 4, 3, 5); } else dash(0, 3, 5);
+      if (e.kind <= 2) for (const o of [-1, 1]) dash((e.w / 2 - .32) * o, 8, .01); if (e.one) { if (e.w > 6.2) dash(0, 3, 5); } else if (wide) { dash(-.12, 6, 0.01); dash(.12, 6, .01); dash(e.w / 4, 3, 5); dash(-e.w / 4, 3, 5); } else if (e.mood) dash(0, 3, 5); // no line in the villa streets
     }
   }
   // pavement runs up to the walls
-  for (const b of city.buildings) { const p = b.rings[0], v = b.style === 5; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if (Math.hypot(p[i] - p[j], p[i + 1] - p[j + 1]) > 3) (v ? L.lawn : L.side).ribbon([p[j], p[j + 1], p[i], p[i + 1]], v ? 4.5 : 2.4, 0); } // and lawns up to those of the villas
+  for (const b of city.buildings) { const p = b.rings[0], v = b.style === 5; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if (Math.hypot(p[i] - p[j], p[i + 1] - p[j + 1]) > 3) (v ? L.lawn : L.side).ribbon([p[j], p[j + 1], p[i], p[i + 1]], v ? 11 : 2.4, 0); } // and lawns up to those of the villas
+  for (const w of city.walls) if (w.gate && w.seed !== undefined) { const p = w.pts, l = Math.hypot(p[2] - p[0], p[3] - p[1]), nx = (p[3] - p[1]) / l, nz = -(p[2] - p[0]) / l, x = (p[0] + p[2]) / 2, z = (p[1] + p[3]) / 2; let d = 1; while (d < 9 && !city.roof(x + nx * d, z + nz * d)) d += .5; L.side.ribbon([x, z, x + nx * d, z + nz * d], l / 2); } // the way from the gate to the house
   for (let n = 0; n < rad.length; n++) { const x = city.nodes[n * 2], z = city.nodes[n * 2 + 1]; L[kin[n] === 6 ? 'foot' : kin[n] === 5 ? 'ped' : kin[n] === 4 ? 'lane' : 'road'].disc(x, z, rad[n]); if (sid[n] > rad[n] + .3 && kin[n] < 5) { L.side.disc(x, z, sid[n]); L.kerb.disc(x, z, rad[n] + .18); } }
   for (const [x, z, X, Z] of city.walks.zebra) { // white bars from kerb to kerb, along the way the cars go
     const l = Math.hypot(X - x, Z - z), dx = (X - x) / l, dz = (Z - z) / l; for (let o = .55; o < l - .3; o += 1) { const cx = x + dx * o, cz = z + dz * o; L.zebra.ribbon([cx - dz * 1.5, cz + dx * 1.5, cx + dz * 1.5, cz - dx * 1.5], .25); }
   }
   for (const t of city.trams) { L.edge.ribbon(t.pts, 2.0); L.bed.ribbon(t.pts, 1.72); for (const o of [-.75, .75]) { L.slot.ribbon(t.pts, .06 - o, .06 + o); L.rail.ribbon(t.pts, .028 - o, .028 + o); } }
   const steel = new Flat(); for (const t of city.rails) { L.bed.ribbon(t.pts, 1.9); for (const o of [-.75, .75]) steel.ribbon(t.pts, .06 - o, .06 + o); }
-  put(L.lawn, groundMat('#e8eed8', 'green')); put(L.side, groundMat('#fff8ee', 'paving')); put(L.foot, groundMat('#fff4e4', 'paving')); put(L.ped, groundMat('#fff0dc', 'setts')); put(L.kerb, groundMat('#ffffff', 'kerb'), 0, 400);
+  /* pavements and lawns further off than this lie edge-on to the eye */ put(L.lawn, groundMat('#e8eed8', 'green'), 0, 800); put(L.side, groundMat('#fff8ee', 'paving'), 0, 800); put(L.foot, groundMat('#fff4e4', 'paving'), 0, 800); put(L.ped, groundMat('#fff0dc', 'setts'), 0, 1100); put(L.kerb, groundMat('#ffffff', 'kerb'), 0, 400);
   put(L.lane, groundMat('#f4ece0', 'setts')); put(L.road, groundMat('#ffffff', 'asphalt')); put(L.line, groundMat('#ffffff', 'line'), 0, 330); put(L.zebra, groundMat('#ffffff', 'line'), 0, 260);
   put(L.edge, groundMat('#c9c8c6', 'kerb')); put(L.bed, groundMat('#d2c6b6', 'bed')); put(L.slot, groundMat('#2c2a29', 'plain')); put(L.rail, groundMat('#c9c9cc', 'plain', { metalness: .9 })); put(steel, groundMat('#c9c9cc', 'plain', { metalness: .9 }));
 

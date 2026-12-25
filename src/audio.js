@@ -1,5 +1,6 @@
 // All sound is made on the spot; there are no recordings. Four layers: the bicycle, what passes by (placed left and right of the rider), the air of the place, and a radio in the basket.
 import { Radio } from './radio.js';
+const PRAYER = [5.4, 12.8, 16.2, 19.1, 20.6];
 const R = Math.random, pick = l => l[Math.floor(R() * l.length)];
 
 export class Audio {
@@ -82,6 +83,12 @@ export class Audio {
   call(pan, far) { const k = R(), m = R() < .6, f = (m ? 150 : 250) * (.9 + R() * .25); if (k < .35) this.voice([[0, f, .18], [.2, f * 1.34, .5], [.74, f * 1.26, .16], [.92, f * 1.12, .5]], .26, pan, far, 'aoia'); else if (k < .7) this.voice([[0, f * 1.2, .12], [.16, f * 1.05, .14], [.36, f * 1.3, .13], [.52, f, .22]], .17, pan, far, pick(['aeia', 'iaua', 'eoai'])); else this.voice([[0, f * 1.9, .1], [.14, f * 2.3, .12], [.3, f * 1.8, .1], [.44, f * 2.5, .2]], .10, pan, far, 'iaei'); }
   /** Heard now and then near the great mosque: a far voice, no words, a slow line that climbs and settles. */
   minaret(far) { this.duck(19, .10); const f = 196, n = (t, r, l) => [t, f * r, l]; this.voice([n(0, 1, 1.1), n(1.15, 1.5, 2.6), n(3.8, 1.587, .3), n(4.1, 1.5, .3), n(4.4, 1.335, .5), n(4.95, 1.5, 2.2)], .34, .1, far, 'aaaoaa', 0); setTimeout(() => this.c && this.on && this.voice([n(0, 1.335, .7), n(.75, 1.26, .4), n(1.2, 1.335, .5), n(1.75, 1.26, .4), n(2.2, 1.06, .5), n(2.75, 1, 2.6)], .31, .1, far, 'aoaaaa', 0), 9000); }
+  /** What one hears in a street of gardens: a broom, a hose, a sprinkler, a gate. */
+  yard(pan, far) { const to = this.chain(.10, pan, far * .8), k = Math.floor(R() * 4);
+    if (k === 0) for (let i = 0; i < 4 + R() * 3; i++) { this.hiss(3100, i * .62, .30, .5, .8, to); this.hiss(2300, i * .62 + .06, .2, .3, 1, to); }
+    else if (k === 1) for (let i = 0; i < 26; i++) this.hiss(3600 + R() * 1400, i * .11, .22, .17, .7, to);
+    else if (k === 2) for (let i = 0; i < 16; i++) this.hiss(5200, i * .17, .05, .30, 2.5, to);
+    else { this.hiss(420, 0, 1.5, .30, 2, to); for (const f of [512, 1190, 1733]) this.tone(f, 1.5, .7, .10, 'triangle', to, .97); this.hiss(900, 1.5, .10, .7, 1, to); } }
   bark(pan, far) { const to = this.chain(.14, pan, far); for (let i = 0; i < 2 + R() * 3; i++) { this.tone(420, i * .33, .13, .7, 'sawtooth', to, .55); this.hiss(900, i * .33, .09, .5, 1, to); } }
 
   /** w: { dt, v, pedal, brake, coast, tram: {d, pan}, cars: [{d, pan, v, close}], ground, crowd, green, night, mosque, fountain, medina } */
@@ -93,14 +100,15 @@ export class Audio {
     if (!w.pedal && a > 1) { this.tick = (this.tick || 0) + a * dt * 4.6; if (this.tick > 1) { this.tick %= 1; this.hiss(4600, 0, .010, .13, 4); this.hiss(2500, .003, .012, .05, 5); } } else if (w.pedal) { this.crank = (this.crank || 0) + dt * (.6 + a * .16) * 2; if (this.crank > 1) { this.crank %= 1; this.hiss(1900, 0, .03, .014, 3); if (R() < .3) this.tone(610, .02, .07, .006, 'triangle'); } }
     if (w.brake > .4 && a > 2.5 && t > (this.sq || 0)) { this.sq = t + .26; this.tone(2480 + R() * 90, 0, .3, .010 * a / 5, 'triangle', this.world, 1.03); this.hiss(3400, 0, .28, .028, 3); }
     const sea = Math.max(0, 1 - w.coast / 420) ** 1.4, sw = x => .5 + .5 * Math.sin(x) ** 3; s(this.seaL.g, sea * (.10 + .24 * sw(t * .62)), .3); s(this.seaR.g, sea * (.10 + .24 * sw(t * .55 + 1.1)), .3); s(this.seaL.l.frequency, 380 + 900 * sw(t * .62), .3); s(this.seaR.l.frequency, 380 + 900 * sw(t * .55 + 1.1), .3);
-    s(this.city.g, .20 * (1 - sea * .6) * (.55 + .45 * day), .5); s(this.air.g, .010, .5); s(this.crowdN.g, .030 * w.crowd * (.7 + .5 * R()), .25); s(this.crowdN.l.frequency, 480 + 320 * R(), .2); s(this.fount.g, .09 * Math.max(0, 1 - w.fountain / 55) ** 2, .3);
+    const calm = this.quiet = (this.quiet ?? w.calm ?? 0) + ((w.calm ?? 0) - (this.quiet ?? w.calm ?? 0)) * Math.min(1, dt / 4), loud = 1 - calm; /* turning off a boulevard closes a door behind you */ s(this.city.g, .20 * (1 - sea * .6) * (.55 + .45 * day) * (1 - .72 * calm), .5); s(this.air.g, .010, .5); s(this.crowdN.g, .030 * w.crowd * (.7 + .5 * R()), .25); s(this.crowdN.l.frequency, 480 + 320 * R(), .2); s(this.fount.g, .09 * Math.max(0, 1 - w.fountain / 55) ** 2, .3);
     const tr = Math.max(0, 1 - w.tram.d / 55) ** 2; s(this.tramN.g, .22 * tr); s(this.tramN.p, w.tram.pan); s(this.humG.gain, .05 * tr); s(this.hum, 70 + (w.tram.v || 0) * 9);
     this.eng.forEach((e, i) => { const q = w.cars[i], g = q ? Math.max(0, 1 - q.d / 48) ** 2 : 0, rpm = q ? 34 + (q.v % 5.5) * 7 + q.v * 1.6 : 34; s(e.g, g * .15); s(e.w.g, g * .13 * Math.min(1, (q?.v || 0) / 9)); if (!q) return; const dop = 1 + Math.max(-.08, Math.min(.08, q.close / 340 * 1.6)); s(e.o.frequency, rpm * dop, .08); s(e.o2.frequency, rpm * dop / 2, .08); s(e.l.frequency, 190 + g * 420 + q.v * 14); s(e.p, q.pan); s(e.w.p, q.pan); });
     // little things that happen around the rider
-    if ((this.events -= dt) < 0) { this.events = 1.1 + R() * 2.6; const pan = R() * 1.8 - .9, far = .25 + R() * .55, l = [];
-      const add = (n, f) => { if (n > 0) l.push([n, f]); }; add(1.6 * day * (1 - sea * .5), () => this.sparrow(pan, far * .8)); add(.8 * day * w.green, () => this.dove(pan, far)); add(2.4 * sea * (.3 + .7 * day), () => this.gull(pan, far)); add(1.1 * (.35 + .65 * day) * (1 - sea), () => this.horn(pan, .45 + far * .6)); add(.8 * (1 - sea * .7), () => this.moped(Math.sign(pan) * .9, far)); add(2.2 * w.crowd + .5 * w.medina, () => this.call(pan, far * (1 - .4 * w.crowd))); add(1.6 * w.night * (.3 + w.green), () => this.cricket(pan, far * .5)); add(.35 * w.night, () => this.bark(pan, .8)); add(.10 * (1 - sea), () => this.wedding(pan));
+    if ((this.events -= dt) < 0) { this.events = (1.1 + R() * 2.6) * (1 + 1.7 * calm); const pan = R() * 1.8 - .9, far = .25 + R() * .55, l = [];
+      const add = (n, f) => { if (n > 0) l.push([n, f]); }; add((1.6 + calm) * day * (1 - sea * .5), () => this.sparrow(pan, far * .8)); add(1.1 * calm * day, () => this.yard(pan, far)); add(day * (.8 * w.green + 1.3 * calm), () => this.dove(pan, far)); add(2.4 * sea * (.3 + .7 * day), () => this.gull(pan, far)); add(1.1 * (.35 + .65 * day) * (1 - sea) * loud * loud, () => this.horn(pan, .45 + far * .6)); add(.8 * (1 - sea * .7) * (.12 + .88 * loud), () => this.moped(Math.sign(pan) * .9, far)); add(2.2 * w.crowd + .5 * w.medina * loud, () => this.call(pan, far * (1 - .4 * w.crowd))); add(1.6 * w.night * (.3 + w.green + calm), () => this.cricket(pan, far * .5)); add(.35 * w.night, () => this.bark(pan, .8)); if (w.hour > 16.5 && w.hour < 23.8) add(.12 * (1 - sea) * loud, () => this.wedding(pan));
       let q = R() * l.reduce((n, x) => n + x[0], 0); for (const [n, f] of l) if ((q -= n) < 0) { f(); break; } }
-    if (w.mosque < 700 && t > (this.prayer ?? (this.prayer = t + 25 + R() * 30))) { this.prayer = t + 210 + R() * 90; this.minaret(.45 + .4 * w.mosque / 700); }
+    { // five times a day, from the great mosque and, further off, from every quarter
+      const h = w.hour, h0 = this.clock ?? h; this.clock = h; const near = w.mosque < 700; if (h !== h0 && Math.abs(h - h0) < .5 && PRAYER.some(q => h0 < q && h >= q)) this.minaret(near ? .45 + .4 * w.mosque / 700 : .93); else if (!w.flow && near && t > (this.prayer ?? (this.prayer = t + 25 + R() * 30))) { this.prayer = t + 210 + R() * 90; this.minaret(.45 + .4 * w.mosque / 700); } }
     this.radio.feel(a); this.radio.run(t);
   }
 }

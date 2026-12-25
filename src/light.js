@@ -5,7 +5,7 @@ import { bitmap } from './surface.js';
 const W = 1843, H = 1664, CELL = 4, X0 = -5054, Z0 = -2218;
 
 export async function skyLight() {
-  const t = new THREE.Texture(await bitmap('sky.webp', false)); t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+  const t = new THREE.Texture(await bitmap('sky.webp', false)); t.format = THREE.RedFormat; t.unpackAlignment = 1; t.onUpdate = () => { t.image.close?.(); t.onUpdate = null; }; /* one channel, a quarter of the memory */ t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
   for (const k of ['standard', 'physical']) THREE.ShaderLib[k].uniforms.tSky = { value: t }; const C = THREE.ShaderChunk;
   C.lights_pars_begin += `
     uniform sampler2D tSky;
