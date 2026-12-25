@@ -8,7 +8,8 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 
 ## What you can do
 
-- **Ride** anywhere in a 4.6 × 4.4 km area and find ten places. Pick one on the map and follow the painted line. Each place has something for your bike.
+- **Ride** anywhere in a 4.6 × 4.4 km area and find ten places. Each has something for your bike.
+- **Go to** any street, corner (“Zerktouni Anfa”), café, mosque or district: type it, tap the map, or paste a Google Maps link. Jump there, or follow the painted line. `#@33.59,-7.62` after the page's address starts the ride at that point.
 - **Stop somewhere**: mint tea at a café table, a bench in the shade, orange juice or warm bread from a cart (E).
 - **Look around**: stroke the thirty cats, knock a football back to the players, ring at people, change the radio, slip past the traffic.
 - **Sit back** and let the bike visit the ten places by itself.
@@ -18,7 +19,7 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 |---|---|
 | Arrows, WASD or ZQSD | ride |
 | Shift / Space | sprint / bell |
-| M, C, P, G, R | map, camera, photo, follow the way automatically, radio |
+| F, M, C, P, G, R | find a place, map, camera, photo, follow the way automatically, radio |
 | Escape | menu |
 
 ## How it is made
@@ -37,6 +38,7 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 | `src/surface.js`, `src/post.js`, `src/kit.js` | materials, image finishing, small tools |
 | `src/device.js` | what the machine can carry; asks for less after a crash |
 | `src/ui.js`, `src/map.js`, `src/words.js` | screens, maps, texts in three languages |
+| `src/find.js` | finds streets, corners, places and coordinates; its list `data/places.json` is made by `scripts/build_places.py` |
 | `src/talk.js` | what people say in Darija, notes on the streets |
 | `scripts/walks.mjs` | pavements, zebra crossings and places to stand, to `data/walks.json` (run after `build_city.py`) |
 | `scripts/fetch_layer.py`, `scripts/build_city.py` | map layers from Overture Maps to `data/city.json` |

@@ -50,7 +50,7 @@ export class Path {
 
 export class City {
   constructor(d) {
-    this.bounds = d.bounds; this.names = d.names.map(([fr, ar]) => [fr, (ar || '').replace(/[A-Za-zÀ-ÿ'’.-]+/g, '').trim()]); this.nodes = decode(d.nodes);
+    this.bounds = d.bounds; this.areas = d.areas || [d.bounds]; this.names = d.names.map(([fr, ar]) => [fr, (ar || '').replace(/[A-Za-zÀ-ÿ'’.-]+/g, '').trim()]); this.nodes = decode(d.nodes);
     this.edges = d.edges.map(([a, b, kind, w, side, one, name, pts], id) => { const path = new Path(decode(pts)); return { id, a, b, kind, w: w / 10, side: side / 10, one, name, path, pts: path.pts, len: path.length }; });
     this.adj = Array.from({ length: this.nodes.length / 2 }, () => []);
     for (const e of this.edges) { this.adj[e.a].push(e); this.adj[e.b].push(e); }
