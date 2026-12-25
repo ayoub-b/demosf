@@ -4,7 +4,20 @@
 <meta charset="utf-8">
 <title>Casablanca by bicycle</title>
 <meta name="claude:search" content="A 3D bicycle game in the real streets of central Casablanca. Ride freely, find ten landmarks, stroke thirty street cats, listen to the radio, or let the bike ride itself. Blue enamel street signs, red taxis, trams, palms, any hour of the day. English, French and Arabic. Browser cycling simulator, open-world city ride.">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<script>
+// The page itself never zooms: in a game played with two thumbs there would be no way back. Safari ignores part of the line above, so its gestures are refused here, from the first moment of loading.
+(() => {
+  const stop = e => { if (e.cancelable) e.preventDefault(); }, o = { passive: false, capture: true }; let last = 0;
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick']) document.addEventListener(t, stop, o);
+  document.addEventListener('touchmove', e => { if (e.touches.length > 1 || e.scale && e.scale !== 1) stop(e); }, o);
+  document.addEventListener('touchend', e => { if (e.timeStamp - last < 350 && !e.target.closest('button,input,a,label')) stop(e); last = e.timeStamp; }, o);
+  // should it be zoomed all the same, writing the line anew snaps it back
+  const v = window.visualViewport, m = document.querySelector('meta[name=viewport]'), full = m.content; let t = 0;
+  const back = () => { clearTimeout(t); t = setTimeout(() => { if (v.scale < 1.01) return; m.content = 'width=device-width,initial-scale=1.001,maximum-scale=1.001'; setTimeout(() => { m.content = full; scrollTo(0, 0); }, 60); }, 250); };
+  if (v) { v.addEventListener('resize', back); addEventListener('pageshow', back); }
+})();
+</script>
 <meta name="description" content="Ride a bicycle through the real streets of central Casablanca, in your browser.">
 <meta name="theme-color" content="#0f4c97">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230f4c97'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2'%3E%3Ccircle cx='9' cy='20' r='5'/%3E%3Ccircle cx='23' cy='20' r='5'/%3E%3Cpath d='M9 20l5-9h6l3 9M14 11l3 9h-8'/%3E%3C/g%3E%3C/svg%3E">
