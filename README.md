@@ -160,9 +160,17 @@ The shop exchanges in `src/orders.js` add 24 edited takes from the same six fict
 
 Run `node scripts/check-streets.mjs` for traffic, gears, shopper movement and dialogue checks. Run `node scripts/check.mjs screenshots audio shops streetVisit frontages` with Playwright for the audio, phone and street view checks. Set `CHROMIUM_PATH` to use a local Chromium executable.
 
+## Light in the streets
+
+The lighting follows the [Afterlight article](https://developers.openai.com/blog/building-afterlight-with-astra) in separating the view-independent part of diffuse lighting from live shadows and reflections. Casablanca has a moving sun. The offline calculation samples the path of the sun at 08:30, 13:00 and 17:30, then the shader blends the two nearest fields using the sun direction. The direct light, sky visibility and shadow map are independent of this blend.
+
+Run `node scripts/daylight.mjs` with g++ (C++17 and OpenMP) and ImageMagick installed to regenerate `assets/daylight.webp` after changing building footprints, heights or the wall palette. Each 8 m cell has up to four outdoor sample points. At each point the baker casts 16 horizontal rays to find nearby walls, then tests sun visibility along the height of each wall. It stores one diffuse bounce in linear RGB with a square root encoding. This approximates the light at street level. Individual signs, windows, trees and passing cars are absent from the bake. A phone decodes a reduced copy. Recovery mode retains the sky visibility map alone.
+
+Run `node scripts/check.mjs screenshots daylight` with an existing output folder to render Marché Central and the Medina with the wall light switched off and on. Both captures use the same camera, geometry, exposure, grain and shadow map. The test checks the pixel response and draw counts.
+
 ## Traffic contact and rider recovery
 
-Traffic contact uses the swept outlines of both vehicles. A scrape preserves motion along the side of the car. A direct hit brakes the driver and can turn the rider, who braces and takes a recovery step at low speed. The bicycle and motorbike rigs plant the supporting foot in world space. A map jump or a vehicle change resets the reaction.
+Traffic contact uses the swept outlines of both vehicles. A scrape preserves motion along the side of the car. A direct hit brakes the driver and can turn the rider, who braces and takes a recovery step at low speed. The bicycle and motorbike rigs plant the supporting foot in world space. At close range the driver uses the shared portrait texture, ducks and turns toward the rider. Run `node scripts/check.mjs screenshots cabin` to compare the three poses and verify parked cars stay empty. A map jump or a vehicle change resets the reaction.
 
 Run `node scripts/check-impact.mjs` to check vehicle contacts and `node scripts/check-brace.mjs` to check the moving rig at 20, 30, 60 and 120 simulation steps per second. With Playwright installed, run `mkdir -p screenshots` and `node scripts/check.mjs screenshots impacts` to stage thirteen taxi contacts across the four modes. This also reports CPU step time in a touch viewport. Physical phone frame rate and vibration still need device testing.
 

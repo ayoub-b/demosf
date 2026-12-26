@@ -1537,6 +1537,104 @@ if(only.includes('travel')) jobs.travel=async()=>{
   }
   await p.close();
 };
+if(only.includes('cabin')) jobs.cabin=async()=>{
+  const p=await browser.newPage({viewport:{width:1080,height:480}});
+  await p.route('**/src/main.js',r=>r.fulfill({contentType:'text/javascript',body:''}));
+  p.on('console',m=>{ if(m.type()==='error')ok('no driver shader errors',false,m.text().slice(-800)) });
+  await p.goto(url);
+  const r=await p.evaluate(async()=>{
+    const T=await import('three'),{carsReady,carShape,carMat}=await import('./src/cars.js');
+    const {loadPerson}=await import('./src/people.js');
+    const [,{atlas}]=await Promise.all([carsReady,loadPerson('karim')]);
+    const renderer=new T.WebGLRenderer({preserveDrawingBuffer:true,antialias:true});
+    renderer.setSize(1080,480);
+    renderer.toneMapping=T.AgXToneMapping;
+    const scene=new T.Scene(),camera=new T.PerspectiveCamera(16,360/480,.05,30);
+    scene.add(new T.HemisphereLight(0xc6d0dc,0xd8bd98,2.1));
+    const key=new T.DirectionalLight(0xfff5e4,3);
+    key.position.set(.56,.82,-.39);scene.add(key);
+    let valid=true;
+    for(const shape of ['sedan','box','hatch','lodgy','van','suv']){
+      const g=carShape(shape),park=carShape(shape,0,'',true);
+      valid &&=g.userData.who>0 && park.groups[0].start===g.userData.who && g.groups[1].start===park.groups[1].start
+        && g.index.array.every(i=>i<g.attributes.position.count) && g.attributes.position.array.every(Number.isFinite);
+    }
+    const geo=carShape('sedan',0,'petit'),mat=carMat(geo,{value:0},true,{drivers:atlas});
+    const spin=new T.InstancedBufferAttribute(new Float32Array(4),4);
+    geo.setAttribute('aSpin',spin);
+    const car=new T.InstancedMesh(geo,mat,1);
+    car.setColorAt(0,new T.Color('#b01e1b'));scene.add(car);
+    camera.position.set(-.36,1.4,-2.62);camera.lookAt(-.36,1.16,.14);
+    renderer.setScissorTest(true);
+    for(const [i,t] of [0,.98,-.72].entries()){
+      spin.setXYZW(0,0,0,5,t);spin.needsUpdate=true;
+      renderer.setViewport(i*360,0,360,480);renderer.setScissor(i*360,0,360,480);
+      renderer.render(scene,camera);
+    }
+    return {valid,triangles:geo.userData.who/3,png:renderer.domElement.toDataURL('image/png').split(',')[1]};
+  });
+  ok('occupied and parked models agree and driver stays under 2680 triangles',r.valid && r.triangles<=2680,r.triangles);
+  if(out)await (await import('node:fs/promises')).writeFile(join(out,'cabin.png'),Buffer.from(r.png,'base64'));
+  await p.close();
+};
+// Fixed pose, exposure, grain and simulation time, with and without wall light.
+if(only.includes('daylight')) jobs.daylight=async()=>{
+  const p=await page({viewport:{width:960,height:540},isMobile:true,hasTouch:true},false);
+  try {
+    await p.evaluate(()=>ride.level(0));
+    await p.click('[data-mode=ride]');
+    const {writeFile}=await import('node:fs/promises');
+    for(const [name,x,z,yaw,hour] of [['morning',742,-32,2.95,8.5],['evening',100,-700,2.6,17.5]]){
+      const r=await p.evaluate(({x,z,yaw,hour})=>{
+        const {G,act,step}=ride, {renderer,post,scene,bike}=G;
+        act.set('flow',false);act.set('cam','first');act.set('clearView',true);
+        act.hour(hour);
+        Object.assign(bike,{x,z,yaw,v:0,steer:0,lean:0});
+        for(let i=0;i<80;i++)step(.02,20*i);
+        ride.draw();
+        const materials=new Set();
+        scene.traverse(m=>{
+          if(m.material) for(const mat of [m.material].flat()) {
+            const u=renderer.properties.get(mat).uniforms;
+            if(u?.uWallLight)materials.add(u);
+          }
+        });
+        const gl=renderer.getContext();
+        const {width:w,height:h}=renderer.domElement;
+        function shoot(power){
+          for(const u of materials)u.uWallLight.value=power;
+          post.mOut.uniforms.uSeed.value=13;
+          post.mOut.uniforms.uShut.value=0;
+          // Reuse the same sun depth map. The normal ride refreshes it
+          // every third Low frame, which adds draws to one side only.
+          renderer.shadowMap.needsUpdate=false;
+          post.render(scene,G.cam,G.sky);
+          const pixels=new Uint8Array(w*h*4);
+          gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+          return {pixels,exposure:renderer.toneMappingExposure,info:ride.info(),
+            frame:renderer.domElement.toDataURL('image/png').split(',')[1]};
+        }
+        const off=shoot(0), on=shoot(1);
+        let lifted=0,darker=0,peak=0;
+        for(let i=0;i<w*h*4;i+=4) {
+          const d=on.pixels[i]-off.pixels[i];
+          if(d>2)lifted++;
+          if(d<-2)darker++;
+          peak=Math.max(peak,d);
+        }
+        return {images:[off.frame,on.frame],materials:materials.size,
+          lifted,darker,peak,exposure:on.exposure,info:on.info,offInfo:off.info,
+          locked:off.exposure===on.exposure && off.info.calls===on.info.calls &&
+            off.info.triangles===on.info.triangles};
+      },{x,z,yaw,hour});
+      const {images,...details}=r;
+      ok(name+' fixed exposure, reflected light in the street, same geometry',
+        r.locked && r.materials>10 && r.lifted>1000 && r.darker<500,JSON.stringify(details));
+      if(out) for(const [i,image] of images.entries())
+        await writeFile(join(out,name+(i?'-on':'-off')+'.png'),Buffer.from(image,'base64'));
+    }
+  } finally {await p.close()}
+};
 // Stage a real red taxi on Avenue des Forces Armées Royales. Only initial
 // positions are prescribed. Contact, recoil and recovery run through step().
 if(only.includes('impacts')) jobs.impacts=async()=>{
@@ -1631,12 +1729,24 @@ if(only.includes('impacts')) jobs.impacts=async()=>{
         // Resolve displacement against the rider's original right axis.
         const lateral=(b.x-x)*Math.cos(yaw)+(b.z-z)*Math.sin(yaw);
 
-        let png,render;
+        let png,render,cabin;
         if(capture && e) {
           const begin=performance.now();
           ride.draw();
           png=G.renderer.domElement.toDataURL('image/png').split(',')[1];
           render={...ride.info(),drawAndReadbackMs:Math.round(performance.now()-begin)};
+          if(mode==='bicycle') {
+            const {cam,renderer}=G;
+            const eye=cam.position.clone(),pose=cam.quaternion.clone(),fov=cam.fov;
+            const targetX=c.X-.36*Math.cos(c.yaw),targetZ=c.Z-.36*Math.sin(c.yaw);
+            cam.position.set(targetX+2.6*dx,1.42,targetZ+2.6*dz);
+            cam.lookAt(targetX,1.20,targetZ);
+            cam.fov=17;cam.updateProjectionMatrix();cam.updateMatrixWorld();
+            ride.draw();
+            cabin=renderer.domElement.toDataURL('image/png').split(',')[1];
+            cam.position.copy(eye);cam.quaternion.copy(pose);cam.fov=fov;
+            cam.updateProjectionMatrix();cam.updateMatrixWorld();
+          }
         }
         for(let i=0;i<Math.round(.42*hz);i++)advance();
         // Clear only the obstacle for an unobstructed steering check. Keep all
@@ -1652,12 +1762,13 @@ if(only.includes('impacts')) jobs.impacts=async()=>{
         const moved=Math.hypot(b.x-before.x,b.z-before.z);
         const turned=Math.atan2(Math.sin(b.yaw-before.yaw),Math.cos(b.yaw-before.yaw));
         return {mode,side,speed,hz,count:events.length,event:e && {v:e.v,side:e.side,fore:e.fore,kind:e.kind},
-          hitSpeed,carTravel,valid,visible,reaction,lateral,settled,moved,turned,after:b.v,png,render};
+          hitSpeed,carTravel,valid,visible,reaction,lateral,settled,moved,turned,after:b.v,png,cabin,render};
       },{mode,side,speed,hz,capture:capture && !!out});
-      const {png,...info}=r;
+      const {png,cabin,...info}=r;
       if(png) {
         const {writeFile}=await import('node:fs/promises');
         await writeFile(join(out,'impact-'+mode+'.png'),Buffer.from(png,'base64'));
+        if(cabin)await writeFile(join(out,'driver.png'),Buffer.from(cabin,'base64'));
       }
       ok(mode+' taxi contact '+(side>0?'from left':side<0?'from right':'front')+' '+speed+' m/s',
         r.count===1 && r.event?.kind==='car' && r.event.v>2 && r.valid && r.reaction?.power>0 &&

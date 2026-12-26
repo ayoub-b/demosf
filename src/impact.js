@@ -176,6 +176,10 @@ export function resolveTraffic(p,c,dt,news) {
     c.braking=.42; c.cl=3; c.tooted=Math.max(c.tooted||0,1.1);
     news.push({ k:'crash',kind,v:normal,glancing:tangent>normal*1.35,
       nx,nz,side,fore,pan:-side,X:p.x+fx*along-fz*across,Z:p.z+fz*along+fx*across });
+    // Look towards the point of contact from the left-hand driving seat.
+    // Keep this side as the rider slides away from the bumper.
+    const acrossCab=(p.x-c.X)*Math.cos(c.yaw)+(p.z-c.Z)*Math.sin(c.yaw)+.36;
+    c.glance=acrossCab>=0?1:-1;
     c.hc=1.1;
   }
   // Keep the lockout alive until bodies separate, even under held throttle.

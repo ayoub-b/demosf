@@ -2,6 +2,7 @@
 // so they stay sharp however close the rider gets. Coaches are filleted boxes with everything drawn per pixel.
 import * as THREE from 'three';
 import { grab } from './kit.js';
+import { seatDriver } from './driver.js';
 const PI = Math.PI, { lerp, smoothstep: ss, clamp } = THREE.MathUtils;
 const K = { paint: 9, dark: 2, metal: 3, chrome: 4, lamp: 5, tail: 6, print: 7, coach: 8 };
 
@@ -54,6 +55,7 @@ export function carShape(name, lod = 0, taxi = '', parked = false) {
 }
 function makeCar(name, lod, taxi) {
   const c = MODELS[name], B = BODY[name + lod], m = new Mesh3(), hw = c.W / 2, Ra = c.R + .055, black = c.clad || c.boxy || taxi, shell = black ? [K.dark, '#1b1c1d'] : [K.paint, '#fff'];
+  const who=B.who ? seatDriver(m,c) : 0;
   for (const z of c.ax) { const i = z < 0 ? 1 : 2; for (const s of [-1, 1]) wheel(m, (hw - .118) * s, c.R, z, c.R, .2, i, lod, taxi === 'petit' || c.boxy ? 'steel' : { sedan: 'cap', van: 'cap', lodgy: 'seven' }[name] || 'five'); if (lod < 2) for (const s of [-1, 1]) m.add(new THREE.CylinderGeometry(Ra + .006, Ra + .006, .30, lod ? 12 : 26, 1, true, -PI / 2 - .02, PI + .04), K.dark, '#0c0c0d', at(s * (hw - .20), c.R, z, 0, 0, PI / 2)); }
   if (lod < 2) { // door mirrors, handles, wipers, exhaust, plates
     const [my0, mz] = c.mirror, my = my0 + .075; for (const s of [-1, 1]) {
@@ -68,12 +70,16 @@ function makeCar(name, lod, taxi) {
     m.box(.98, .2, .035, K.dark, '#121110', 0, y + .05, -.1); for (const f of [0, 1]) { const p = new THREE.PlaneGeometry(.96, .19), U = p.attributes.uv; for (let i = 0; i < 4; i++) U.setXY(i, U.getX(i) * .5, 2 + U.getY(i)); m.add(p, K.print, '#fff', at(0, y + .05, -.1 + (f ? -.02 : .02), 0, f ? PI : 0, 0)); }
   }
   if (taxi === 'grand') m.box(.5, .13, .13, K.lamp + .4, '#f4efe0', 0, c.H + .08, -.2);
-  // the body first (driver, body, glass), then what was added here, moved in front of the glass
+  // Share one attribute buffer for all pieces of a car.
   const N = B.N, X = m.k.length, T = N + X, f = (n, k = 3) => new n(T * k), p = f(Float32Array), n = f(Int8Array), l = f(Uint8Array), q = f(Float32Array), kind = f(Float32Array, 1), w = f(Float32Array, 1);
   for (let i = 0; i < N; i++) { for (let j = 0; j < 3; j++) { p[i * 3 + j] = B.p[i * 4 + j] * B.s; n[i * 3 + j] = B.n[i * 4 + j] * 2; q[i * 3 + j] = B.n[i * 4 + j] / 63; l[i * 3 + j] = B.c[i * 4 + j]; } kind[i] = B.c[i * 4 + 3]; }
   for (let i = 0; i < X; i++) { const o = N + i, u = m.k[i] === K.paint ? m.n : m.q; for (let j = 0; j < 3; j++) { p[o * 3 + j] = m.p[i * 3 + j]; n[o * 3 + j] = m.n[i * 3 + j] * 126; q[o * 3 + j] = u[i * 3 + j]; l[o * 3 + j] = m.c[i * 3 + j] * 255; } kind[o] = m.k[i]; w[o] = m.w[i]; }
-  const ix = new (T < 65536 ? Uint16Array : Uint32Array)(B.i.length + m.i.length), e = B.i.length - B.glass; ix.set(B.i.subarray(0, e)); for (let i = 0; i < m.i.length; i++) ix[e + i] = m.i[i] + N; ix.set(B.i.subarray(e), e + m.i.length);
-  const g = new THREE.BufferGeometry(), a = (k, v, z, norm) => g.setAttribute(k, new THREE.BufferAttribute(v, z, norm)); a('position', p, 3); a('normal', n, 3, true); a('color', l, 3, true); a('aQ', q, 3); a('aKind', kind, 1); a('aWheel', w, 1); g.setIndex(new THREE.BufferAttribute(ix, 1)); Object.assign(g.userData, { car: c, taxi, who: B.who, glass: B.glass }); return g;
+  // Replace only the old driver's index range. Keep the driver first
+  // so parked vehicles still skip it, and draw the glass last.
+  const ix=new (T<65536?Uint16Array:Uint32Array)(B.i.length-B.who+m.i.length);
+  for(let i=0;i<m.i.length;i++)ix[i]=m.i[i]+N;
+  ix.set(B.i.subarray(B.who),m.i.length);
+  const g = new THREE.BufferGeometry(), a = (k, v, z, norm) => g.setAttribute(k, new THREE.BufferAttribute(v, z, norm)); a('position', p, 3); a('normal', n, 3, true); a('color', l, 3, true); a('aQ', q, 3); a('aKind', kind, 1); a('aWheel', w, 1); g.setIndex(new THREE.BufferAttribute(ix, 1)); Object.assign(g.userData, { car: c, taxi, who, glass: B.glass }); return g;
 }
 
 /** A long coach: tram cars and city buses. */
@@ -95,6 +101,25 @@ function prints() {
 }
 
 const HEAD = `varying vec3 vP;varying vec3 vQ;varying float vK;varying vec3 vN;varying vec2 vId;flat varying vec4 vCar;`;
+const DRIVER = `
+// The hands stay on the wheel. The head dips on the initial jolt,
+// follows the rider for a moment, then turns back towards the street.
+if(aKind==15. && aQ.y>-.16 && abs(aQ.x)<.12 && abs(aQ.z)<.15) {
+  float clock=abs(aSpin.w);
+  float load=smoothstep(.82,.98,clock)*(1.-smoothstep(.98,1.1,clock));
+  float look=smoothstep(.01,.32,clock)*(1.-smoothstep(.69,1.02,clock));
+  float neck=smoothstep(-.165,-.095,aQ.y);
+  float pitch=-.39*load*neck;
+  float turn=(.88*look*sign(aSpin.w)+aSpin.y*.58)*neck;
+  mat2 nod=mat2(cos(pitch),sin(pitch),-sin(pitch),cos(pitch));
+  mat2 pivot=mat2(cos(turn),sin(turn),-sin(turn),cos(turn));
+  vec3 local=aQ+vec3(0.,.108,0.);
+  pp-=local;
+  local.yz=nod*local.yz; local.xz=pivot*local.xz;
+  pp+=local;
+  objectNormal.yz=nod*objectNormal.yz;
+  objectNormal.xz=pivot*objectNormal.xz;
+}`;
 const FRAG = `uniform float uNight;uniform sampler2D tPrint;uniform vec4 uSize,uAxle,uWin,uCab,uStyle;
 float R_,M_,C_,A_;vec3 E_;
 float bnd(float x,float a,float b){float w=max(fwidth(x),1e-4)*.75;return smoothstep(a-w,a+w,x)-smoothstep(b-w,b+w,x);}
@@ -138,9 +163,30 @@ void vehicle(inout vec3 c){
         M_=.2;c*=.6;E_=vec3(1.,.94,.80)*uNight*3.;
       #endif
     }else if(k<14.5){c=vN;R_=.92;C_=0.;M_=0.;}
-    else if(k<15.5){c=vN;R_=.55;C_=0.;M_=0.;}
+    else if(k<15.5){
+      c=vN;R_=.85;C_=0.;M_=0.;
+      #ifdef CAB_PORTRAIT
+        float h=hq(vId*2.7);
+        if(vN.r<.048){
+          c*=h>=.8?5.4:h>=.6?2.2:1.;
+          c*=.96+.067*sin(730.*vQ.x+6.*sin(133.*vQ.y)+1.2*sin(971.*vQ.z));
+        }else if(vQ.z<-.035 && abs(vQ.y)<.12 && abs(vQ.x)<.083) {
+          vec2 eyes=h<.2?vec2(227.,175.):h<.4?vec2(1117.,184.):h<.6?vec2(1560.,175.):h<.8?vec2(672.,614.):vec2(1570.,608.);
+          vec2 face=vec2(-vQ.x,.013-vQ.y)*vec2(1700.,1590.);
+          float blend=smoothstep(.038,.088,-vQ.z)*(1.-smoothstep(127.,182.,abs(face.y)));
+          vec3 albedo=texture2D(tDriver,(eyes+face)/vec2(1774.,887.),-.38).rgb;
+          c=mix(c,albedo*clamp(vN.r/.37,.35,1.1),blend);
+        }
+      #endif
+    }
     else if(k<16.5){c=vec3(.62,.24,.02);R_=.12;}
-    else{float h=hq(vId*3.1);c=vN*(h<.25?vec3(.55,.54,.50):h<.45?vec3(.05,.08,.16):h<.6?vec3(.20,.03,.03):h<.8?vec3(.10,.13,.12):vec3(.30,.36,.42));R_=.9;C_=0.;M_=0.;}
+    else{float h=hq(vId*3.1);c=vN*(h<.25?vec3(.55,.54,.50):h<.45?vec3(.05,.08,.16):h<.6?vec3(.20,.03,.03):h<.8?vec3(.10,.13,.12):vec3(.30,.36,.42));
+      #ifdef CAB_PORTRAIT
+        float seam=abs(vQ.y+.162+.15*max(0.,-vQ.z));
+        c*=.94-.22*(1.-smoothstep(.001,.004,seam));
+        c*=1.+.045*sin(vQ.y*160.+7.*sin(vQ.x*24.));
+      #endif
+      R_=.9;C_=0.;M_=0.;}
   }else if(k<2.5){R_=.86;M_=0.;C_=0.;c=mix(c,vec3(.17,.15,.13),dirt*.35);}
   else if(k<3.5){R_=.3;M_=.9;C_=0.;c*=mix(1.,.7,dirt);}
   else if(k<4.5){R_=.08;M_=1.;C_=0.;}
@@ -186,16 +232,20 @@ function skin(geo, night, fine, extra, see = false) {
   printTex ??= prints(); const c = geo.userData.car, m = fine ? new THREE.MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: .04, side: THREE.DoubleSide }) : new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }); m.envMapIntensity = 1.15;
   const V4 = (...a) => ({ value: new THREE.Vector4(...a) }), z = k => lerp(c.cab[0], c.cab[1], k), belt = c?.mirror[0], u = c ? { uSize: V4(c.L, c.W, c.H, 0), uAxle: V4(...c.ax, c.R, 0), uWin: V4(z(.055), z(c.pil[0]), z(c.pil[1]) + .03, belt), uCab: V4(c.cab[0], c.cab[1], .235 + c.lift, c.boxy), uStyle: V4(0, c.clad ? 1 : c.boxy ? .3 : 0, geo.userData.taxi === 'petit' ? 1 : 0, c.back[0] + .10) } : { uSize: V4(geo.userData.L, geo.userData.W, geo.userData.H, 0), uAxle: V4(0, 0, .3, 0), uWin: V4(0, 0, 0, 0), uCab: V4(0, 0, 0, 0), uStyle: V4(extra.ends ? 1 : 0, extra.front || 0, 0, 0) };
   if (see) { Object.assign(m, { transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.FrontSide }); m.defines.SEE = 1; } else if (fine && c) m.defines.SEE = 1;
+  const driver=!!(fine && c && extra.drivers && !see);
+  if(driver)m.defines.CAB_PORTRAIT=1;
   m.onBeforeCompile = s => {
+    if(driver)s.uniforms.tDriver={value:extra.drivers};
     Object.assign(s.uniforms, u, { uNight: night, tPrint: { value: printTex } });
-    s.vertexShader = `attribute vec3 color,aQ,aSpin;attribute float aKind,aWheel;uniform vec4 uAxle;${HEAD}\n` + s.vertexShader.replace('#include <beginnormal_vertex>', `vec3 objectNormal=normal;vec3 pp=position;
+    s.vertexShader = `attribute vec3 color,aQ;attribute vec4 aSpin;attribute float aKind,aWheel;uniform vec4 uAxle;${HEAD}\n` + s.vertexShader.replace('#include <beginnormal_vertex>', `vec3 objectNormal=normal;vec3 pp=position;
+      ${driver?DRIVER:''}
       if(aWheel>.5){float a=aSpin.x;mat2 r=mat2(cos(a),sin(a),-sin(a),cos(a));vec2 ax=vec2(uAxle.z,aWheel<1.5?uAxle.x:uAxle.y);${c ? 'pp.yz=ax+r*(pp.yz-ax);objectNormal.yz=r*objectNormal.yz;if(aWheel<1.5){float b=aSpin.y;mat2 t=mat2(cos(b),sin(b),-sin(b),cos(b));vec2 o=vec2(sign(pp.x)*.75,uAxle.x);pp.xz=o+t*(pp.xz-o);objectNormal.xz=t*objectNormal.xz;}' : ''}}`)
       .replace('#include <begin_vertex>', `vec3 transformed=pp;vP=position;vQ=aQ;vK=aKind;vCar=vec4(1.);
       #ifdef USE_INSTANCING_COLOR
         vCar.rgb=instanceColor.rgb;vId=instanceColor.rg+(aSpin.z!=0.?vec2(abs(aSpin.z)):fract(instanceMatrix[3].xz*.137));
       #endif
       vN=color;vCar.w=aSpin.z<0.?1.:0.;`);
-    s.fragmentShader = HEAD + '\n' + s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG)
+    s.fragmentShader = (driver?'uniform sampler2D tDriver;':'') + HEAD + '\n' + s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG)
       .replace('#include <color_fragment>', `{float kk=floor(vK+.05);diffuseColor.rgb=${c ? 'kk==9.?vColor.rgb:vN' : 'vN'};vehicle(diffuseColor.rgb);${see ? 'diffuseColor=vec4(diffuseColor.rgb*A_,A_);' : ''}}`).replace('#include <premultiplied_alpha_fragment>', '')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=R_;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=M_;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=E_;')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + (fine ? 'material.clearcoat*=C_;' : ''));

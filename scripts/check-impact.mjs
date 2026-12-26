@@ -115,6 +115,19 @@ console.log('Glancing tangential speed, torque, map reset and gentle bumper cont
   assert.ok(p.x>=-.081);
 }
 console.log('Full swept crossing, camera footprint and wall-constrained shove passed');
+// The driver sits 36 cm left of centre. On a side impact the head
+// follows the original contact even if the player backs out on the other side.
+for(const hz of rates) for(const side of [-1,1]) {
+  const b=rider(), c=car('sedan',-side*.68,2.7,0,9),events=[];
+  for(let i=0;i<.28*hz;i++) move(b,c,1/hz,events);
+  assert.equal(events.length,1);
+  assert.equal(c.glance,side);
+  b.x=-side*5;
+  for(let i=0;i<1.3*hz;i++)move(b,c,1/hz,events);
+  assert.equal(c.glance,side);
+  assert.equal(c.hc,0);
+}
+console.log('Driver turns to both sides and settles after separation');
 const glances=[];
 for(const hz of rates) {
   const p=rider('bicycle',11,.32),bus=car('bus',1.96,0),events=[];
