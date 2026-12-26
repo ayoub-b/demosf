@@ -2,7 +2,7 @@
 // Both are sampled in world space, including on passing traffic and people.
 import * as THREE from 'three';
 import { bitmap } from './surface.js';
-import { THRIFT } from './device.js';
+import { PHONE, THRIFT } from './device.js';
 const W = 1843, H = 1664, CELL = 4, X0 = -5054, Z0 = -2218;
 
 function field(image,red=false) {
@@ -57,12 +57,15 @@ export async function skyLight() {
       #if NUM_DIR_LIGHTS>0
         vec3 fill=${ambient};
         ${bounce?`
-        vec3 sun=directionalLights[0].direction*mat3(viewMatrix);
         float street=1.-smoothstep(3.,21.,pw.y);
-        vec3 reflected=streetBounce(pw,nw,sun);
         // Keep a small sky interreflection term in alleys. Above the
         // sampled street volume ease back to the roof approximation.
-        fill=mix(fill,reflected+.26*fill,street)*uWallLight;`:''}
+        ${PHONE?'street*=1.-smoothstep(42.,76.,length(vViewPosition));':''}
+        if(street>0. && uWallLight>0.) {
+          vec3 sun=directionalLights[0].direction*mat3(viewMatrix);
+          fill=mix(fill,streetBounce(pw,nw,sun)+.26*fill,street);
+        }
+        fill*=uWallLight;`:''}
         irradiance+=directionalLights[0].color*fill;
       #endif
       #if defined(RE_IndirectSpecular)

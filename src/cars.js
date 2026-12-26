@@ -102,23 +102,45 @@ function prints() {
 
 const HEAD = `varying vec3 vP;varying vec3 vQ;varying float vK;varying vec3 vN;varying vec2 vId;flat varying vec4 vCar;`;
 const DRIVER = `
-// The hands stay on the wheel. The head dips on the initial jolt,
-// follows the rider for a moment, then turns back towards the street.
-if(aKind==15. && aQ.y>-.16 && abs(aQ.x)<.12 && abs(aQ.z)<.15) {
+// Head and shoulders turn together, with the head leading the movement.
+// Weights fall to zero at the pelvis and at the two grips on the wheel.
+if(aKind==15. || (aKind==17. && aSpin.w!=0.)) {
   float clock=abs(aSpin.w);
   float load=smoothstep(.82,.98,clock)*(1.-smoothstep(.98,1.1,clock));
   float look=smoothstep(.01,.32,clock)*(1.-smoothstep(.69,1.02,clock));
-  float neck=smoothstep(-.165,-.095,aQ.y);
-  float pitch=-.39*load*neck;
-  float turn=(.88*look*sign(aSpin.w)+aSpin.y*.58)*neck;
-  mat2 nod=mat2(cos(pitch),sin(pitch),-sin(pitch),cos(pitch));
-  mat2 pivot=mat2(cos(turn),sin(turn),-sin(turn),cos(turn));
-  vec3 local=aQ+vec3(0.,.108,0.);
-  pp-=local;
-  local.yz=nod*local.yz; local.xz=pivot*local.xz;
-  pp+=local;
-  objectNormal.yz=nod*objectNormal.yz;
-  objectNormal.xz=pivot*objectNormal.xz;
+  float side=sign(aSpin.w);
+  if(aQ.y>-.165 && abs(aQ.x)<.12 && abs(aQ.z)<.15) {
+    float neck=smoothstep(-.165,-.095,aQ.y);
+    float pitch=-.34*load*neck;
+    float turn=(.74*look*side+aSpin.y*.58)*neck;
+    mat2 nod=mat2(cos(pitch),sin(pitch),-sin(pitch),cos(pitch));
+    mat2 pivot=mat2(cos(turn),sin(turn),-sin(turn),cos(turn));
+    vec3 local=aQ+vec3(0.,.108,0.);
+    pp-=local;
+    local.yz=nod*local.yz; local.xz=pivot*local.xz;
+    pp+=local;
+    objectNormal.yz=nod*objectNormal.yz;
+    objectNormal.xz=pivot*objectNormal.xz;
+  }
+  if(clock>0. && aQ.z>-.412) {
+    float shoulder=smoothstep(-.63,-.25,aQ.y)*smoothstep(-.412,-.08,aQ.z);
+    float rebound=smoothstep(.6,.81,clock)*(1.-smoothstep(.81,.95,clock));
+    float lean=(.047*rebound-.147*load)*shoulder;
+    float twist=.16*look*side*shoulder;
+    mat2 flex=mat2(cos(lean),sin(lean),-sin(lean),cos(lean));
+    mat2 turn=mat2(cos(twist),sin(twist),-sin(twist),cos(twist));
+    vec3 origin=position-aQ-vec3(0.,.52,0.);
+    vec3 body=pp-origin;
+    body.yz=flex*body.yz;
+    body.xz=turn*body.xz;
+    body.xy+=vec2(.026*side*look,-.021*load+.006*rebound)*shoulder;
+    objectNormal.yz=flex*objectNormal.yz;
+    objectNormal.xz=turn*objectNormal.xz;
+    float elbow=smoothstep(-.412,-.24,aQ.z)*(1.-smoothstep(-.24,-.084,aQ.z));
+    elbow*=smoothstep(.08,.15,abs(aQ.x));
+    body.xy+=vec2(sign(aQ.x)*.036,.016)*elbow*(load-.27*rebound);
+    pp=origin+body;
+  }
 }`;
 const FRAG = `uniform float uNight;uniform sampler2D tPrint;uniform vec4 uSize,uAxle,uWin,uCab,uStyle;
 float R_,M_,C_,A_;vec3 E_;

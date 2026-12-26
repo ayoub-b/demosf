@@ -1571,9 +1571,25 @@ if(only.includes('cabin')) jobs.cabin=async()=>{
       renderer.setViewport(i*360,0,360,480);renderer.setScissor(i*360,0,360,480);
       renderer.render(scene,camera);
     }
-    return {valid,triangles:geo.userData.who/3,png:renderer.domElement.toDataURL('image/png').split(',')[1]};
+    // Compare matched regions of the three views, in top-left pixels.
+    // The sleeves must move but the two hands must stay on the wheel.
+    const gl=renderer.getContext(), pixels=new Uint8Array(1080*480*4);
+    gl.readPixels(0,0,1080,480,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+    function motion(x,y,w,h) {
+      let diff=0;
+      for(let j=y;j<y+h;j++) for(let i=x;i<x+w;i++) {
+        const pos=((479-j)*1080+i)*4;
+        for(const offset of [360*4,720*4])
+          if(Math.abs(pixels[pos]-pixels[pos+offset])>3)diff++;
+      }
+      return diff/(w*h*2);
+    }
+    const shoulder=motion(20,271,320,85);
+    const grip=Math.max(motion(43,441,39,30),motion(276,441,39,30));
+    return {valid,shoulder,grip,triangles:geo.userData.who/3,png:renderer.domElement.toDataURL('image/png').split(',')[1]};
   });
   ok('occupied and parked models agree and driver stays under 2680 triangles',r.valid && r.triangles<=2680,r.triangles);
+  ok('shoulders move with the hit and both grips stay planted',r.shoulder>.07 && r.grip<.015,JSON.stringify({shoulder:r.shoulder,grip:r.grip}));
   if(out)await (await import('node:fs/promises')).writeFile(join(out,'cabin.png'),Buffer.from(r.png,'base64'));
   await p.close();
 };
