@@ -36,6 +36,10 @@ const jobs = {
       const hitch = pressure([...Array(37).fill(16), 64, 77, 120], 21.5);
       const car = { dir: 1, s: 7.5, v: 0, half: 2, edge: { signals: [{ dir: 1, s: 10, cross: false }] } };
       const green = signalSpeed(car, 0, 8), red = signalSpeed(car, 20, 8);
+      car.s = 0;
+      const dryLimit=signalSpeed(car,20,10), wetLimit=signalSpeed(car,20,10,true);
+      car.s=7.5;
+      const stoppedWet=signalSpeed(car,20,10,true);
       car.dir = -1;
       const opposite = signalSpeed(car, 20, 8);
       const run = new MarketRun({});
@@ -62,7 +66,7 @@ const jobs = {
       const right = point(49,0), left = point(110,Math.PI/2);
       point(49,0); const away = point(47,Math.PI,.1), wrong = point(40,Math.PI,.6);
       const recovery = point(40,0);
-      return { hold, out, back, right, left, away, wrong, recovery, pulses, unavailable, pad, m, stable, hitch, red, green, opposite,
+      return { dryLimit,wetLimit,stoppedWet,hold, out, back, right, left, away, wrong, recovery, pulses, unavailable, pad, m, stable, hitch, red, green, opposite,
         stopped, bothRed: light(15.5, true) === 3 && light(15.5, false) === 3, ghost };
     });
     ok('haptic priority, cancellation, light and off', JSON.stringify(r.pulses) === '[[10,47,8],[66,54,25],0,[6,47,5],0]', JSON.stringify(r.pulses));
@@ -73,6 +77,7 @@ const jobs = {
       !r.away?.wrong && r.wrong?.wrong && !r.recovery?.wrong);
     ok('pause excluded from frame stats', r.m.frames === 101 && r.m.p95 === 16 && r.m.over50 === 1);
     ok('quality accounts for tail latency', r.stable.spare && r.hitch.heavy && !r.hitch.spare);
+    ok('wet traffic brakes earlier at red', r.stoppedWet===0 && r.wetLimit<r.dryLimit && r.wetLimit>0);
     ok('signals stop only their lane and allow clearance', r.red === 0 && r.green === 8 && r.opposite === 8 && r.bothRed);
     ok('stopped replay keeps its heading', r.stopped.yaw === r.ghost.yaw && r.stopped.speed === 0);
     ok('personal best marker interpolates the saved line', r.ghost.x === 12.5 && r.ghost.z === 2.5);
@@ -211,6 +216,8 @@ const jobs = {
       return separate && b.v>2 && b.wet && !!JSON.parse(localStorage.getItem('casa.market')).time;
     });
     ok('wet event has its own ghost and preserves dry record',wetRace);
+    const weather = await p.evaluate(()=>({ lamps:ride.G.life.headlamps.value, canopies:ride.G.life.cover.count }));
+    ok('showers light vehicle lamps and open umbrellas', weather.lamps>=.47 && weather.canopies>0, JSON.stringify(weather));
     if (out) await shot(p, 'wet');
     const spray = await p.evaluate(async () => {
       const { depth } = await import('./src/spray.js');
@@ -250,6 +257,15 @@ const jobs = {
     await p.evaluate(() => ride.act.menu());
     await p.click('[data-a=quitRun]');
     ok('exit clears route', await p.evaluate(() => !ride.state().target && !ride.state().open && !ride.state().run));
+    const ranks = await p.evaluate(() => {
+      localStorage.setItem('casa.market.wet', JSON.stringify({time:184000}));
+      ride.act.brief();
+      const row=document.querySelector('[data-course=market]');
+      return { stars:row.querySelector('em').textContent, best:row.querySelector('.chosen').textContent,
+        total:document.querySelector('.cupScore').textContent };
+    });
+    ok('cup counts best stars but highlights current weather time', ranks.stars==='★★★' &&
+      ranks.best.includes('3:04.0') && ranks.total.includes('3 / 9'),JSON.stringify(ranks));
     await p.close();
   },
 

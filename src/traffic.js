@@ -6,8 +6,8 @@ export function light(time, cross) {
 }
 
 // Test the front bumper against the lane stop line. A vehicle committed on amber
-// keeps going if braking would require more than 4 m/s².
-export function signalSpeed(car, time, free) {
+// keeps going if braking would require more than 4 m/s² dry or 3 m/s² wet.
+export function signalSpeed(car, time, free, wet = false) {
   const lines = car.edge.signals;
   if (!lines) return free;
   for (const line of lines) {
@@ -15,9 +15,9 @@ export function signalSpeed(car, time, free) {
     const d = line.s - car.s - car.half;
     if (d < -.1 || d > 45) continue;
     const state = light(time, line.cross);
-    if (state === 1 || (state === 2 && d < car.v * car.v / 8 + .5)) continue;
-    const gap = Math.max(0, d - .8);
-    free = Math.min(free, Math.sqrt(7 * gap), gap * 1.6);
+    if (state === 1 || (state === 2 && d < car.v * car.v / (wet ? 6 : 8) + .5)) continue;
+    const gap = Math.max(0, d - (wet ? 1.4 : .8));
+    free = Math.min(free, Math.sqrt((wet ? 5 : 7) * gap), gap * 1.6);
   }
   return free;
 }

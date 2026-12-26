@@ -1,4 +1,4 @@
-import { clock, courses, medal } from './run.js';
+import { clock, courses } from './run.js';
 // Screens and signs. It draws what it is told and calls back; it knows nothing about the city.
 import { W, F, LANGS, PLACES } from './words.js';
 import { STATIONS } from './radio.js';
@@ -43,8 +43,8 @@ export class UI {
       <div class="cupScore"><strong dir="ltr">${score} / 9 ★</strong><span>${score >= 6 ? '✓ ' : ''}${t.reward}</span></div>
       <div class="cupWeather">${this.set.rain ? '☂ '+t.rain : '☀ '+t.dry} · ${t.bestRun}</div>
       <div class="courses">${courses.map((c,i) => {
-        const rank = medal(c, results[i].time);
-        return `<button data-course="${c.id}"><span class="raceNo">0${i+1}</span><span><b>${t.races[c.id]}</b><small>${c.gates.map(id => PLACES.find(p => p.id === id)[lang]).join(' · ')}</small></span><span dir="ltr"><em aria-label="${rank}/3">${'★'.repeat(rank)}${'☆'.repeat(3-rank)}</em><small>${results[i].time ? clock(results[i].time) : '—'}</small></span></button>`;
+        const { rank, dry, wet } = results[i];
+        return `<button data-course="${c.id}"><span class="raceNo">0${i+1}</span><span><b>${t.races[c.id]}</b><small>${c.gates.map(id => PLACES.find(p => p.id === id)[lang]).join(' · ')}</small></span><span dir="ltr"><em aria-label="${rank}/3">${'★'.repeat(rank)}${'☆'.repeat(3-rank)}</em><small class="recordTimes"><span class="${!this.set.rain?'chosen':''}" aria-label="${t.dry}">☀ ${dry?clock(dry):'—'}</span><span class="${this.set.rain?'chosen':''}" aria-label="${t.rain}">☂ ${wet?clock(wet):'—'}</span></small></span></button>`;
       }).join('')}</div>
       <div class="podium"></div><button class="go big" data-a="startRun">${t.startRun}</button>
       <p class="lead">${t.cupInfo}</p></div>`);
@@ -62,23 +62,27 @@ export class UI {
   race(run, name, metres, cue) {
     const box = $('race');
     if (!box) return;
-    box.hidden = !run;
+    if (box.hidden !== !run) box.hidden = !run;
     $('hud').classList.toggle('racing', !!run);
     if (!run) return;
     const [time, goal, delta] = box.children;
-    time.textContent = clock(run.time);
+    const elapsed = clock(run.time);
+    if (time.textContent !== elapsed) time.textContent = elapsed;
     goal.classList.toggle('urgent', !!cue?.wrong || cue?.distance <= 12);
-    goal.dir = cue && !cue.wrong ? 'ltr' : 'auto';
-    goal.textContent = cue?.wrong ? '↶ ' + this.t.wrong :
+    const dir = cue && !cue.wrong ? 'ltr' : 'auto';
+    if (goal.dir !== dir) goal.dir = dir;
+    const instruction = cue?.wrong ? '↶ ' + this.t.wrong :
       cue ? cue.arrow + ' ' + cue.distance + ' m · ' + name :
       (run.stage === 2 ? '⚑ ' : '1/2 · ') + name + ' · ' + Math.round(metres || 0) + ' m';
+    if (goal.textContent !== instruction) goal.textContent = instruction;
     const diff = run.split - run.best.split;
     const comparison = run.split && run.best.split ? (diff > 0 ? '+' : '−') + (Math.abs(diff) / 1000).toFixed(1) + ' s' : run.split ? '✓ ' + clock(run.split) : '';
     const podium = run.course.goals.findIndex(s => s * 1000 >= run.time);
     const remaining = podium < 0 ? '—' : '★'.repeat(3-podium) + ' ' + clock(run.course.goals[podium] * 1000 - run.time);
     const showSplit = run.split && run.time - run.split < 4200;
-    delta.textContent = run.elapsed < run.nextHit ? '+3 s' : showSplit ? comparison :
+    const pace = run.elapsed < run.nextHit ? '+3 s' : showSplit ? comparison :
       run.best.time && !run.started ? '★ ' + clock(run.best.time) : remaining;
+    if (delta.textContent !== pace) delta.textContent = pace;
     delta.classList.toggle('late', run.elapsed < run.nextHit || (showSplit && diff > 0));
   }
   job(j) { const b = $('job'); if (!b) return; if (!j) { b.hidden = true; this.jobKey = null; return; } const k = j.head + j.sub + j.link; if (k !== this.jobKey) { this.jobKey = k; b.hidden = false; b.innerHTML = `<div class="row"><div id="clock" hidden></div><div style="flex:1"><h2>${esc(j.head)}</h2><p>${esc(j.sub)}</p></div></div><button>${esc(j.link)}</button>`; b.querySelector('button').onclick = j.off; } const c = $('clock'); c.hidden = j.time === undefined; if (j.time !== undefined) { const s = Math.max(0, Math.ceil(j.time)); c.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); c.className = s < 15 ? 'hot' : ''; } }

@@ -70,9 +70,11 @@ let selected = courses[0], ghost;
 const recordKey = (c, wet = set.rain) => 'casa.' + c.id + (wet ? '.wet' : '');
 const bestRun = (c, wet) => store.get(recordKey(c,wet), {});
 function cup() {
-  const results = courses.map(c => bestRun(c));
-  const score = courses.reduce((n,c,i) =>
-    n + Math.max(medal(c,results[i].time),medal(c,bestRun(c,!set.rain).time)), 0);
+  const results = courses.map(c => {
+    const dry=bestRun(c,false).time, wet=bestRun(c,true).time;
+    return { dry, wet, rank:Math.max(medal(c,dry),medal(c,wet)) };
+  });
+  const score = results.reduce((total,row) => total+row.rank,0);
   return { results, score };
 }
 const act = {
@@ -254,7 +256,8 @@ function arrive(dt) {
   }
   const q = route && target && route.project(b.x, b.z);
   const cue = run && q && directions?.update(b, q, dt);
-  if (run && slowTick <= dt) {
+  if (run && run.displayTick !== Math.floor(run.time / 100)) {
+    run.displayTick = Math.floor(run.time / 100);
     const distance = q ? route.length - q.s : Math.hypot(target.x - b.x, target.z - b.z);
     ui.race(run, placeName(target), distance, cue);
   }
@@ -411,7 +414,7 @@ function step(dt, now, catchUp = false) {
   if (open && mode !== 'title' && !still) return;
   if (trimming) trimming = G.trim(b.x, b.z);
   if ((slowTick -= dt) <= 0) { slowTick = .15; if (mode !== 'title' && !trimming) trimming = G.trim(b.x, b.z); if (Math.abs(hour - sky.hour) > .004) { sky.setHour(hour); lights(); } G.hours(life.hour = hour); if (mode !== 'title') { const s = G.city.nearestStreet(b.x, b.z, e => G.city.names[e.name].some(Boolean), 60); { const q = G.city.nearestStreet(b.x, b.z, e => e.kind <= 6, 30); const u0 = under; under = !q || q.d > q.edge.w / 2 + (q.edge.side || 0) + .4 ? (Math.hypot(b.x + 1150, b.z + 1300) < 260 || Math.hypot(b.x - 95, b.z - 385) < 90 ? 'paving' : 'dirt') : q.d > q.edge.w / 2 || q.edge.kind === 6 ? 'paving' : q.edge.kind === 5 || q.edge.w < 4.6 ? 'setts' : 'asphalt'; if (live && under !== u0 && (under === 'paving' || u0 === 'paving') && Math.abs(b.v) > 2.5 && mode !== 'title') { b.bump = Math.max(b.bump, .3); b.vh = Math.min(5.5, 1.8 + Math.abs(b.v) * .4); audio.kerb(); feedback.pulse('kerb'); } b.surface = under; b.rough = { asphalt: .12, paving: .4, setts: 1, dirt: .8 }[under] * (calm ? .3 : 1); } { const n0 = name; name = s && s.d < s.edge.w / 2 + 14 ? G.city.names[s.edge.name] : null; const f = name?.[0], told = save.told ||= []; onStreet = n0 && f === n0[0] ? onStreet + .15 : 0; if (!run && Math.abs(b.v) < 3 && onStreet > 2.5 && LORE[f] && !told.includes(f) && ui.quiet && !here && live) { told.push(f); ui.note(set.lang === 'ar' && name[1] || f, LORE[f][set.lang], 10000); } } G.props.wires(b.x, b.z, G.half); coast = 999; G.coast.near(b.x, b.z, 400, p => { coast = Math.min(coast, Math.hypot(p[0] - b.x, p[1] - b.z)); }); ui.tick(Math.abs(b.v) * 3.6, name); const c = document.getElementById('mini'); if (c && !open) G.maps.mini(c, b, route, target, reached, run ? null : play.cat || play.tip, run?.ghost()); } }
-  camera(dt, now); if (!open && mode !== 'title' && level > 1) G.probe.update(b.x, b.z, sky.hour); if (mode !== 'title') b.lamp.intensity = sky.night.value * 60; const f = mode === 'title' ? { x: cam.position.x, z: cam.position.z } : b; { const y = gazeAt(); const L = G.scatters, begin = performance.now();
+  camera(dt, now); if (!open && mode !== 'title' && level > 1) G.probe.update(b.x, b.z, sky.hour); if (mode !== 'title') b.lamp.intensity = Math.max(b.wet ? .4 : 0,sky.night.value) * 60; const f = mode === 'title' ? { x: cam.position.x, z: cam.position.z } : b; { const y = gazeAt(); const L = G.scatters, begin = performance.now();
     let n=0, i=nextUp;
     do {
       i=(i+1)%L.length;

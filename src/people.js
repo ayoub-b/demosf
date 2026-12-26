@@ -32,9 +32,10 @@ export async function loadPerson(name) {
 }
 
 /** Seated with both hands on the bars of a moped: the seated pose with its arms laid anew. wrist: where the right one goes. */
-function riding(p, a, row, B, wrist) {
+function riding(p, a, row, B, wrist, umbrella = false) {
   const W = B * 12, out = a.slice(row * W, row * W + W), V = (x, y, z) => new THREE.Vector3(x, y, z), J = i => V(...p.joints[i]), ix = n => p.bones.indexOf(n), put = (i, q, at) => { const m = new THREE.Matrix4().makeRotationFromQuaternion(q).elements, t = at.clone().sub(J(i).applyQuaternion(q)), o = i * 12; for (let r = 0; r < 3; r++) { for (let c = 0; c < 3; c++) out[o + r * 4 + c] = m[c * 4 + r]; out[o + r * 4 + 3] = t.getComponent(r) } }
   for (const [s, k] of [['L', Math.sign(p.joints[ix('uarmL')][0])], ['R', Math.sign(p.joints[ix('uarmR')][0])]]) {
+    if (umbrella && s==='L') continue
     const u = ix('uarm' + s), f = ix('farm' + s), h = ix('hand' + s), o = u * 12, j = J(u), S = V(0, 0, 0); for (let r = 0; r < 3; r++) S.setComponent(r, out[o + r * 4] * j.x + out[o + r * 4 + 1] * j.y + out[o + r * 4 + 2] * j.z + out[o + r * 4 + 3])
     const T = V(wrist[0] * k, wrist[1], wrist[2]), ua = J(f).sub(j), fa = J(h).sub(J(f)), l1 = ua.length(), l2 = fa.length(), d = T.clone().sub(S), L = Math.min(d.length(), (l1 + l2) * .995); d.normalize(); T.copy(S).addScaledVector(d, L)
     const c = (l1 * l1 + L * L - l2 * l2) / (2 * l1 * L), pole = V(k * .75, -1, .2); pole.addScaledVector(d, -pole.dot(d)).normalize(); const E = S.clone().addScaledVector(d, l1 * c).addScaledVector(pole, l1 * Math.sqrt(Math.max(0, 1 - c * c)))
@@ -68,15 +69,22 @@ vec3 fabric(){
 /** A crowd that shares one body: every copy walks at its own point of the cycle. */
 export class Crowd {
   constructor(p, max) {
-    this.p = p; const B = p.anim.length / 12 / (p.frames + POSES), rows = p.frames + POSES + 1, data = new Float32Array(B * 3 * rows * 4), seat = p.frames + 6; data.set(p.anim); data.set(riding(p, p.anim, seat, B, [.30, .72, -.33]), (rows - 1) * B * 12)
+    this.p = p; const B = p.anim.length / 12 / (p.frames + POSES), rows = p.frames + POSES + 1, data = new Float32Array(B * 3 * rows * 8), seat = p.frames + 6; data.set(p.anim); data.set(riding(p, p.anim, seat, B, [.30, .72, -.33]), (rows - 1) * B * 12)
     { const h = p.bones.indexOf('head'), o = (seat * B + h) * 12, j = p.joints[h]; this.skull = [1, 2].map(r => p.anim[o + r * 4] * j[0] + p.anim[o + r * 4 + 1] * j[1] + p.anim[o + r * 4 + 2] * j[2] + p.anim[o + r * 4 + 3]) } // where a helmet goes
-    const tex = new THREE.DataTexture(data, B * 3, rows, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true
+    // Bake a second walk cycle with the wrist on the umbrella handle.
+    // The animation lookup shifts by a row offset, with no extra bone fetches.
+    this.rainOffset = rows
+    this.handSide = Math.sign(p.joints[p.bones.indexOf('uarmR')][0])
+    for (let frame=0; frame<rows-1; frame++) {
+      data.set(riding(p,p.anim,frame,B,[.19,1.27,-.23],true), (rows+frame)*B*12)
+    }
+    const tex = new THREE.DataTexture(data, B * 3, rows*2, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true
     this.meshes = p.lods.map((g0, l) => {
       const wear = p.wear && l < 2, g = g0.clone(); g.boundingSphere = g0.boundingSphere; const w = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4), c = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3); w.setUsage(THREE.DynamicDrawUsage); c.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aWalk', w); g.setAttribute('aCloth', c)
       const mk = depth => { const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: p.map, alphaTest: .4 }) : new THREE.MeshStandardMaterial({ map: p.map, roughness: .82, alphaTest: .4, side: THREE.DoubleSide })
         m.onBeforeCompile = s => { s.uniforms.tBones = { value: tex }; if (wear) { s.uniforms.tCloth = { value: p.wear.tex }; s.uniforms.uLim = { value: p.wear.lim / 127 } }
           s.vertexShader = `uniform sampler2D tBones;attribute vec4 aWalk;attribute vec3 aCloth;attribute float aTint;attribute vec4 skinIndex,skinWeight;flat varying vec4 vCloth;varying vec3 vRest;${wear ? 'uniform sampler2D tCloth;uniform float uLim;attribute float aRef;' : ''}vec3 strayed,facing;
-mat4 bone(float i,int f){int x=int(i)*3;vec4 a=texelFetch(tBones,ivec2(x,f),0),b=texelFetch(tBones,ivec2(x+1,f),0),c=texelFetch(tBones,ivec2(x+2,f),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}
+mat4 bone(float i,int f){f+=int(aWalk.w);int x=int(i)*3;vec4 a=texelFetch(tBones,ivec2(x,f),0),b=texelFetch(tBones,ivec2(x+1,f),0),c=texelFetch(tBones,ivec2(x+2,f),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}
 mat4 pose(int f){return bone(skinIndex.x,f)*skinWeight.x+bone(skinIndex.y,f)*skinWeight.y+bone(skinIndex.z,f)*skinWeight.z+bone(skinIndex.w,f)*skinWeight.w;}\n` + s.vertexShader
           const sk = `float N=${p.frames}.;float ff=fract(aWalk.x)*N;int f0=int(ff);mat4 S=pose(f0)*(1.-fract(ff))+pose(int(mod(float(f0+1),N)))*fract(ff);S=S*(1.-aWalk.y)+(pose(int(N)+int(aWalk.z))*(1.-fract(aWalk.z))+pose(int(N)+int(ceil(aWalk.z)))*fract(aWalk.z))*aWalk.y;strayed=vec3(0.);facing=vec3(0.);${wear ? `if(aRef>-.5&&aWalk.y<.99)${clothGLSL(p.wear, 'aWalk.x', '1.-aWalk.y')}` : ''}`
           s.vertexShader = depth ? s.vertexShader.replace('#include <begin_vertex>', sk + 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;') : s.vertexShader.replace('#include <beginnormal_vertex>', sk + 'vec3 objectNormal=mat3(S)*(dot(facing,facing)>.1?mix(normal,facing,1.-aWalk.y):normal);').replace('#include <begin_vertex>', 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;vCloth=vec4(aCloth,floor(aTint*255.+.5));vRest=position;')
@@ -86,7 +94,7 @@ mat4 pose(int f){return bone(skinIndex.x,f)*skinWeight.x+bone(skinIndex.y,f)*ski
   }
   begin() { for (const m of this.meshes) m.count = 0 }
   /** still: 0 walks, 1 holds `pose` (see build_people.py; fractions blend two neighbours) */
-  add(lod, matrix, phase, still, cloth, pose = 0) { const m = this.meshes[Math.min(lod, this.meshes.length - 1)], i = m.count; if (i >= m.instanceMatrix.count) return; m.setMatrixAt(i, matrix); m.userData.w.setXYZW(i, phase, still, pose, 0); m.userData.c.setXYZ(i, cloth.r, cloth.g, cloth.b); m.count++ }
+  add(lod, matrix, phase, still, cloth, pose = 0, umbrella = false) { const m = this.meshes[Math.min(lod, this.meshes.length - 1)], i = m.count; if (i >= m.instanceMatrix.count) return; m.setMatrixAt(i, matrix); m.userData.w.setXYZW(i, phase, still, pose, umbrella ? this.rainOffset : 0); m.userData.c.setXYZ(i, cloth.r, cloth.g, cloth.b); m.count++ }
   end() { for (const m of this.meshes) { m.visible = m.count > 0; if (m.count) { for (const a of [m.instanceMatrix, m.userData.w, m.userData.c]) {
       a.clearUpdateRanges();
       a.addUpdateRange(0, a.itemSize * m.count);
