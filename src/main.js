@@ -467,11 +467,17 @@ function step(dt, now, catchUp = false) {
       trimming = G.trim(b.x,b.z,false,begin+1.12,y);
     let n=0, i=nextUp;
     do {
-      if (n===7 && L[(i+1)%L.length].paired) break;
+      const upcoming=L[(i+1)%L.length];
+      if ((n===7 && (upcoming.paired||upcoming.nextDetail)) || (n===6 && upcoming.nextDetail?.nextDetail)) break;
       i=(i+1)%L.length;
       if (!L[i].follows && L[i].update(f.x,f.z,false,y,G.half)) {
         n++;
         if (L[i].paired?.update(f.x,f.z,false,y,G.half)) n++;
+        // Adjacent detail ranges must advance together so the seam cannot
+        // skip a storey or leave both versions in the same frame.
+        for(let l=L[i].nextDetail;l;l=l.nextDetail) {
+          if(l.update(f.x,f.z,false,y,G.half)) n++;
+        }
         if (performance.now()>=deadline) break;
       }
       if (!(i%16) && n && performance.now()>=deadline) break;

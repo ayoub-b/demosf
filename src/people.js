@@ -220,9 +220,9 @@ strayed.z-=nod*(position.y-${p.joints[4][1]});`
     m.userData.c.setXYZ(i,cloth.r,cloth.g,cloth.b)
     if(m.userData.act) {
       const seed=actor.size*145+(actor.who||0)*2.7
-      const speaking=actor.talking>0
+      const speaking=!!actor.mouth
       const listening=actor.listener>0
-      const jaw=speaking ? Math.min(1,actor.talking*7)*(.48+.32*Math.sin(time*29+seed)+.19*Math.sin(time*17)) : 0
+      const jaw=speaking ? actor.mouth() : 0
       const blink=Math.max(0,1-Math.abs((time+seed)%(3.4+actor.size)-.12)/.095)
       const nod=(speaking?.048:listening?.061:.014)*Math.sin(time*(listening?6:3.1)+seed)
       m.userData.act.setXYZ(i,jaw,blink,nod)

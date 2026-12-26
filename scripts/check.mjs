@@ -98,6 +98,23 @@ const jobs = {
         total:performance.getEntriesByType('resource').filter(q=>q.name.includes('/people/')).reduce((n,r)=>n+r.decodedBodySize,0),perf:ride.perf().scenery};
     });
     console.log('mobile',JSON.stringify(r));
+    if (process.env.PROFILE) {
+      console.log(await p.evaluate(()=>{
+        const {G,act,step,draw}=ride,r=G.renderer, f=r.renderBufferDirect, data={};
+        r.renderBufferDirect=function(camera,scene,geometry,material,object,group){
+          let last=r.info.render.triangles;
+          f.call(this,camera,scene,geometry,material,object,group);
+          let i=G.scatters.findIndex(s=>s.mesh===object);
+          let k=[object.renderOrder,object.isBatchedMesh?'b'+object.userData.reach:i>=0?'s'+i:object.isInstancedMesh?'i':'m',material.type,geometry.attributes.position.count,object.count??''].join(' ');
+          data[k]=(data[k]||0)+r.info.render.triangles-last;
+        }
+        ride.aim('market');
+        for(let i=0;i<130;i++)step(.025,i*25);
+        draw();
+        r.renderBufferDirect=f;
+        return JSON.stringify(Object.entries(data).sort((a,b)=>b[1]-a[1]).slice(0,30));
+      }));
+    }
     if (process.env.MOVING_STREET) {
       // Reproducible touch viewport and route. Wait for rasterization on sample
       // frames, so this measures more than JavaScript command submission.
@@ -258,7 +275,7 @@ const jobs = {
       play.conversations.next=street.nextVoice=0;
       step(.02,6520);
       const first=street.voice?.person;
-      const topic=play.conversations.scene?.topic;
+      const topic=play.conversations.scene?.topic, jaw=first?.mouth;
       // Decoding and software rendering contend for CPU in CI. Wait on the
       // audio clock itself, not a wall-clock estimate of the first take.
       const reply=play.conversations.next, deadline=performance.now()+12000;
@@ -266,11 +283,11 @@ const jobs = {
         await new Promise(resolve=>setTimeout(resolve,40));
       }
       step(.02,6560);
-      return {topic,customer:!!first?.visit,answered:!!first?.shop && first.shop.staff.seller===street.voice?.person,
+      return {topic,speech:typeof jaw==='function' && typeof street.voice?.person?.mouth==='function' && jaw!==street.voice.person.mouth,customer:!!first?.visit,answered:!!first?.shop && first.shop.staff.seller===street.voice?.person,
         elapsed:street.c.currentTime-reply,turn:play.conversations.scene?.turn,context:street.c.state,
         counterRange:G.scatters.find(s=>s.floorRange)?.floorRange};
     });
-    ok('café arrival, order, reply and counter on Low',order.customer && order.answered && order.counterRange>81,JSON.stringify(order));
+    ok('café arrival, order, reply and counter on Low',order.customer && order.answered && order.speech && order.counterRange>81,JSON.stringify(order));
     for (const kind of [1,5,4]) {
       const shop = await p.evaluate(kind=>{
         const {bike,city,life} = ride.G;
@@ -587,7 +604,19 @@ const jobs = {
       const lines = new Set(Object.values(SAY).flat().map(w => w.ar));
       const { takes, Conversations } = await import('./conversations.js');
       const { orders } = await import('./orders.js');
-      const valid = orders.every(([offset,length])=>offset+length<=s.buffers.shops.duration+.01) && takes.every(([offset,length]) => offset+length <= s.buffers.neighbours.duration+.01) && voices.every(([, ar, start, duration]) => lines.has(ar) && start >= 0 && start + duration <= s.buffers.voices.duration + .01);
+      const {speechMotion}=await import('./soundscape.js');
+      const tracks=orders.every(([offset,length])=>{
+        const clock={currentTime:0};
+        const jaw=speechMotion(s.buffers.shops,offset,length,clock,0);
+        const values=[];
+        for(let i=0;i<length*50;i++) {
+          clock.currentTime=i/50;
+          values.push(jaw());
+        }
+        clock.currentTime=length;
+        return jaw()===0 && Math.max(...values)>.55 && Math.min(...values)<.42;
+      });
+      const valid = tracks && orders.every(([offset,length])=>offset+length<=s.buffers.shops.duration+.01) && takes.every(([offset,length]) => offset+length <= s.buffers.neighbours.duration+.01) && voices.every(([, ar, start, duration]) => lines.has(ar) && start >= 0 && start + duration <= s.buffers.voices.duration + .01);
       const car = { d: 9, kind: 'taxi', pan: -.5, v: 9, close: 10 }, moped = { ...car, kind: 'scooter' };
       const bus = { ...car, kind: 'bus', x: 9, z: 0 };
       const w = { cars: [car, moped, bus], v: 0, crowd: 0, yaw: 0, rider: { x: 0, z: 0 }, city: { roof: x => x >= 4 ? 8 : 0 } };

@@ -119,10 +119,20 @@ export class Scatter {
     const L = this.last; if (!force && this.reach === Scatter.reach && L && Math.hypot(x - L[0], z - L[1]) < this.step && (yaw === null || L[2] !== null && Math.abs(Math.atan2(Math.sin(yaw - L[2]), Math.cos(yaw - L[2]))) < .2)) return false; if (L) { L[0] = x; L[1] = z; L[2] = yaw; } else this.last = [x, z, yaw];
     this.reach = Scatter.reach;
     const c = this.cell, K = Scatter.reach, r = Math.max(this.floorRange || 0, this.max * K), lo = this.min * K, e = this.mesh.instanceMatrix.array, col = this.mesh.instanceColor?.array, S = this.mesh.castShadow ? this.cast : 30, C = c * .71, short = this.short = r <= S && yaw !== null, fx = Math.sin(yaw), fz = -Math.cos(yaw), cone = Math.cos(half + .32), late = this.late ||= []; let n = 0; late.length = 0;
+    const mobileTrim=this.facade && K<1;
     const set = (D7, tint, k) => { const q = k * 7; place(e, n, D7[q], D7[q + 1], D7[q + 2], D7[q + 3], D7[q + 4], D7[q + 5], D7[q + 6]); if (col && tint) { const c = k * 3; col[n * 3] = SQ[tint[c]]; col[n * 3 + 1] = SQ[tint[c + 1]]; col[n * 3 + 2] = SQ[tint[c + 2]]; } n++; };
     for (let far = 0; far < 2; far++) { if (far && r <= S) break; const R = far ? r : Math.min(r, S); for (const P of this.packs.values()) { const B = P.box; if (x + R < B[0] || x - R > B[2] || z + R < B[1] || z - R > B[3]) continue; const D7 = P.data, tint = P.tint, i1 = Math.floor(Math.min(x + R, B[2]) / c), j0 = Math.floor(Math.max(z - R, B[1]) / c), j1 = Math.floor(Math.min(z + R, B[3]) / c); for (let i = Math.floor(Math.max(x - R, B[0]) / c); i <= i1; i++) for (let j = j0; j <= j1; j++) {
       const l = P.cells.get(i * 4096 + j); if (!l) continue; if (far) { const X = (i + .5) * c - x, Z = (j + .5) * c - z, D = Math.hypot(X, Z); if (D - C > r || D + C < S || D + C < lo) continue; if (yaw !== null && D > C) { const a = Math.atan2(X, -Z) - yaw; if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > half + .24 + Math.asin(Math.min(1, C / D))) continue; } }
-      for (let k = l[0]; k < l[1]; k++) { const q = k * 7, X = D7[q] - x, Z = D7[q + 2] - z, d = Math.sqrt(X * X + Z * Z); if (d > r || d < lo || n >= this.cap || (d > S) !== (far === 1)) continue; // A cell can straddle the view edge. Keep a travel margin between updates.
+      for (let k = l[0]; k < l[1]; k++) { const q = k * 7, X = D7[q] - x, Z = D7[q + 2] - z, d = Math.sqrt(X * X + Z * Z); if (d > r || n >= this.cap || (d > S) !== (far === 1)) continue;
+        if (mobileTrim) {
+          // A cornice 18 m overhead never needs its closest mesh. Allow
+          // generous overlap at corners and retain two-sided railings.
+          const h=D7[q+1]-1.6;
+          const range=(d*d+h*h)*(K<=.6?1.44:1.12);
+          if(range>r*r || range<lo*lo) continue;
+          if (!this.twoSided && d>8 &&
+              X*Math.sin(D7[q+3])-Z*Math.cos(D7[q+3])>6) continue;
+        } else if (d<lo) continue; // A cell can straddle the view edge. Keep a travel margin between updates.
         if (yaw !== null && (far || short || !this.mesh.castShadow) && X * fx + Z * fz < d * cone - (short ? 5 : this.step + 5)) {
           if (short && this.mesh.castShadow) late.push(P, k);
           continue;

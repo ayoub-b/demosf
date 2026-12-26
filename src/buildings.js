@@ -360,6 +360,18 @@ export async function buildBuildings(scene, city, sky, told = () => 0) {
   const pm = paint({ side: THREE.DoubleSide }), metal = paint({ side: THREE.DoubleSide, roughness: .45, metalness: .3 }), S = (i, g, m, o) => new Scatter(scene, i, g, m, o), bi = bal.filter(b => !b.solid), bs = bal.filter(b => b.solid), some = (l, k, f) => l.filter(() => rnd() < k).map(f || (q => ({ ...q, color: undefined })));
   // stonework on a wall that turns its back to the sun gets none of it, whatever the coarse shadow picture says
   const carved = paint({ side: THREE.DoubleSide, roughness: .86, uniforms: { uSun: { value: sky.sunDir } }, types: { uSun: 'vec3' }, move: 'vSunny=1.;\n#ifdef USE_INSTANCING\nvSunny=smoothstep(-.01,.06,-dot(normalize(vec3(instanceMatrix[2][0],0.,instanceMatrix[2][2])),uSun));\n#endif\n', vary: 'varying float vSunny;', lit: 'reflectedLight.directDiffuse*=vSunny;reflectedLight.directSpecular*=vSunny;' }), parts = [], FAR = { cornice: 260, frieze: 170, rail: 300, stone: 260, iron: 200, loggia: 260, gable: 900, bracket: 120, pier: 90, pilaster: 130, window: 110, door: 110, shutters: 200, capital: 80, shield: 100 }; const gables = stone.gable || []; delete stone.gable; for (const k in FAR) { const l = k === 'gable' ? gables : 'live', from = parts.length, big = ['cornice', 'rail', 'stone', 'iron', 'loggia', 'gable'].includes(k), three = !!kit[k + '1'], near = k === 'gable' ? 70 : 24; parts.push(S(l, kit[k], carved, { max: near, cap: 400, shadow: big || k === 'pier', step: 4 }), S(l, kit[k + '0'], carved, { min: near, max: three ? 75 : FAR[k], cap: 3000, shadow: big, cast: 44, step: 8 })); if (three) parts.push(S(l, kit[k + '1'], carved, { min: 75, max: FAR[k], cap: 4000 })); if (l === 'live') cut[k] = parts.slice(from); }
+  // Keep the skyline, the awnings and the shop windows. Only façade
+  // ornament changes detail according to true distance from a rider's eye.
+  for(const [kind,levels] of Object.entries(cut)) {
+    for(let i=0;i<levels.length;i++) {
+      const item=levels[i]
+      item.facade=true
+      item.step=4
+      item.nextDetail=levels[i+1]
+      item.follows=i>0
+      item.twoSided=kind==='rail' || kind==='bracket' || kind==='pier'
+    }
+  }
   const all = [...parts, S(bi, near.build(), metal, { max: 26, cap: 260, shadow: true, step: 5 }), S(bi, iron.build(), pm, { min: 26, max: 150, step: 5, cap: 2600, shadow: true, cast: 44 }), S(bs, full.build(), pm, { max: 190, cap: 4000, shadow: true }),
     S(awn.filter((_, i) => i % 5 < 2), awning(true), pm, { max: 180, cap: 1600, shadow: true, cast: 48 }), S(awn.filter((_, i) => i % 5 >= 2), awning(false), pm, { max: 180, cap: 1600, shadow: true, cast: 48 }),
     S(some(bal, .16), wash.build(), pm, { max: 95, cap: 500, shadow: true, cast: 36 }), S(some(bi, .22), pots.build(), pm, { max: 70, cap: 400 }), S(units, ac.build(), metal, { max: 85, cap: 700, shadow: true, cast: 32 }), S(dishes, dish.build(), metal, { max: 145, cap: 1500, shadow: true, cast: 36 }), S(tanks, tank.build(), metal, { max: 420, cap: 1200, shadow: true })];

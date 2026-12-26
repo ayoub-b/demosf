@@ -3,6 +3,30 @@ import { voices } from './voices.js';
 const fades = { showers: 1.6, bus: .5, rail: .52, chain: .24, avenue: 2, terrace: 1.4, surf: 2, motor: .32, scooter: .24, hub: .16, tread: .4 };
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
+// Follow the actual take, including quiet syllables, rests and the release of
+// the last vowel. Work only on this short slice when a voice starts.
+export function speechMotion(buffer,start,duration,clock,when) {
+  const hz=50, src=buffer.getChannelData(0), rate=buffer.sampleRate;
+  const first=Math.round(start*rate), end=Math.min(src.length,first+Math.round(duration*rate));
+  const n=Math.ceil(duration*hz), rms=new Float32Array(n+2);
+  let peak=.015;
+  for(let i=0;i<n;i++) {
+    const a=first+Math.round(i*rate/hz), b=Math.min(end,a+Math.round(rate/hz));
+    let power=0;
+    for(let j=a;j<b;j++) power+=src[j]*src[j];
+    rms[i+1]=Math.sqrt(power/Math.max(1,b-a));
+    peak=Math.max(peak,rms[i+1]);
+  }
+  // Soften single high-energy consonants before applying the gate.
+  for(let i=1;i<=n;i++) rms[i]=Math.sqrt(clamp((rms[i]/peak-.042)*1.6,0,1));
+  return ()=>{
+    const age=clock.currentTime-when;
+    if(age<0 || age>=duration)return 0;
+    const frame=age*hz+.5, i=Math.floor(frame), t=frame-i;
+    return ((rms[i-1]||0)*(1-t)+rms[i]*(2-t)+rms[i+1]*(1+t)+(rms[i+2]||0)*t)*.25;
+  };
+}
+
 // Join the tail to the head after decoding so encoder padding never sits on the seam.
 function splice(buffer, seconds) {
   const n = Math.round(buffer.sampleRate * seconds);
@@ -86,6 +110,7 @@ export class Soundscape {
     source.playbackRate.value = rate;
     const spatial = name === 'voices' || (name === 'neighbours' || name === 'shops') ? this.voice : null;
     if (spatial) source.onended = () => {
+      if (spatial.person?.mouth===spatial.motion && spatial.person) spatial.person.mouth=null;
       spatial.stereo.disconnect();
       spatial.send.disconnect();
       if (this.voice === spatial) this.voice = null;
@@ -97,7 +122,11 @@ export class Soundscape {
     env.gain.linearRampToValueAtTime(1, t + .008);
     env.gain.setValueAtTime(1, end - .05);
     env.gain.linearRampToValueAtTime(0, end);
-    source.start(0, start, duration);
+    if (spatial?.person) {
+      spatial.motion=speechMotion(source.buffer,start,duration,this.c,t);
+      spatial.person.mouth=spatial.motion;
+    }
+    source.start(t, start, duration);
   }
 
   bird(name, pan, far) {
