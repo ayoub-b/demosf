@@ -155,7 +155,7 @@ export class Life {
         y+1.27*q.size,q.Z+Math.sin(yaw)*x+Math.cos(yaw)*z,yaw,q.size*side,q.size,q.size);
       this.cover.setColorAt(i,q.umbrella);
     }
-    place(ONE, 0, q.X, y, q.Z, yaw, q.size); w.add(de < (k < 1 ? 5 : 11) * k ? 0 : de < 26 * k ? 1 : de < 50 * k ? 2 : 3, ONEM, q.ph, pose < 0 ? 0 : 1, q.color, Math.max(0, pose), covered); if (this.blobs < this.blob.instanceMatrix.count) place(this.blob.instanceMatrix.array, this.blobs++, q.X, 0, q.Z, yaw, q.sits ? 1.5 : 1); }
+    place(ONE, 0, q.X, y, q.Z, yaw, q.size); w.add(de < (k < 1 ? 5 : 11) * k ? 0 : de < 26 * k ? 1 : de < 50 * k ? 2 : 3, ONEM, q.ph, pose < 0 ? 0 : 1, q.color, Math.max(0, pose), covered, q, this.time.value); if (this.blobs < this.blob.instanceMatrix.count) place(this.blob.instanceMatrix.array, this.blobs++, q.X, 0, q.Z, yaw, q.sits ? 1.5 : 1); }
   /** Waving at the rider and jumping out of the way, for walkers and sitters alike. Returns the pose of the wave, or -1. */
   react(q, p, dt, d, bell) {
     if (bell && d < 17 && !q.wave && !this.waved && !q.sits && this.r() < .5 && !obstructed(this.city,p,q.X-p.x,q.Z-p.z)) { q.wave = 2.6; this.waved = 3; this.news.push({ k: 'greet', person: q, say: q.vendor, X: q.X, Z: q.Z, f: q.f, who: q.who }); }
@@ -190,6 +190,7 @@ export class Life {
         }
         else pose = q.visit===2 ? 8 : 3;
       }
+      if(q.listener>0) q.listener-=dt;
       if (q.talking > 0) {
         q.talking -= dt;
         if (!q.sits && !q.walking) pose = 4.03 + .71 * Math.sin(T * (4.4+q.size) + q.ph*6);
@@ -378,8 +379,16 @@ export class Life {
       const q=this.departures[i];
       if(Math.hypot(q.X-p.x,q.Z-p.z)>85) this.departures.splice(i,1);
       else if (q.points) {
-        const moving=followExit(q,this,p,dt,fx,fz);
-        this.show(q,eye,q.yaw,moving?-1:3);
+        const x=q.X-p.x,z=q.Z-p.z,d=Math.hypot(x,z);
+        const wave=q.committed ? -1 : this.react(q,p,dt,d,bell);
+        // Hold at the side of the rider's predicted path. Never stop halfway
+        // across the street or nudge a loaded bag through a shop window.
+        const along=x*fx+z*fz, side=z*fx-x*fz;
+        const yieldBike=!q.committed && p.v>1 && along>0 && along<p.v*1.35 &&
+          Math.abs(side)<1.9 && Math.abs(side+(q.dz*fx-q.dx*fz)*q.pace*along/p.v)<1.15;
+        const moving=wave<0 && !yieldBike && followExit(q,this,p,dt,fx,fz);
+        this.show(q,eye,wave<0?q.yaw:Math.atan2(-x,z),wave>=0?wave:moving?-1:3,
+          q.hop?Math.sin(q.hop/.45*Math.PI)*.16:0);
       } else this.walk(q,dt,p,eye,bell,false,fx,fz);
     }
     this.stay(p, dt, bell, eye);

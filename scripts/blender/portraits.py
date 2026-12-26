@@ -1,0 +1,175 @@
+"""Blender 4.3: fit a second UV set to the crowd and export the original rig + fitted mesh.
+From the project root: blender -b -t 3 -P scripts/blender/portraits.py [-- output.blend]
+The inputs are the original packed people and the eight fictional portraits.
+"""
+import base64, gzip, json, math, struct, sys
+from pathlib import Path
+import bpy
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2] / 'assets' / 'people'
+# Centres of the eyes in the reference sheet, corresponding rest-pose eye
+# heights/depths (millimetres), cheek width adjustment and chin projection.
+CAST = [
+    ('karim', 227,175,1728,151,-.025, 2),
+    ('khadija',664,177,1414,156,.035,-1),
+    ('nadia',1117,184,1520,126,-.035,0),
+    ('youssef',1560,175,1690,146,.015,2),
+    ('salma',233,618,1486,125,.025,1),
+    ('driss',672,614,1658,146,.05,1),
+    ('imane',1114,625,1659,134,-.02,0),
+    ('hassan',1570,608,1626,138,.035,3)]
+def unpack(name):
+    return bytearray(base64.b64decode(json.loads((ROOT/(name+'.json')).read_text())['base64']))
+def smooth(a,b,x):
+    t=min(1,max(0,(x-a)/(b-a)))
+    return t*t*(3-2*t)
+
+def frames(name,eye,depth):
+    """Sweep thin rims, bridge and temples. Reuse the head bone and draw call."""
+    curve=bpy.data.curves.new('Spectacles','CURVE')
+    curve.dimensions='3D'
+    curve.bevel_depth=.00165 if name=='driss' else .00138
+    curve.bevel_resolution=0
+    def tube(points,loop=False):
+        line=curve.splines.new('POLY')
+        line.points.add(len(points)-1)
+        for k,(x,y,z) in enumerate(points):
+            line.points[k].co=(x*.001,y*.001,z*.001,1)
+        line.use_cyclic_u=loop
+    for side in (-1,1):
+        rim=[]
+        for a in range(24):
+            t=math.pi*a/12
+            x=math.cos(t); y=math.sin(t)
+            if name=='driss':
+                x=math.copysign(abs(x)**.72,x)
+                y=math.copysign(abs(y)**.72,y)
+            rim.append((side*(34+x*25),depth+16-4*x,eye-5+19*y))
+        tube(rim,True)
+        tube([(side*59,depth+12,eye-1),(side*67,depth+4,eye),(side*73,depth-48,eye+2),
+              (side*74,depth-90,eye+1),(side*74,depth-106,eye-11)])
+    tube([(-11,depth+20,eye+2),(-5,depth+21,eye+6),(5,depth+21,eye+6),(11,depth+20,eye+2)])
+    ob=bpy.data.objects.new('Spectacles '+name,curve)
+    bpy.context.collection.objects.link(ob)
+    ob.location=(index*.67,0,0)
+    m=bpy.data.materials.new('Acetate')
+    m.diffuse_color=(.054,.024,.014,1)
+    curve.materials.append(m)
+    bpy.context.view_layer.update()
+    g=bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    g.calc_loop_triangles()
+    xyz=np.array([v.co[:] for v in g.vertices])[:,[0,2,1]]*[1,1,-1]
+    normal=np.array([v.normal[:] for v in g.vertices])[:,[0,2,1]]*[1,1,-1]
+    tri=np.array([t.vertices[:] for t in g.loop_triangles],'<u2')
+    return xyz,normal,tri
+
+def pack_glasses(raw,h,start,data,eye,depth):
+    xyz,norm,tri=frames(h['name'],eye,depth)
+    n=len(xyz)
+    parts={}
+    for key,(offset,t,count) in h['arrays'].items():
+        dtype={'Int16Array':'<i2','Uint16Array':'<u2','Int8Array':'i1','Uint8Array':'u1','Float32Array':'<f4'}[t]
+        a=np.frombuffer(raw,dtype,count,start+offset)
+        if key=='idx':
+            lo,mid=h['lods'][:2]
+            extra=tri.ravel()+len(data)
+            a=np.concatenate((a[:lo],extra,a[lo:lo+mid],extra,a[lo+mid:])).astype(dtype)
+            h['lods'][:2]=[lo+extra.size,mid+extra.size]
+        elif key!='anim':
+            new=np.zeros((n,2 if key=='uv' else 4),dtype)
+            if key=='pos':
+                new[:,:3]=np.rint(xyz*8192)
+                new[:,3]=253
+            if key=='nrm': new[:,:3]=np.rint(norm*127)
+            if key=='bone': new[:,0]=h['bones'].index('head')
+            if key=='wgt': new[:,0]=255
+            a=np.concatenate((a,new.ravel()))
+        parts[key]=a
+    out=bytearray()
+    for key,arr in parts.items():
+        out+=bytes(-len(out)%4)
+        h['arrays'][key]=[len(out),h['arrays'][key][1],arr.size]
+        out+=arr.tobytes()
+    meta=json.dumps(h,separators=(',',':')).encode()
+    meta+=b' '*(-len(meta)%4)
+    return struct.pack('<I',len(meta))+meta+out,np.pad(data,((0,n),(0,0)))
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+sheet=bpy.data.images.load(str(ROOT/'portraits.webp'))
+assert tuple(sheet.size)==(1774,887)
+for index,(name,cx,cy,eye,depth,width,chin) in enumerate(CAST):
+    raw=unpack(name)
+    start=4+struct.unpack_from('<I',raw)[0]
+    h=json.loads(raw[4:start])
+    def array(key,fmt,n):
+        o,_,count=h['arrays'][key]
+        return np.frombuffer(raw,fmt,count,start+o).reshape((-1,n))
+    P=array('pos','<i2',4)
+    T=array('uv','<u2',2)/65535
+    faces=array('idx','<u2',3)[:h['lods'][0]//3]
+    # Convert the y-up game model to Blender, keeping vertex IDs for skinning.
+    mesh=bpy.data.meshes.new(name)
+    mesh.from_pydata((P[:,[0,2,1]]*[1,-1,1]/8192).tolist(),[],faces.tolist())
+    mesh.update()
+    ob=bpy.data.objects.new(name,mesh)
+    bpy.context.collection.objects.link(ob)
+    ob.location=(index*.67,0,0)
+    uv=mesh.uv_layers.new(name='Base')
+    face=mesh.uv_layers.new(name='Portrait')
+    mask=mesh.attributes.new('Projection','FLOAT','POINT')
+    data=np.zeros((len(P),4),dtype='<u2')
+    for v in mesh.vertices:
+        i=v.index
+        x,y,z=np.array(v.co)*1000
+        down=eye-z
+        # Limit the projection to the face, preserving hair, ears, scarf and neck.
+        if P[i,3]!=0 or y<depth-55 or abs(x)>90 or not -115<down<139: continue
+        if T[i,0]>.6667 and T[i,1]<.5: continue
+        fall=smooth(depth-52,depth-10,y)*smooth(81,52,abs(x))*smooth(-96,-44,down)*smooth(124,92,down)
+        if not fall: continue
+        # Widen/narrow cheeks and lower jaw independently of the eye sockets.
+        jaw=smooth(39,81,down)*fall
+        v.co.x*=1+width*fall*math.exp(-((down-52)/44)**2)
+        v.co.y+=chin*.001*jaw
+        P[i,:3]=np.rint(np.array(v.co)[[0,2,1]]*[8192,8192,-8192])
+        # Wrap across the cheekbones. Keep the existing eyeballs and brow geometry.
+        scale=1.74 if index not in (1,2,4) else 1.83
+        u=(cx-x*scale*(1+.085*(x/63)**2))/1774
+        vtex=(cy+down*scale)/887
+        data[i]=np.rint(np.clip([u,vtex,fall,jaw],0,1)*65535)
+        mask.data[i].value=fall
+    for loop in mesh.loops:
+        i=loop.vertex_index
+        uv.data[loop.index].uv=(T[i,0],1-T[i,1])
+        face.data[loop.index].uv=(data[i,0]/65535,1-data[i,1]/65535)
+    mesh.update()
+    ob.data.polygons.foreach_set('use_smooth',np.ones(len(mesh.polygons),dtype=bool))
+    mat=bpy.data.materials.new(name)
+    mat.use_nodes=True
+    nodes=mat.node_tree.nodes
+    wire=mat.node_tree.links.new
+    mix=nodes.new('ShaderNodeMixRGB')
+    weight=nodes.new('ShaderNodeAttribute')
+    weight.attribute_name='Projection'
+    wire(weight.outputs['Fac'],mix.inputs[0])
+    for n,image in enumerate([bpy.data.images.load(str(ROOT/(name+'.webp'))),sheet]):
+        tex=nodes.new('ShaderNodeTexImage')
+        tex.image=image
+        coord=nodes.new('ShaderNodeUVMap')
+        coord.uv_map=['Base','Portrait'][n]
+        wire(coord.outputs['UV'],tex.inputs['Vector'])
+        wire(tex.outputs['Color'],mix.inputs[n+1])
+    wire(mix.outputs[0],nodes.get('Principled BSDF').inputs['Base Color'])
+    mesh.materials.append(mat)
+    # Store a single compressed stream. All attributes and original LOD indices
+    # retain their ordering, including the cloth simulation's vertex references.
+    if name in ('khadija','driss'):
+        raw,data=pack_glasses(raw,h,start,data,eye,depth)
+    cloth=unpack(name+'-cloth')
+    blob=struct.pack('<III',len(raw),data.nbytes,len(cloth))+raw+data.tobytes()+cloth
+    (ROOT/(name+'.bin')).write_bytes(gzip.compress(blob,compresslevel=7,mtime=0))
+    print(name,len(P),np.count_nonzero(data[:,2]))
+if '--' in sys.argv:
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=str(Path(sys.argv[sys.argv.index('--')+1]).resolve()),compress=True)

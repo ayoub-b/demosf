@@ -92,6 +92,7 @@ export class Conversations {
     const yaw = life.listenerYaw ?? bike.yaw;
     sound.utter(order ? 'shops' : 'neighbours', start, duration, person, (x*Math.cos(yaw)+z*Math.sin(yaw))/Math.max(3,d), d/24);
     person.talking = duration;
+    people[1-turn%2].listener=duration+.26;
     play.bubble(person, ar, set.lang === 'ar' ? '' : set.lang === 'fr' ? fr : en, duration + .45);
     this.next = now + duration + .16 + Math.random() * .16;
     if (++this.scene.turn === lines.length) {

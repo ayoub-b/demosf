@@ -123,6 +123,14 @@ The shop exchanges in `src/orders.js` add 24 edited takes from the same six fict
 
 Run `node scripts/check-streets.mjs` for traffic, gears, shopper movement and dialogue checks. Run `node scripts/check.mjs screenshots audio shops streetVisit frontages` with Playwright for the audio, phone and street view checks. Set `CHROMIUM_PATH` to use a local Chromium executable.
 
+## People and performance
+
+Eight fictional portraits generated with OpenAI's image model are fitted to the 3D MakeHuman cast. Blender reshapes cheeks and jaws, maps the portrait texture to the face and builds glasses for Khadija and Driss. The game uses expressions, blinking and small nods for nearby people. The original character meshes remain a fallback for browsers without gzip stream decoding.
+
+Rebuild the eight compressed character files from the repository root with `blender -b -t 3 --python-exit-code 1 -P scripts/blender/portraits.py`. Append `-- /path/to/cast.blend` for the editable mesh and projection study. Clothing colours, rig playback and lighting run in the browser.
+
+Use `node scripts/check.mjs screenshots cast` to see the characters through the game's renderer. For a moving touch-viewport smoke test, run `MOVING_STREET=1 node scripts/check.mjs '' district`. It samples completed renders on the way from the shops to Marché Central. Software rendering timings describe the test computer. For sustained performance on a phone, use the riding report from the menu.
+
 ## Credits
 
 - Map data © OpenStreetMap contributors ([ODbL](https://www.openstreetmap.org/copyright)) and Overture Maps Foundation.

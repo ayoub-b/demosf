@@ -5,11 +5,55 @@ const POSES = 9 // stand, wave 1-2, stand, talk 4-5, sit 6, drink 7, phone 8; ma
 import { bitmap } from './surface.js'
 import { grab } from './kit.js'
 const at = f => new URL('../assets/people/' + f, import.meta.url).href
-const unpack = j => { const s = atob(j.base64), u = new Uint8Array(s.length); for (let i = 0; i < u.length; i++) u[i] = s.charCodeAt(i); const n = new DataView(u.buffer).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(u.buffer, 4, n))), A = {}, T = { Int16Array, Int8Array, Uint16Array, Uint8Array, Float32Array }; for (const [k, [o, t, c]] of Object.entries(head.arrays)) A[k] = new T[t](u.buffer, 4 + n + o, c); return [head, A] }
+const types={ Int16Array, Int8Array, Uint16Array, Uint8Array, Float32Array }
+function unpack(buf) {
+  const n = new DataView(buf).getUint32(0, true)
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,n))), arrays={}
+  for (const [k,[o,t,c]] of Object.entries(head.arrays)) arrays[k]=new types[t](buf,4+n+o,c)
+  return [head,arrays]
+}
+async function legacy(file) {
+  const {base64}=await (await grab(at(file+'.json'))).json()
+  const s=atob(base64), data=new Uint8Array(s.length)
+  for(let i=0;i<s.length;i++) data[i]=s.charCodeAt(i)
+  return data.buffer
+}
+let portraits
+async function portraitMap() {
+  const t=new THREE.Texture(await bitmap('people/portraits.webp',false))
+  t.colorSpace=THREE.SRGBColorSpace
+  t.flipY=false
+  t.needsUpdate=true
+  return t
+}
+async function body(name) {
+  if(name!=='rider' && typeof DecompressionStream!=='undefined') {
+    try {
+      const [r,atlas]=await Promise.all([grab(at(name+'.bin'),1),portraits ||= portraitMap()])
+      const buf=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+      const [mesh,face,cloth]=new Uint32Array(buf,0,3), o=12+mesh
+      if(o+face+cloth!==buf.byteLength) throw Error('Incomplete character '+name)
+      return {buf:buf.slice(12,o),projection:new Uint16Array(buf.slice(o,o+face)),atlas,cloth:buf.slice(o+face)}
+    } catch (e) { console.warn('Using original character',name,e) }
+  }
+  return {buf:await legacy(name)}
+}
 /** Clothes simulated in Blender (scripts/blender/cloth.py): for every step of a cycle, how far each point strays from where the bones alone would put it. */
-export async function loadCloth(name) {
-  const [head, A] = unpack(await grab(at(name + '-cloth.json')).then(r => r.json())), W = 1024, n = A.stray.length / 3 / head.steps, rows = 7, d = new Uint8Array(W * rows * head.steps * 2 * 4)
-  for (let s = 0; s < head.steps; s++) for (let i = 0; i < n; i++) for (const [k, a] of [[0, A.stray], [1, A.dir]]) { const o = (((s * 2 + k) * rows + Math.floor(i / W)) * W + i % W) * 4, q = (s * n + i) * 3; for (let c = 0; c < 3; c++) d[o + c] = a[q + c] + 128 }
+export async function loadCloth(name,packed) {
+  const [head, A] = unpack(packed || await legacy(name+'-cloth')), W = 1024, n = A.stray.length / 3 / head.steps, rows = Math.ceil(n/W), d = new Uint8Array(W * rows * head.steps * 2 * 4)
+  // Copy directly into the two texture planes. Avoid allocating pairs for
+  // every cloth vertex, and release the packed displacement data afterwards.
+  for(let step=0;step<head.steps;step++) for(let layer=0;layer<2;layer++) {
+    const src=layer?A.dir:A.stray
+    let j=(step*2+layer)*rows*W*4
+    for(let i=step*n*3,end=i+n*3;i<end;i+=3,j+=4) {
+      d[j]=src[i]+128
+      d[j+1]=src[i+1]+128
+      d[j+2]=src[i+2]+128
+    }
+  }
+  delete A.stray
+  delete A.dir
   const t = new THREE.DataTexture(d, W, rows * head.steps * 2); t.needsUpdate = true; return { ...head, ...A, tex: t, rows, n }
 }
 /** Shader lines that read it. phase: GLSL for the place in the cycle, 0 to 1; amount: how much of it shows. */
@@ -17,18 +61,24 @@ export const clothGLSL = (c, phase, amount = '1.') => `{int ci=int(aRef),cc=ci%1
   vec3 cd=mix(texelFetch(tCloth,ivec2(cc,c0*${c.rows * 2}+cr),0).xyz,texelFetch(tCloth,ivec2(cc,c1*${c.rows * 2}+cr),0).xyz,ck),cn=mix(texelFetch(tCloth,ivec2(cc,c0*${c.rows * 2}+${c.rows}+cr),0).xyz,texelFetch(tCloth,ivec2(cc,c1*${c.rows * 2}+${c.rows}+cr),0).xyz,ck);
   strayed=(cd*255.-128.)*uLim*(${amount});facing=normalize(cn*255.-128.);}`
 export async function loadPerson(name) {
-  const [buf, map] = await Promise.all([grab(at(name + '.json')).then(r => r.json()).then(j => { const s = atob(j.base64), u = new Uint8Array(s.length); for (let i = 0; i < u.length; i++) u[i] = s.charCodeAt(i); return u.buffer }), bitmap('people/' + name + '.webp', false).then(b => { const t = new THREE.Texture(b); t.needsUpdate = true; if (b.close) t.onUpdate = () => { b.close(); t.onUpdate = null }; return t })])
+  const [{buf,projection,atlas,cloth}, map] = await Promise.all([body(name), bitmap('people/' + name + '.webp', false).then(b => { const t = new THREE.Texture(b); t.needsUpdate = true; if (b.close) t.onUpdate = () => { b.close(); t.onUpdate = null }; return t })])
   map.colorSpace = THREE.SRGBColorSpace; map.flipY = false; map.anisotropy = 4
-  const n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), A = {}
-  const T = { Int16Array, Int8Array, Uint16Array, Uint8Array, Float32Array }
-  for (const [k, [o, t, c]] of Object.entries(head.arrays)) A[k] = new T[t](buf, 4 + n + o, c)
+  const [head,A]=unpack(buf)
   // the fourth number of each position is how much the person's own cloth colour shows
   const V = A.pos.length / 4, pos = new Float32Array(V * 3), tint = new Float32Array(V)
   for (let i = 0; i < V; i++) { for (let a = 0; a < 3; a++) pos[i * 3 + a] = A.pos[i * 4 + a] / 8192; tint[i] = A.pos[i * 4 + 3] / 255 }
   const attrs = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(A.nrm, 4, true), uv: new THREE.BufferAttribute(A.uv, 2, true), aTint: new THREE.BufferAttribute(tint, 1), skinIndex: new THREE.BufferAttribute(A.bone, 4), skinWeight: new THREE.BufferAttribute(A.wgt, 4, true) }
-  const wear = await loadCloth(name).catch(() => null); if (wear?.ids) { const ref = new Float32Array(V).fill(-1); wear.ids.forEach((v, i) => { ref[v] = i }); attrs.aRef = new THREE.BufferAttribute(ref, 1) }
+  if(projection) attrs.aPortrait=new THREE.BufferAttribute(projection,4,true)
+  // The rider has a separate clothing mesh, loaded once by boot().
+  const wear = name==='rider' ? null : await loadCloth(name,cloth).catch(() => null)
+  if (wear?.ids) {
+    const ref=new Int16Array(V).fill(-1)
+    wear.ids.forEach((v,i)=>{ref[v]=i})
+    attrs.aRef=new THREE.BufferAttribute(ref,1)
+    delete wear.ids
+  }
   let o = 0; const lods = head.lods.map(c => { const g = new THREE.BufferGeometry(); for (const k in attrs) g.setAttribute(k, attrs[k]); g.setIndex(new THREE.BufferAttribute(A.idx.subarray(o, o += c), 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .9, 0), 1.3); return g })
-  return { ...head, map, lods, wear: wear?.ids && wear, anim: A.anim }
+  return { ...head, atlas, map, lods, wear, anim: A.anim }
 }
 
 /** Seated with both hands on the bars of a moped: the seated pose with its arms laid anew. wrist: where the right one goes. */
@@ -51,6 +101,7 @@ float bands(float x,float duty){float f=min(fwidth(x)*1.5,1.);return mix(smooths
 vec3 fabric(){
   vec3 k=vCloth.rgb,p=vRest;float h=fract(dot(k,vec3(17.3,31.7,53.1))+.13),g=h1(h+.37),code=vCloth.a,a=atan(p.x,-p.z),lu=dot(k,vec3(.3,.5,.2));
   float near=1.-smoothstep(.0012,.0035,fwidth(p.y)+fwidth(p.x)),wv=(sin(p.y*2600.)*sin((p.x+p.z)*2600.))*.05*near;
+  if(code==253.)return vec3(.047,.021,.015);
   if(code<60.){ // shirts: plain, striped, a band across the chest, printed
     if(g<.16)k=mix(k,vec3(.72,.70,.66),bands(p.y*22.,.42)*.85);else if(g<.26)k=mix(k,vec3(.02,.022,.03),step(1.22,p.y)*step(p.y,1.32)*.9);else if(g<.46)k*=.75+.5*bands(p.x*42.,.5)*bands(p.y*42.,.5);
     k*=1.-.35*line(p.x,.0012)*step(p.z,0.)*step(.75,g);
@@ -66,6 +117,22 @@ vec3 fabric(){
   return k*(1.+wv)*(.94+.10*sin(p.y*7.+p.x*5.+g*20.)*.5);
 }
 `
+// Second UVs are fitted in Blender. Fade into the original temple, ear and
+// neck textures. Use a short eyelid closure and preserve cloth and hair alpha.
+const portraitFragment = `
+if(vFace.z>.01) {
+  vec2 rel=(vFace.xy-uEyes)*vec2(1774.,887.);
+  float lid=(1.-smoothstep(8.,20.,abs(rel.y)))*(1.-smoothstep(18.,36.,abs(abs(rel.x)-53.)));
+  vec2 coord=vFace.xy-vec2(0.,.022*lid*vClose);
+  vec3 skin=texture2D(tPortrait,coord).rgb*uComplexion;
+  float lip=(1.-smoothstep(1.,6.,abs(rel.y-119.)))*(1.-smoothstep(16.,44.,abs(rel.x)));
+  skin*=1.-lip*vSpeak*.76;
+  diffuseColor.rgb=mix(diffuseColor.rgb,skin,.85*smoothstep(.03,.93,vFace.z));
+}`
+const centres={karim:[227,175],khadija:[664,177],nadia:[1117,184],youssef:[1560,175],
+  salma:[233,618],driss:[672,614],imane:[1114,625],hassan:[1570,608]}
+const varyingFace='varying vec3 vFace;varying float vClose,vSpeak;'
+
 /** A crowd that shares one body: every copy walks at its own point of the cycle. */
 export class Crowd {
   constructor(p, max) {
@@ -88,22 +155,81 @@ export class Crowd {
     }
     const tex = new THREE.DataTexture(data, B * 3, rows*2, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true
     this.meshes = p.lods.map((g0, l) => {
-      const wear = p.wear && l < 2, g = g0.clone(); g.boundingSphere = g0.boundingSphere; const w = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4), c = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3); w.setUsage(THREE.DynamicDrawUsage); c.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aWalk', w); g.setAttribute('aCloth', c)
+      // Every LOD references the same vertex arrays. Only indices and instances differ.
+      const close = p.atlas && l < 2
+      const wear = p.wear && l < 2, g = g0; const w = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4), c = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3); w.setUsage(THREE.DynamicDrawUsage); c.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aWalk', w); g.setAttribute('aCloth', c)
+      const act=close && new THREE.InstancedBufferAttribute(new Float32Array(max*3),3)
+      if(act) { act.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aAct',act) }
       const mk = depth => { const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: p.map, alphaTest: .4 }) : new THREE.MeshStandardMaterial({ map: p.map, roughness: .82, alphaTest: .4, side: THREE.DoubleSide })
         m.onBeforeCompile = s => { s.uniforms.tBones = { value: tex }; if (wear) { s.uniforms.tCloth = { value: p.wear.tex }; s.uniforms.uLim = { value: p.wear.lim / 127 } }
-          s.vertexShader = `uniform sampler2D tBones;attribute vec4 aWalk;attribute vec3 aCloth;attribute float aTint;attribute vec4 skinIndex,skinWeight;flat varying vec4 vCloth;varying vec3 vRest;${wear ? 'uniform sampler2D tCloth;uniform float uLim;attribute float aRef;' : ''}vec3 strayed,facing;
+          if(close) {
+            const centre=centres[p.name]
+            s.uniforms.tPortrait={value:p.atlas}
+            const tone={youssef:[.54,.46,.42],imane:[.88,.84,.83],nadia:[.92,.88,.86]}[p.name]
+            s.uniforms.uComplexion={value:new THREE.Vector3(...(tone||[1,1,1]))}
+            s.uniforms.uEyes={value:new THREE.Vector2(centre[0]/1774,centre[1]/887)}
+            s.fragmentShader=varyingFace+'uniform sampler2D tPortrait;uniform vec3 uComplexion;uniform vec2 uEyes;\n'+s.fragmentShader
+          }
+          s.vertexShader = (close?varyingFace+'attribute vec4 aPortrait;attribute vec3 aAct;':'')+`uniform sampler2D tBones;attribute vec4 aWalk;attribute vec3 aCloth;attribute float aTint;attribute vec4 skinIndex,skinWeight;flat varying vec4 vCloth;varying vec3 vRest;${wear ? 'uniform sampler2D tCloth;uniform float uLim;attribute float aRef;' : ''}vec3 strayed,facing;
 mat4 bone(float i,int f){f+=int(aWalk.w);int x=int(i)*3;vec4 a=texelFetch(tBones,ivec2(x,f),0),b=texelFetch(tBones,ivec2(x+1,f),0),c=texelFetch(tBones,ivec2(x+2,f),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}
-mat4 pose(int f){return bone(skinIndex.x,f)*skinWeight.x+bone(skinIndex.y,f)*skinWeight.y+bone(skinIndex.z,f)*skinWeight.z+bone(skinIndex.w,f)*skinWeight.w;}\n` + s.vertexShader
-          const sk = `float N=${p.frames}.;float ff=fract(aWalk.x)*N;int f0=int(ff);mat4 S=pose(f0)*(1.-fract(ff))+pose(int(mod(float(f0+1),N)))*fract(ff);S=S*(1.-aWalk.y)+(pose(int(N)+int(aWalk.z))*(1.-fract(aWalk.z))+pose(int(N)+int(ceil(aWalk.z)))*fract(aWalk.z))*aWalk.y;strayed=vec3(0.);facing=vec3(0.);${wear ? `if(aRef>-.5&&aWalk.y<.99)${clothGLSL(p.wear, 'aWalk.x', '1.-aWalk.y')}` : ''}`
+mat4 pose(int f){mat4 m=bone(skinIndex.x,f)*skinWeight.x;
+if(skinWeight.y>0.)m+=bone(skinIndex.y,f)*skinWeight.y;
+if(skinWeight.z>0.)m+=bone(skinIndex.z,f)*skinWeight.z;
+if(skinWeight.w>0.)m+=bone(skinIndex.w,f)*skinWeight.w;
+return m;}\n` + s.vertexShader
+          let sk = `float N=${p.frames}.;bool walking=aWalk.y<.5;
+float ff=walking?fract(aWalk.x)*N:N+aWalk.z;
+int f0=int(ff), f1=walking?(f0+1)%int(N):int(ceil(ff));
+mat4 S=pose(f0);
+if(fract(ff)>.001)S=S*(1.-fract(ff))+pose(f1)*fract(ff);
+// Blend only during the short step into and out of a standing pose.
+if(aWalk.y>0. && aWalk.y<1.) {
+  float alt=walking?N+aWalk.z:fract(aWalk.x)*N;
+  int i=int(alt),j=walking?int(ceil(alt)):(i+1)%int(N);
+  mat4 other=pose(i)*(1.-fract(alt))+pose(j)*fract(alt);
+  float k=walking?aWalk.y:1.-aWalk.y;
+  S=S*(1.-k)+other*k;
+}
+strayed=vec3(0.);facing=vec3(0.);${wear ? `if(aRef>-.5&&aWalk.y<.99)${clothGLSL(p.wear, 'aWalk.x', '1.-aWalk.y')}` : ''}`
+          if(close) sk+=`
+vFace=aPortrait.xyz;vSpeak=aAct.x;vClose=aAct.y;
+strayed.y-=aPortrait.w*.006*vSpeak;
+float nod=aAct.z*smoothstep(${p.joints[4][1]-.12},${p.joints[4][1]},position.y);
+strayed.y+=nod*(position.z-${'('+p.joints[4][2]+')'});
+strayed.z-=nod*(position.y-${p.joints[4][1]});`
           s.vertexShader = depth ? s.vertexShader.replace('#include <begin_vertex>', sk + 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;') : s.vertexShader.replace('#include <beginnormal_vertex>', sk + 'vec3 objectNormal=mat3(S)*(dot(facing,facing)>.1?mix(normal,facing,1.-aWalk.y):normal);').replace('#include <begin_vertex>', 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;vCloth=vec4(aCloth,floor(aTint*255.+.5));vRest=position;')
-          if (!depth) s.fragmentShader = FABRIC + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nif(vCloth.a>20.)diffuseColor=vec4(fabric(),1.);').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vCloth.a>20.?.93:vMapUv.x<.66?.52:vMapUv.y>.5&&vMapUv.x<.84?.42:.6;') }
-        m.customProgramCacheKey = () => 'crowd' + (depth ? 1 : 0) + (wear ? p.wear.steps : ''); return m }
-      const m = new THREE.InstancedMesh(g, mk(false), max); m.customDepthMaterial = mk(true); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = l < 2; m.receiveShadow = l === 0; m.renderOrder = 12; m.count = 0; m.userData = { w, c }; return m })
+          if (!depth) s.fragmentShader = FABRIC + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nif(vCloth.a>20.)diffuseColor=vec4(fabric(),1.);'+(close?portraitFragment:'')).replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vCloth.a>20.?.93:vMapUv.x<.66?.52:vMapUv.y>.5&&vMapUv.x<.84?.42:.6;') }
+        m.customProgramCacheKey = () => 'crowd' + (depth ? 1 : 0) + (wear ? p.wear.steps+'x'+p.wear.rows : '')+(close?'face':''); return m }
+      const m = new THREE.InstancedMesh(g, mk(false), max); m.customDepthMaterial = mk(true); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = l < 2; m.receiveShadow = l === 0; m.renderOrder = 12; m.count = 0; m.userData = { w, c, act }; return m })
   }
   begin() { for (const m of this.meshes) m.count = 0 }
   /** still: 0 walks, 1 holds `pose` (see build_people.py; fractions blend two neighbours) */
-  add(lod, matrix, phase, still, cloth, pose = 0, umbrella = false) { const m = this.meshes[Math.min(lod, this.meshes.length - 1)], i = m.count; if (i >= m.instanceMatrix.count) return; m.setMatrixAt(i, matrix); m.userData.w.setXYZW(i, phase, still, pose, umbrella ? this.rainOffset : 0); m.userData.c.setXYZ(i, cloth.r, cloth.g, cloth.b); m.count++ }
-  end() { for (const m of this.meshes) { m.visible = m.count > 0; if (m.count) { for (const a of [m.instanceMatrix, m.userData.w, m.userData.c]) {
+  add(lod, matrix, phase, still, cloth, pose = 0, umbrella = false, actor, time) { const m = this.meshes[Math.min(lod, this.meshes.length - 1)], i = m.count; if (i >= m.instanceMatrix.count) return; m.setMatrixAt(i, matrix)
+    if(lod<2 && actor.shop) {
+      const dt=time-actor.poseTime
+      actor.poseTime=time
+      if(!(dt>=0 && dt<.3)) {actor.plant=still;actor.hold=pose}
+      else {
+        actor.plant+=Math.max(-dt*5.5,Math.min(dt*5.5,still-actor.plant))
+        if(still) actor.hold+=(pose-actor.hold)*Math.min(1,dt*12)
+      }
+      still=actor.plant
+      pose=actor.hold
+    }
+    m.userData.w.setXYZW(i,phase,still,pose,umbrella?this.rainOffset:0)
+    m.userData.c.setXYZ(i,cloth.r,cloth.g,cloth.b)
+    if(m.userData.act) {
+      const seed=actor.size*145+(actor.who||0)*2.7
+      const speaking=actor.talking>0
+      const listening=actor.listener>0
+      const jaw=speaking ? Math.min(1,actor.talking*7)*(.48+.32*Math.sin(time*29+seed)+.19*Math.sin(time*17)) : 0
+      const blink=Math.max(0,1-Math.abs((time+seed)%(3.4+actor.size)-.12)/.095)
+      const nod=(speaking?.048:listening?.061:.014)*Math.sin(time*(listening?6:3.1)+seed)
+      m.userData.act.setXYZ(i,jaw,blink,nod)
+    }
+    m.count++ }
+  end() { for (const m of this.meshes) { m.visible = m.count > 0; if (m.count) { for (const a of [m.instanceMatrix, m.userData.w, m.userData.c, m.userData.act]) {
+      if(!a)continue;
       a.clearUpdateRanges();
       a.addUpdateRange(0, a.itemSize * m.count);
       a.needsUpdate = true;
