@@ -103,6 +103,15 @@ export class Soundscape {
         console.warn('Street audio unavailable:', name, error);
       }
     };
+    // Keep at most one short conversation per active pair. The browser
+    // can cache the compressed file without pinning a full cast in RAM.
+    this.exchange=async topic=>{
+      try {
+        const response=await fetch(new URL('../assets/audio/casa/'+topic+'.mp3',import.meta.url));
+        if(response.ok) return await dialogue.decodeAudioData(await response.arrayBuffer());
+      } catch { /* Leave the other nearby exchanges available offline. */ }
+      return null;
+    };
     this.locations=new Locations(this,name=>loadOne(name,true));
     this.loadRain = () => this.rainReady ??= this.ready.then(() => loadOne('showers'));
     const worker = async () => { while (queue.length) await loadOne(queue.shift()); };
@@ -125,9 +134,9 @@ export class Soundscape {
     return { source, startTime, offset, output: pan, gain: level.gain, cutoff: filter.frequency, pan: pan.pan, rate: source.playbackRate };
   }
 
-  play(name, start, duration, volume, pan, far, rate = 1, spatial = null) {
+  play(name, start, duration, volume, pan, far, rate = 1, spatial = null, clip = null) {
     const source = this.c.createBufferSource();
-    source.buffer = this.buffers[name];
+    source.buffer = clip || this.buffers[name];
     source.playbackRate.value = rate;
     if (spatial) source.onended = () => {
       if (spatial.person?.mouth===spatial.motion && spatial.person) spatial.person.mouth=null;
@@ -187,8 +196,8 @@ export class Soundscape {
     this.utter('voices', start, duration, person, pan, far);
   }
 
-  utter(name, start, duration, person, pan, far, behind = false) {
-    const ambient = name === 'neighbours' || name === 'shops' || name==='stall' || name==='friends';
+  utter(name, start, duration, person, pan, far, behind = false, clip = null) {
+    const ambient = name === 'local' || name === 'neighbours' || name === 'shops' || name==='stall' || name==='friends';
     if (!behind) this.nextVoice = this.c.currentTime + duration + (ambient ? .12 : .25);
     if (!ambient) this.audio.duck(duration + .35);
     const input=this.c.createBiquadFilter(),level=this.c.createGain();
@@ -206,7 +215,7 @@ export class Soundscape {
     this.speakers.add(voice);
     if(behind) this.background=voice;
     else this.voice=voice;
-    this.play(name, start, duration, 1, pan, far, 1, voice);
+    this.play(name, start, duration, 1, pan, far, 1, voice, clip);
   }
 
   contact(event,city,rider,yaw) {

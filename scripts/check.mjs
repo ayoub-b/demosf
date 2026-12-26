@@ -1001,6 +1001,8 @@ if(only.includes('listen')) jobs.listen=async()=>{
       dialogue.push(lines[i][2]);
     };
     const group=Object.assign([{X:750.4,Z:116,f:true,here:true},{X:751.5,Z:115,f:true,here:true}],{distance:3});
+    // Fix the opening exchange for the reference mix.
+    s.exchange=null;
     const chat=new Conversations(), scene={
       h:{audio,set:{lang:'en'},G:{life:{pairs:[group]},bike:rider,sky:{hour:16}}},
       bubble:(q,ar)=>dialogue.push(ar)
@@ -1368,6 +1370,71 @@ if (only.includes('benchmark')) jobs.benchmark = async () => {
   const report = JSON.parse(await readFile(await file.path(), 'utf8'));
   ok('local frame report includes moving samples without position or trace', report.frames>0 &&
     report.scenes.night.frames>0 && report.width>0 && !('trace' in report) && !('x' in report));
+  await p.close();
+};
+if(only.includes('talkCity')) jobs.talkCity=async()=>{
+  const p=await browser.newPage();
+  await p.goto(url+'src/audio.js');
+  const r=await p.evaluate(async()=>{
+    const {Audio}=await import('./audio.js'), {localTalk}=await import('./local-talk.js');
+    const {Conversations}=await import('./conversations.js');
+    const c=new OfflineAudioContext(2,24000*6,24000),audio=new Audio();
+    audio.build(c);
+    const s=audio.street;
+    await s.ready;
+    let valid=0,bytes=0;
+    for(const [name,roles,cues] of localTalk) {
+      const buf=await s.exchange(name);
+      if(!buf || Math.abs(buf.duration-cues[1][0]-cues[1][1])>.06)throw Error(name);
+      bytes=Math.max(bytes,buf.length*4*buf.numberOfChannels);
+      for(const [time,length,ar,en,fr] of cues) {
+        const samples=buf.getChannelData(0).subarray(time*buf.sampleRate,(time+length)*buf.sampleRate);
+        if(ar&&en&&fr&&samples.some(v=>Math.abs(v)>.04))valid++;
+      }
+    }
+    const pair=Object.assign([{X:2,Z:0,f:true,here:true},{X:3,Z:0,f:true,here:true}],{distance:2});
+    const scene={h:{audio,set:{lang:'fr'},G:{bike:{x:0,z:0,yaw:0},sky:{hour:16},life:{pairs:[pair]}}},bubble(){}};
+    const chat=new Conversations();
+    chat.recent.set('yassine',50);
+    chat.update(scene);
+    const start=performance.now();
+    while(!chat.scene?.clip && performance.now()-start<3000)await new Promise(r=>setTimeout(r,20));
+    const checks=[];
+    for(const when of [.5,3.8])checks.push(c.suspend(when).then(()=>{
+      chat.update(scene);
+      const n=s.voice?.person;
+      checks.push(pair.indexOf(n));
+      return c.resume();
+    }));
+    const mix=await c.startRendering();
+    return {valid,bytes,turns:checks.slice(2),heard:mix.getChannelData(1).some(v=>Math.abs(v)>.005)};
+  });
+  ok('44 voiced lines, trilingual cues and two speakers using a streamed scene',r.valid===44 && r.turns.join()==='0,1' && r.heard && r.bytes<400000,JSON.stringify(r));
+  await p.close();
+};
+if(only.includes('courierVisit')) jobs.courierVisit=async()=>{
+  const p=await fast();
+  await p.click('[data-mode=ride]');
+  const r=await p.evaluate(async()=>{
+    const {G,act,step,draw}=ride;
+    act.jump('market');
+    act.hour(16);
+    for(let i=0;i<60;i++)step(.03,i*30);
+    const q=G.life.mopeds.filter(c=>c.delivery && !c.off).sort((a,b)=>Math.hypot(a.X-G.bike.x,a.Z-G.bike.z)-Math.hypot(b.X-G.bike.x,b.Z-G.bike.z))[0];
+    if(!q)return {};
+    const {X,Z,dx,dz}=q;
+    G.bike.x=X-dx*5;G.bike.z=Z-dz*5; G.bike.yaw=q.yaw;
+    step(.01,1800);
+    G.bike.group.visible=false;
+    G.cam.position.set(q.X-q.dx*3-q.dz*2,1.52,q.Z-q.dz*3+q.dx*2);
+    G.cam.lookAt(q.X,.94,q.Z);
+    G.life.sees(q.yaw,1.2);
+    G.life.update(.01,G.bike,1000,false,G.cam.position);
+    draw();
+    return {boxes:G.life.cargo.count,moving:q.v,active:G.life.mopeds.filter(c=>c.delivery&&!c.off).length};
+  });
+  ok('courier with insulated box in the market traffic',r.boxes>0 && r.active>0,JSON.stringify(r));
+  if(out)await p.screenshot({path:out+'/courier.png'});
   await p.close();
 };
 const names = only.length ? only : [...Object.keys(jobs), ...(out ? Object.keys(views) : [])], queue = names.filter(n => jobs[n]).map(n => jobs[n]), vs = names.filter(n => views[n]); if (vs.length) for (let k = 0; k < 2; k++) { const l = vs.filter((_, i) => i % 2 === k); if (l.length) queue.push(() => view(l)); }

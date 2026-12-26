@@ -1,3 +1,4 @@
+import { localTalk, relevance } from './local-talk.js';
 import { orders, orderFor } from './orders.js';
 
 // Neighbours talking to each other. Start and duration in neighbours.mp3.
@@ -87,6 +88,8 @@ export class Conversations {
       const tram = life.heard?.tram.d < 75;
       const cinema = Math.hypot(bike.x - 509, bike.z - 69) < 52;
       const sea = play.h.coast?.() < 105;
+      const context={market,tram,sea,hour:sky.hour,delivery:life.mopeds?.some(m=>
+        m.delivery && !m.off && Math.hypot(m.X-bike.x,m.Z-bike.z)<25)};
       let best = Infinity;
       for (const pair of life.pairs) {
         // Don't consume an arrival scene during the initial greeting cooldown.
@@ -101,6 +104,19 @@ export class Conversations {
             this.scene = {pair,people:pair,lines,topic,turn:0,order:true};
           }
           continue;
+        }
+        if(sound.exchange && !pair[0].cinema && !pair[0].stall) {
+          const cast=pair[0].f===pair[1].f ? pair[0].f?'ff':'mm' : 'fm';
+          for(const [topic,roles,cues] of localTalk) {
+            if(cast!==roles || this.recent.get(topic)>now || topic===pair.last) continue;
+            const bonus=relevance(topic,pair[0],context);
+            if(bonus==null) continue;
+            const score=pair.distance-6.5-bonus-Math.random()*3.1;
+            if(score>=best)continue;
+            best=score;
+            const people=cast==='fm' && !pair[0].f?[pair[1],pair[0]]:pair;
+            this.scene={pair,people,topic,cues,lines:[0,1],turn:0,bank:'local'};
+          }
         }
         for (const [topic, cast, lines,bank] of scripts) {
           if(bank && !sound.buffers[bank]) continue;
@@ -123,6 +139,13 @@ export class Conversations {
         }
       }
       if (!this.scene) return;
+      const chosen=this.scene;
+      if(chosen.cues) {
+        // Decode just the selected two lines. No promise starts sound on
+        // its own. Re-check positions, interruptions and range on the next tick.
+        chosen.deadline=now+2.5;
+        sound.exchange(chosen.topic).then(buffer=>{ chosen.clip=buffer; });
+      }
       this.scene.pair.until=now+90;
       // Break ties on the next visit to avoid repeating the same snippet.
       this.scene.pair.last=this.scene.topic;
@@ -137,11 +160,18 @@ export class Conversations {
     const person = people[turn % 2];
     const x = person.X - bike.x, z = person.Z - bike.z, d = Math.hypot(x,z);
     if (people.some(q=>!q.here) || d > 23 || (!this.behind && play.chat > 0) || (order && !people[0].served)) { this.scene = null; return; }
+    if(this.scene.cues && !this.scene.clip) {
+      if(now>this.scene.deadline || this.scene.clip===null) {
+        this.scene.pair.until=now+.25;
+        this.scene=null;
+      }
+      return;
+    }
     const fish=this.scene.topic==='sardines';
-    const [start, duration, ar, en, fr, pause] = (order ? orders : fish ? stall : bank ? friends : takes)[lines[turn]];
+    const [start, duration, ar, en, fr, pause] = (this.scene.cues || (order ? orders : fish ? stall : bank ? friends : takes))[lines[turn]];
     const yaw = life.listenerYaw ?? bike.yaw;
     this.scene.previous=person;
-    sound.utter(order ? 'shops' : fish ? 'stall' : bank || 'neighbours', start, duration, person, (x*Math.cos(yaw)+z*Math.sin(yaw))/Math.max(3,d), d/24, this.behind);
+    sound.utter(order ? 'shops' : fish ? 'stall' : bank || 'neighbours', start, duration, person, (x*Math.cos(yaw)+z*Math.sin(yaw))/Math.max(3,d), d/24, this.behind, this.scene.clip);
     person.talking = duration;
     const partner=people[1-turn%2];
     person.partner=partner;
@@ -150,6 +180,7 @@ export class Conversations {
     partner.listenFor=partner.listener;
     if(!this.behind) play.bubble(person, ar, set.lang === 'ar' ? '' : set.lang === 'fr' ? fr : en, duration + .45);
     this.next=now+duration+(pause!=null ? pause+Math.random()*.06 :
+      this.scene.cues ? (['late','keys','deny','basket','kickoff'].includes(this.scene.topic) ? -.17 : -.04+Math.random()*.18) :
       fish ? .045 : order ? .06+Math.random()*.19 : .12+Math.random()*.22);
     if (++this.scene.turn === lines.length) {
       if(!this.behind) play.chat = duration + 3;

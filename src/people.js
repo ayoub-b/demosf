@@ -1,5 +1,6 @@
 // People: real bodies (MakeHuman, CC0) with skin weights and a baked walking cycle.
 import * as THREE from 'three'
+import {plantFeet} from './body-language.js'
 
 const POSES = 9 // stand, wave 1-2, stand, talk 4-5, sit 6, drink 7, phone 8; made here from 6: ride 9
 import { PHONE, THRIFT } from './device.js'
@@ -196,6 +197,9 @@ export class Crowd {
     // the transition from an order at the counter to walking home.
     const hand=p.bones.indexOf('handR'), joint=p.joints[hand]
     const bake=(anim,offset)=>{
+      // Both the dry and umbrella variants use the same planted feet.
+      anim=anim.slice()
+      plantFeet(p,anim,p.stride*(offset?p.variant.leg:1))
       data.set(anim,offset*B*12)
       const wrist=new Float32Array((rows-1)*3)
       for(let f=0;f<rows-1;f++) {
@@ -298,6 +302,28 @@ vec2 head=position.xz+strayed.xz-uHead.xz;
 strayed.xz+=mat2(ct-1.,st,-st,ct-1.)*head;
 if(garment>251.5 && garment<252.5 && aIdentity.w<1.) strayed=uHead-position;`
           s.vertexShader = depth ? s.vertexShader.replace('#include <begin_vertex>', sk + 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;') : s.vertexShader.replace('#include <beginnormal_vertex>', sk + 'vec3 objectNormal=mat3(S)*(dot(facing,facing)>.1?mix(normal,facing,1.-aWalk.y):normal);').replace('#include <begin_vertex>', 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;vCloth=vec4(aCloth.rgb,floor(aTint*255.+.5));vRest=position;')
+          if(close) {
+            // Foreground actors can pivot at the waist without rotating their
+            // planted shoes. Local-space corrections keep depth and colour in sync.
+            s.vertexShader=s.vertexShader.replace('#include <project_vertex>', `
+float stance=floor(aWalk.x);
+if(stance>0.) {
+  float pivot=(stance-64.)/90.;
+  float t=pivot*smoothstep(.64,1.34,position.y);
+  float ca=cos(t), sa=sin(t);
+  transformed.xz=mat2(ca,sa,-sa,ca)*transformed.xz;
+}
+float shoes=floor(fract(aWalk.w)*65536.);
+if(shoes>0. && position.y<.85){
+  float side=sign(position.x);
+  float lift=floor(shoes/4096.)-8.;
+  vec2 stepOffset=vec2(mod(shoes,64.),mod(floor(shoes/64.),64.))-32.;
+  float weight=1.-smoothstep(.16,.85,position.y);
+  transformed.xz+=side*weight*stepOffset/96.;
+  transformed.y+=weight*max(0.,side*lift)*.008;
+}
+#include <project_vertex>`)
+          }
           if (!depth) s.fragmentShader = FABRIC + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nif(vCloth.a>20.)diffuseColor=vec4(fabric(),1.);'+(close?portraitFragment:'')).replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vCloth.a>20.?.93:vMapUv.x<.66?.52:vMapUv.y>.5&&vMapUv.x<.84?.42:.6;') }
         m.customProgramCacheKey = () => 'crowd' + (depth ? 1 : 0) + (wear ? p.wear.steps+'x'+p.wear.rows : '')+(close?'face':''); return m }
       const m = new THREE.InstancedMesh(g, mk(false), max); m.customDepthMaterial = mk(true); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = l < 2; m.receiveShadow = l === 0; m.renderOrder = 12; m.count = 0; m.userData = { w, c, act, identity }; return m })
@@ -318,7 +344,10 @@ if(garment>251.5 && garment<252.5 && aIdentity.w<1.) strayed=uHead-position;`
       pose=actor.hold
     }
     const offset=pose!==9 && this.alternate(actor)?this.rigOffset:0
-    m.userData.w.setXYZW(i,phase,still,pose,offset+(umbrella?this.rainOffset:0))
+    // Keep the vertex attribute count unchanged. Only the fractional gait
+    // phase and the integer animation row are read by the skinning shader.
+    const chest=lod<2 && !actor.carry && actor.chest ? 64+Math.round(Math.max(-.69,Math.min(.69,actor.chest))*90) : 0
+    m.userData.w.setXYZW(i,chest+phase%1,still,pose,offset+(umbrella?this.rainOffset:0)+(actor.shoes||0))
     m.userData.c.setXYZW(i,cloth.r,cloth.g,cloth.b,actor.look||0)
     if(m.userData.act) {
       const id=this.p.extras ? actor.face||0 : 0
@@ -332,16 +361,20 @@ if(garment>251.5 && garment<252.5 && aIdentity.w<1.) strayed=uHead-position;`
       const away=Math.min(1,beatAt*12,Math.max(0,((speaking?.47:.29)-beatAt)*12))
       const x=(actor.gaze||0)*(1-away)+away*(seed%2>1?-4:4)
       const jaw=speaking ? actor.mouth() : 0
-      const blink=Math.max(0,1-Math.abs((time+seed)%(3.4+actor.size)-.12)/.095)
-      const beat=listening ? Math.max(0,actor.listenFor-actor.listener-.33) : 0
-      const response=listening ? Math.max(0,1-Math.abs(beat-.35)*1.85) : 0
+      // Each listener acknowledges a phrase at their own pace. The nod
+      // starts after eye contact and releases before the next speaker.
+      const style=(seed*.718)%1
+      const blink=Math.max(0,1-Math.abs((time+seed)%(2.78+style*2.35)-.12)/.095)
+      const elapsed=listening ? (actor.listenFor??actor.listener)-actor.listener : 0
+      const beat=(elapsed-.21-.28*style)/(.41+.23*style)
+      const response=listening ? Math.max(0,1-Math.abs(beat-.6)*1.31) : 0
       const lift=Math.min(.91,.70*jaw+.49*response+(actor.notice>1.3?.24:0))
       const dt=time-actor.expressionAt
       actor.expression=dt>=0 && dt<.25 ? actor.expression+(lift-actor.expression)*Math.min(1,dt*10) : lift
       actor.expressionAt=time
       m.userData.identity.setXYZW(i,id,x,-away*1.9,(cap?1:0)+actor.expression)
-      const nod=.012*Math.sin(time*2.35+seed)+jaw*.046+
-        (beat>0 && beat<.55 ? .087*Math.sin(beat*11.42) : 0)
+      const nod=.012*Math.sin(time*(1.9+.68*style)+seed)+.035*(actor.syllable??jaw)+
+        (beat>0 && beat<1 ? (.06+.046*style)*Math.sin(beat*6.283)*Math.sin(beat*Math.PI) : 0)
       m.userData.act.setXYZW(i,jaw,blink,nod,actor.mouth?.width?.()||0)
     }
     m.count++ }

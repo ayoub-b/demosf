@@ -1,4 +1,7 @@
+import { rideDelivery, followDelivery, tramBlocked } from './couriers.js';
+import { bagColors, jackets, deliveryBox, bank } from './delivery-box.js';
 import { staffShops, errand, followExit } from './errands.js';
+import { converse, giveWay } from './body-language.js';
 import { contact } from './foley.js';
 import { obstructed } from './soundscape.js';
 import { signalSpeed, bendSpeed, crossingSpeed, pullAway } from './traffic.js';
@@ -62,6 +65,17 @@ export class Life {
     this.shiny = Object.values(this.fleet).flat().flatMap(m => m.material);
     const beam = new THREE.PlaneGeometry(4.6, 13).rotateX(-Math.PI / 2).translate(0, .06, -8.6); this.beam = add(beam, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uNight: this.headlamps }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 v;uniform float uNight;void main(){float a=(1.-v.y)*smoothstep(0.,.1,v.y)*(1.-abs(v.x*2.-1.));gl_FragColor=vec4(vec3(1.,.9,.68)*a*.6*uNight,1.);}' }), n.cars); this.beam.castShadow = false; this.beam.renderOrder = 12;
     this.mopeds = Array.from({ length: Math.round(n.cars / 4) }, (_, i) => ({ off: true, v: 0, half: .9, who: [0, 2, 4, 6][i % 4], ph: this.r(), size: 1, color: MOPEDS[i % MOPEDS.length] })); const mm = mopedMat(); this.mped = [0, 1].map(l => { const m = add(mopedShape(l), mm, this.mopeds.length + 1); m.setColorAt(0, MOPEDS[0]); return m; }); this.hat = add(helmet(), paint({ roughness: .28, side: THREE.DoubleSide }), this.mopeds.length + 1); this.hat.setColorAt(0, MOPEDS[0]);
+    this.cargo=add(...deliveryBox(), this.mopeds.length+1);
+    this.cargo.setColorAt(0,bagColors[1]);
+    this.mopeds.forEach((c,i)=>{
+      c.delivery=[1,0,2,0,0][i%5];
+      c.id=this.cars.length+i;
+      if(c.delivery) {
+        c.bold=i%3===0;
+        c.shirt=jackets[c.delivery];
+        c.color=c.delivery===1 ? jackets[1] : MOPEDS[0];
+      }
+    });
     const cloth = ['#cfc7b4', '#6d2f24', '#2f4a70', '#b08a34', '#4c6446', '#26282e', '#8c4656', '#e2dccf', '#59487a', '#9a5530', '#7f97a8', '#38605c', '#efece4', '#1a1b1e', '#a5382c', '#d2a679', '#e6e9ec', '#31543a'].map(c => new THREE.Color(c)); this.cast = []; this.N = 8; this.news = []; for (const p of cast) this.join(p);
     this.bags = add(paperBag(),paint(),36);
     this.bags.castShadow = false;
@@ -181,6 +195,12 @@ export class Life {
         break;
       }
     }
+    // Link both members even between voiced lines. Keep their idle gaze and
+    // side-step direction aware of the other person's actual position.
+    for(const people of cell.values()) for(const q of people) if(q.pair) {
+      q.companion=q.pair[1];
+      q.companion.companion=q;
+    }
     staffShops(c,put);
     let spot = null; for (let i = 0; i < 1500 && !spot; i++) { const x = -424 + (r() - .5) * 260, z = 640 + (r() - .5) * 300; if (c.clearance(x, z, 10) >= 10 && !c.nearestStreet(x, z, e => e.kind <= 4, 14)) spot = { x, z }; }
     if (spot) { this.pitch = { ...spot, b: { x: spot.x, z: spot.z, vx: 2, vz: 1, h: .11, vy: 0 }, team: Array.from({ length: 8 }, (_, i) => ({ X: spot.x + Math.cos(i * .785) * 6, Z: spot.z + Math.sin(i * .785) * 6, yaw: 0, who: [0, 3, 0, 7, 3, 0, 7, 3][i] % N, color: cloth[i % 2 ? 2 : 1], size: .84, ph: r(), v: 0, a: i })) }; const g = new Shape().ball(.11, { color: '#f4f2ec' }, 14); for (let i = 0; i < 8; i++) g.ball(.045, { at: [Math.sin(i * 2.4) * .078, .078 * Math.cos(i * 1.1), Math.cos(i * 2.4) * .078 * Math.sin(i * 1.1 + 1)], color: '#1b1b1b' }, 6); this.ball = new THREE.Mesh(g.build(), paint()); this.ball.castShadow = true; this.ball.renderOrder = 10; this.scene.add(this.ball); }
@@ -190,7 +210,7 @@ export class Life {
   unseen(x, z, d, near) { return d > near && this.sc !== undefined && x * this.sx + z * this.sz < d * this.sc - 3; }
   stride(q) {
     const p=(this.cast[q.who] || this.cast[+!!q.f]).p;
-    return p.stride*q.size*(p.variant && q.face%2===1 ? p.variant.leg : 1);
+    return p.stride*q.size*(1+(q.build||1))*.5*(p.variant && q.face%2===1 ? p.variant.leg : 1);
   }
   /** Draws one person; pose < 0 walks. */
   show(q, eye, yaw, pose, y = 0) { const de = Math.hypot(q.X - eye.x, q.Z - eye.z), k = this.fine || 1; const w = this.cast[q.who] || this.cast[+!!q.f]; if(de<11 && pose!==9) {
@@ -220,7 +240,9 @@ export class Life {
         y+1.27*q.size,q.Z+Math.sin(yaw)*x+Math.cos(yaw)*z,yaw,q.size*side,q.size,q.size);
       this.cover.setColorAt(i,q.umbrella);
     }
-    place(ONE, 0, q.X, y, q.Z, yaw, sx, q.size, sz); w.add(de < (k < 1 ? 5 : 11) * k ? 0 : de < 26 * k ? 1 : de < 50 * k ? 2 : 3, ONEM, q.ph, pose < 0 ? 0 : 1, q.color, Math.max(0, pose), covered, q, this.time.value); if (this.blobs < this.blob.instanceMatrix.count) place(this.blob.instanceMatrix.array, this.blobs++, q.X, 0, q.Z, yaw, q.sits ? 1.5 : 1); }
+    place(ONE, 0, q.X, y, q.Z, yaw, sx, q.size, sz);
+    if(pose===9 && q.delivery) bank(ONE,0,q.lean);
+    w.add(de < (k < 1 ? 5 : 11) * k ? 0 : de < 26 * k ? 1 : de < 50 * k ? 2 : 3, ONEM, q.ph, pose < 0 ? 0 : 1, q.color, Math.max(0, pose), covered, q, this.time.value); if (this.blobs < this.blob.instanceMatrix.count) place(this.blob.instanceMatrix.array, this.blobs++, q.X, 0, q.Z, yaw, q.sits ? 1.5 : 1); }
   // One decision at the leading edge of a bell. Give priority to a walker
   // actually in the bike's path, then the nearest visible neighbour.
   ring(p) {
@@ -258,19 +280,21 @@ export class Life {
       }
     }
     if(q.notice>0) q.notice=Math.max(0,q.notice-dt);
-    if(q.notice>0 || q.listener>0 || q.talking>0 || q.look || q.gaze) {
-      const pair=q.partner && (q.listener>0 || q.talking>0);
+    if(q.notice>0 || q.listener>0 || q.talking>0 || q.look || q.gaze || q.wait>0 || q.companion && d<15) {
+      const partner=q.listener>0 || q.talking>0 ? q.partner : q.companion;
+      const pair=partner?.here;
+      const scan=q.wait>0 && !q.notice ? .75*Math.sin(q.wait*3.1) : 0;
       const glance=q.notice>0 && q.notice<1.68;
-      const dx=glance?p.x-q.X:pair?q.partner.X-q.X:0;
-      const dz=glance?p.z-q.Z:pair?q.partner.Z-q.Z:0;
+      const dx=glance?p.x-q.X:pair?partner.X-q.X:0;
+      const dz=glance?p.z-q.Z:pair?partner.Z-q.Z:0;
       const delta=Math.atan2(dx,-dz)-(q.yaw||0);
       const limit=glance?.88:.41;
-      const bearing=glance || pair ? Math.atan2(Math.sin(delta),Math.cos(delta)) : 0;
+      const bearing=glance || pair ? Math.atan2(Math.sin(delta),Math.cos(delta))-(q.chest||0) : scan;
       let aim=Math.max(-limit,Math.min(limit,bearing));
-      if(q.wave || q.vendor && d<4) aim=0;
+      if(q.wave) aim*=.72;
       if(glance) aim*=Math.min(1,q.notice*2);
       if(pair && !glance) aim+=.065*Math.sin((this.time?.value||0)*2.7+(q.face||0));
-      const focus=glance || pair ? Math.max(-6,Math.min(6,(bearing-(q.look||0))*14)) : 0;
+      const focus=glance || pair || scan ? Math.max(-6,Math.min(6,(bearing-(q.look||0))*14)) : 0;
       q.gaze=(q.gaze||0)+(focus-(q.gaze||0))*Math.min(1,dt*22);
       q.look=(q.look||0)+(aim-(q.look||0))*Math.min(1,dt*(glance?8:5));
       if(!aim && Math.abs(q.look)<.001) q.look=0;
@@ -281,7 +305,7 @@ export class Life {
     const threat=d<1.9 && Math.abs(p.v)>4.2 && !q.sits &&
       (q.X-p.x)*Math.sin(p.yaw)-(q.Z-p.z)*Math.cos(p.yaw)>0 &&
       Math.abs((q.X-p.x)*Math.cos(p.yaw)+(q.Z-p.z)*Math.sin(p.yaw))<.57;
-    if (threat && !q.hop) { q.hop = .45; if (!(this.scared > 0)) { this.scared = 3.5; this.news.push({ k: 'scare', person: q, X: q.X, Z: q.Z, f: q.f, who: q.who }); } } if (q.hop > 0) q.hop = Math.max(0, q.hop - dt); if (q.wave > 0) { q.wave = Math.max(0, q.wave - dt); const u = Math.min(1, (2.6 - q.wave) * 4, q.wave * 4); return u < 1 ? u : 1.5 + .5 * Math.sin(this.time.value * 11); } return -1;
+    if (threat && !q.step && !q.hop) { q.hop = .45; if (!(this.scared > 0)) { this.scared = 3.5; this.news.push({ k: 'scare', person: q, X: q.X, Z: q.Z, f: q.f, who: q.who }); } } if (q.hop > 0) q.hop = Math.max(0, q.hop - dt); if (q.wave > 0) { q.wave = Math.max(0, q.wave - dt); const u = Math.min(1, (2.6 - q.wave) * 4, q.wave * 4); return u < 1 ? u : 1.5 + .5 * Math.sin(this.time.value * 11); } return -1;
   }
   stay(p, dt, bell, eye) {
     this.pairs.length = 0;
@@ -301,9 +325,11 @@ export class Life {
         }
         this.groupX += dx / Math.max(2, d);
         this.groupZ += dz / Math.max(2, d);
-      } if (d < 1.5 && d > .01 && !q.sits && (!q.shop || q.visit)) { const k = (1.5 - d) * Math.min(1, dt * 9); q.ox += dx / d * k; q.oz += dz / d * k; } else if (d > 6) { q.ox *= 1 - dt; q.oz *= 1 - dt; } q.X = q.x + q.ox; q.Z = q.z + q.oz;
+      }
+      if(d<9 || q.step || q.ox || q.oz) giveWay(q,p,dt,d,this.city);
+      q.X=q.x+q.ox;
+      q.Z=q.z+q.oz;
       const w=this.react(q,p,dt,d,bell);
-      let yaw=q.yaw;
       // Vary the pause between sips and the length of a gesture. A listener
       // puts down their drink before replying and a guard stays seated.
       const clock=T*(.83+.33*q.wake)+q.ph*38;
@@ -312,12 +338,7 @@ export class Life {
       if(q.sits) q.drink=(q.drink||0)+Math.max(-dt*1.95,Math.min(dt*1.95,sip-(q.drink||0)));
       let pose=q.sits ? 6+q.drink : q.phone ? 8 :
         3+Math.max(0,Math.sin(clock*.36))*(1+.85*Math.sin(clock*2.15));
-      if (q.vendor && d < 8) {
-        const target = Math.atan2(-dx, dz) - yaw;
-        const turn = Math.atan2(Math.sin(target), Math.cos(target));
-        yaw += Math.max(-1.15, Math.min(1.15, turn)) * Math.min(1, (8 - d) / 4);
-        pose = 3.8 + .9 * Math.sin(T * 2.5 + q.ph * 10);
-      }
+      if (q.vendor && d < 8) pose=3.45+.32*Math.sin(clock*2.15);
       if (q.shop) {
         if (q.walking) pose = -1;
         else if (q.served || !q.visit) {
@@ -326,20 +347,12 @@ export class Life {
         }
         else pose = q.visit===2 ? 8 : 3;
       }
-      if(q.listener>0) {
-        q.listener-=dt;
-        if(!q.sits && !q.walking) pose=3.12+.09*Math.sin(T*2.7+q.ph*5);
-      }
-      if (q.talking > 0) {
-        q.talking -= dt;
-        if(!q.sits && !q.walking) pose=3.64+.32*Math.sin(clock*3.4)+(.5+.51*q.wake)*(q.mouth?.()||0);
-        yaw += .046 * Math.sin(clock*4.1);
-      }
-      if (w >= 0) {
-        pose=w;
-        const turn=Math.atan2(-dx,dz)-yaw;
-        yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,(2.6-q.wave)*2.65,q.wave*2.65);
-      } this.show(q, eye, yaw, pose, q.sits ? .03 : q.hop ? Math.sin(q.hop / .45 * Math.PI) * .16 : 0);
+      if(d<21 || q.talking>0 || q.listener>0)
+        pose=converse(q,p,pose,dt,T);
+      else if(q.chest) {q.chest=0; q.gesture=undefined;}
+      if(q.listener>0) q.listener-=dt;
+      if(q.talking>0) q.talking-=dt;
+      this.show(q,eye,q.yaw,w>=0?w:pose,q.sits ? .03 : q.hop ? Math.sin(q.hop/.45*Math.PI)*.16 : 0);
     }
     const f = this.pitch; if (f && Math.hypot(f.x - p.x, f.z - p.z) < 170) this.football(f, p, dt, eye); if (this.ball) this.ball.visible = !!f && Math.hypot(f.x - p.x, f.z - p.z) < 170;
   }
@@ -378,6 +391,7 @@ export class Life {
   spawn(o, p, near, far, ok, first) {
     const which = ok === line ? 2 : ok === main ? 1 : 0, l = this.near4[which], all = this.sum[which]; if (!(all > 0)) return false; for (let k = 0; k < 6; k++) { let u = this.r() * all, i = 0; while (i < l.length - 2 && (u -= l[i + 1]) > 0) i += 2; const e = l[i]; if (o.taxi && e.mood === VILLA && this.r() > .12) continue; const S = this.r() * e.len, g = e.path.at(S), s = { x: g.x, z: g.z, s: S }, D = Math.hypot(s.x - p.x, s.z - p.z); if (D < (first ? (p.starting ? 36 : 15) : near) || D > far + 15) continue;
       if (first && k < 4 && D > 85 && this.r() < .82) continue;
+      if(o.car && this.mopeds.some(c=>c!==o && c.delivery && !c.off && Math.hypot(c.X-s.x,c.Z-s.z)<8)) continue;
       if (o.car && this.cars.some(c => c !== o && !c.off && c.X !== undefined && Math.hypot(c.X - s.x, c.Z - s.z) < 9.5)) continue; o.edge = e; o.dir = e.one || this.r() < .5 ? 1 : -1; o.s = o.dir > 0 ? s.s : e.len - s.s; o.off = false; o.X = undefined;
       o.dodge = o.dg = o.ghost = o.wait = o.stuck = o.long = o.hc = o.tooted = o.braking = 0;
       o.plan = null; o.reaction = 0; o.py = undefined; return true; } return false;
@@ -431,6 +445,7 @@ export class Life {
         { const yx = Math.sin(c.yaw), yz = -Math.cos(c.yaw), a = X * yx + Z * yz, b = Math.abs(X * -yz + Z * yx); let hit = a > -.5 && a < c.half + 1.3 + c.v * (this.wet ? .83 : .55) && b < 1.45 + Math.min(.5, c.v * .06); const rx = p.v * fx - (c.mx || 0), rz = p.v * fz - (c.mz || 0); for (let t = .1; t < 1.3 && !hit; t += .15) { const u = X + rx * t, w = Z + rz * t; hit = Math.abs(u * yx + w * yz) < c.half + .7 && Math.abs(u * -yz + w * yx) < 1.5; } if (hit) { want = 0; if (c.v > 2) c.v = Math.max(want, c.v - 7 * dt); } }
         if (g < 6 && c.v < 1) { if (!c.tooted) { c.tooted = 8; this.horn = { pan: -(X * -fz + Z * fx) / Math.max(4, Math.hypot(X, Z)) }; this.news.push({ k: 'wait', X: c.X, Z: c.Z }); } if ((c.wait = (c.wait || 0) + dt) > 2) { c.wait = 0; c.ghost = 4.5; c.dodge = s > 0 ? -2 : 2; } } else c.wait = 0;
         if (Math.abs(s) > 1.3 && Math.abs(s) < 2.05 && Math.abs(l) < c.half && !(c.cl > 0) && Math.hypot(c.dx * c.v - fx * p.v, c.dz * c.v - fz * p.v) > 6) { c.cl = 5; this.news.push({ k: 'close', pan: Math.sign(X * -fz + Z * fx) * -.8 }); } c.cl -= dt; c.hc -= dt; want = this.behind(c, want); c.halt = 0; want = this.yields(c, want); }
+      if(c.X!==undefined) want=followDelivery(c,this.mopeds,want,this.wet);
       want = this.approach(c, way, want);
       const limit = signalSpeed(c, this.time.value, want, this.wet);
       if (limit < want) { c.long = c.stuck = 0; c.halt = 1; want = limit; }
@@ -444,11 +459,29 @@ export class Life {
   /** They keep to the right and slip past. */
   moped(c, dt, p, eye, first) {
       c.car = true; if (!c.off && this.spare(c, this.on.mopeds, this.want.mopeds, p, 85)) { c.off = true; this.on.mopeds--; return; } if (c.off || Math.hypot(c.X - p.x, c.Z - p.z) > 240) { if (!c.off) { c.off = true; this.on.mopeds--; } if (this.on.mopeds >= this.want.mopeds || !this.spawn(c, p, 90, 200, main, first)) return; this.on.mopeds++; c.v = 8; c.shirt ||= cloth0[Math.floor(this.r() * cloth0.length)]; }
-      let want = this.wet ? 7.8 : 9.5, side = 0; if (c.X !== undefined) { const X = p.x - c.X, Z = p.z - c.Z, l = X * c.dx + Z * c.dz, s = X * -c.dz + Z * c.dx; if (l > -1.5 && l < 22 && Math.abs(s) < 1.65) side = s > .3 ? -1.7 : s < -.3 ? 1.2 : -1.7; const vx = Math.sin(p.yaw) * p.v - c.dx * c.v, vz = -Math.cos(p.yaw) * p.v - c.dz * c.v; c.hc -= dt; for (let t = 0; t < 1.9 && l > -1; t += .15) if (Math.hypot(X + vx * t, Z + vz * t) < 1.35) { want = 0; if (c.v > want) c.v = Math.max(want, c.v - 6 * dt); break; } want = this.yields(c, this.slip(c, want)); }
-      want = this.approach(c, main, want);
-      want = signalSpeed(c, this.time.value, want, this.wet);
-      c.v += Math.max((this.wet ? -6.8 : -9) * dt, Math.min(3.4 * dt, want - c.v)); c.dg = (c.dg || 0) + (side - (c.dg || 0)) * Math.min(1, dt * 2); this.step(c, dt, c.v, Math.max(1, c.edge.w * (c.edge.one ? .32 : .5) - 1) + c.dg); if (c.s >= c.edge.len) { this.next(c); if (c.off) { this.on.mopeds--; return; } } if (Math.hypot(c.X - p.x, c.Z - p.z) < .95) this.hitCar(c, p); if (Math.hypot(c.X - eye.x, c.Z - eye.z) < .9) return;
-      const far = Math.hypot(c.X - eye.x, c.Z - eye.z); if (far > 54 + 65 * (this.fine || 1) || this.unseen(c.X - eye.x, c.Z - eye.z, far, 13)) return; const bike = this.mped[far < 13 ? 0 : 1]; place(bike.instanceMatrix.array, bike.count, c.X, 0, c.Z, c.yaw); bike.setColorAt(bike.count++, c.color); const x = c.X, z = c.Z; c.X -= Math.sin(c.yaw) * .14; c.Z += Math.cos(c.yaw) * .14; const body = c.color; c.color = c.shirt; this.show(c, eye, c.yaw, 9, .33); if (c.ph < .75) { const k = (this.cast[c.who] || this.cast[0]).skull, b = k[1] - .02; place(this.hat.instanceMatrix.array, this.hats, c.X - Math.sin(c.yaw) * b, .33 + k[0] + .075, c.Z + Math.cos(c.yaw) * b, c.yaw); this.hat.setColorAt(this.hats++, MOPEDS[Math.floor(c.ph * 97) % MOPEDS.length]); } c.color = body; c.X = x; c.Z = z;
+      if(c.delivery) {
+        rideDelivery(this,c,p,dt,main);
+        if(c.off || (c.idle>8 && Math.hypot(c.X-p.x,c.Z-p.z)>80)) {
+          c.off=true; this.on.mopeds--; return;
+        }
+        c.hc-=dt;
+      } else {
+        let want = this.wet ? 7.8 : 9.5, side = 0; if (c.X !== undefined) { const X = p.x - c.X, Z = p.z - c.Z, l = X * c.dx + Z * c.dz, s = X * -c.dz + Z * c.dx; if (l > -1.5 && l < 22 && Math.abs(s) < 1.65) side = s > .3 ? -1.7 : s < -.3 ? 1.2 : -1.7; const vx = Math.sin(p.yaw) * p.v - c.dx * c.v, vz = -Math.cos(p.yaw) * p.v - c.dz * c.v; c.hc -= dt; for (let t = 0; t < 1.9 && l > -1; t += .15) if (Math.hypot(X + vx * t, Z + vz * t) < 1.35) { want = 0; if (c.v > want) c.v = Math.max(want, c.v - 6 * dt); break; } want = this.yields(c, this.slip(c, want)); }
+        if(c.X!==undefined) want=followDelivery(c,this.mopeds,want,this.wet);
+        want = this.approach(c, main, want);
+        want = signalSpeed(c, this.time.value, want, this.wet);
+        c.v += Math.max((this.wet ? -6.8 : -9) * dt, Math.min(3.4 * dt, want - c.v)); c.dg = (c.dg || 0) + (side - (c.dg || 0)) * Math.min(1, dt * 2); this.step(c, dt, c.v, Math.max(1, c.edge.w * (c.edge.one ? .32 : .5) - 1) + c.dg); if (c.s >= c.edge.len) { this.next(c); if (c.off) { this.on.mopeds--; return; } }
+      }
+      if (Math.hypot(c.X - p.x, c.Z - p.z) < .95) this.hitCar(c, p); if (Math.hypot(c.X - eye.x, c.Z - eye.z) < .9) return;
+      const far = Math.hypot(c.X - eye.x, c.Z - eye.z); if (far > 54 + 65 * (this.fine || 1) || this.unseen(c.X - eye.x, c.Z - eye.z, far, 13)) return; const bike = this.mped[far < 13 ? 0 : 1]; place(bike.instanceMatrix.array, bike.count, c.X, 0, c.Z, c.yaw);
+      if(c.delivery) {
+        bank(bike.instanceMatrix.array,bike.count,c.lean);
+        const n=this.cargo.count++, m=this.cargo.instanceMatrix.array;
+        place(m,n,c.X,0,c.Z,c.yaw); bank(m,n,c.lean);
+        this.cargo.setColorAt(n,bagColors[c.delivery]);
+      }
+      bike.setColorAt(bike.count++, c.color); const x = c.X, z = c.Z; c.X -= Math.sin(c.yaw) * .14; c.Z += Math.cos(c.yaw) * .14; const body = c.color; c.color = c.shirt; this.show(c, eye, c.yaw, 9, .33); if (c.delivery || c.ph < .75) { const k = (this.cast[c.who] || this.cast[0]).skull, b = k[1] - .02; place(this.hat.instanceMatrix.array, this.hats, c.X - Math.sin(c.yaw) * b, .33 + k[0] + .075, c.Z + Math.cos(c.yaw) * b, c.yaw); if(c.delivery) bank(this.hat.instanceMatrix.array,this.hats,c.lean);
+        this.hat.setColorAt(this.hats++, c.delivery ? bagColors[c.delivery] : MOPEDS[Math.floor(c.ph * 97) % MOPEDS.length]); } c.color = body; c.X = x; c.Z = z;
   }
   /** People keep to the pavement; at a crossing they wait for a gap, then go over. */
   walk(q, dt, p, eye, bell, first, fx, fz) {
@@ -537,7 +570,7 @@ export class Life {
       pose=-1;
     } else if(w<0) pose=3;
     const angle=Math.max(-.69,Math.min(.69,Math.atan2(across,Math.max(forward,.001))));
-    const turn=Math.atan2(q.dx,-q.dz)-q.yaw+angle+(hold?.85*Math.sin(q.wait*3.6):0);
+    const turn=Math.atan2(q.dx,-q.dz)-q.yaw+angle;
     q.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-dt*7));
     this.show(q,eye,w<0?q.yaw:Math.atan2(-dx,dz),pose,q.hop?Math.sin(q.hop/.45*Math.PI)*.16:0);
   }
@@ -552,7 +585,7 @@ export class Life {
   /** Speed at which a driver still gives way to everyone on the crossing ahead. */
   yields(c, want) { for (const q of this.over) { const X = q.X - c.X, Z = q.Z - c.Z; if (X > 26 || X < -26 || Z > 26 || Z < -26) continue; const l = X * c.dx + Z * c.dz, h = c.half || 1; if (l < h - .3 || l > h + 3 + c.v * 1.5) continue; const s = X * -c.dz + Z * c.dx, u = (q.dx * -c.dz + q.dz * c.dx) * 1.6, t = Math.min(3, (l - h) / Math.max(1.5, c.v)); if (Math.min(Math.abs(s), Math.abs(s + u * t)) < 1.75 || s * (s + u * t) < 0) { c.halt = 1; want = Math.min(want, Math.max(0, (l - h - 2.2) * .8)); } } return want; }
   train(t, dt, p, eye) {
-    const L = t.path.length, k = P2; t.path.at(t.s, k); const dx = p.x - k.x, dz = p.z - k.z, f = dx * k.dx + dz * k.dz, s = Math.abs(dx * -k.dz + dz * k.dx); this.tram = Math.min(this.tram, Math.hypot(dx, dz)); let want = 9; if (f > 0 && f < 34 && s < 2.1) { want = 0; if (!t.rang) { t.rang = 5; this.ding = true; } } if (t.wait > 0) { t.wait -= dt; want = 0; } else if (Math.floor(t.s / 520) !== Math.floor((t.s - t.v * dt) / 520) && t.v > 5) t.wait = 9; t.rang = Math.max(0, (t.rang || 0) - dt); t.hc -= dt; t.v += Math.max(-4 * dt, Math.min(1.2 * dt, want - t.v)); t.s += t.v * dt; if (t.s > L - 6) t.s = 72; if (t.s < 72) t.s = 72; const fade = Math.min(1, (t.s - 70) / 14, (L - t.s) / 14); if (fade <= .02) return;
+    const L = t.path.length, k = P2; t.path.at(t.s, k); const dx = p.x - k.x, dz = p.z - k.z, f = dx * k.dx + dz * k.dz, s = Math.abs(dx * -k.dz + dz * k.dx); this.tram = Math.min(this.tram, Math.hypot(dx, dz)); let want = 9; if ((f > 0 && f < 34 && s < 2.1) || tramBlocked(k,this.mopeds)) { want = 0; if (!t.rang) { t.rang = 5; this.ding = true; } } if (t.wait > 0) { t.wait -= dt; want = 0; } else if (Math.floor(t.s / 520) !== Math.floor((t.s - t.v * dt) / 520) && t.v > 5) t.wait = 9; t.rang = Math.max(0, (t.rang || 0) - dt); t.hc -= dt; t.v += Math.max(-4 * dt, Math.min(1.2 * dt, want - t.v)); t.s += t.v * dt; if (t.s > L - 6) t.s = 72; if (t.s < 72) t.s = 72; const fade = Math.min(1, (t.s - 70) / 14, (L - t.s) / 14); if (fade <= .02) return;
       for (const [o, end, flip] of SET) { const u = t.path.at(Math.max(.1, t.s + o + 4), P), x0 = u.x, z0 = u.z, w = t.path.at(Math.max(0, t.s + o - 4), P3), yaw = Math.atan2(x0 - w.x, -(z0 - w.z)), away = Math.hypot((x0 + w.x) / 2 - eye.x, (z0 + w.z) / 2 - eye.z), m = (end ? this.mEnd : this.mMid)[away > 45 ? 1 : 0]; if (away > 900) continue;
         // Outside the camera cone retain nearby cars for shadows and keep
         // all tram movement, warnings and collision checks in the simulation.
@@ -567,8 +600,9 @@ export class Life {
     for (const k in this.fleet) for (const m of this.fleet[k]) m.count = 0;
     this.na = 0; for (const c of this.cars) this.drive(c, dt, p, eye, first, fx, fz); a = this.na;
     for (const k in this.fleet) for (const m of this.fleet[k]) { this.fin(m, m.count); upload(m.spin, m.count); m.visible = m.count > 0; } this.fin(this.shade, a); this.fin(this.beam, this.headlamps.value > .02 ? a : 0); a = b = 0; this.blobs = 0; for (const c of this.cast) c.begin();
-    this.hats = 0; for (const m of this.mped) m.count = 0; for (const c of this.mopeds) this.moped(c, dt, p, eye, first);
+    this.cargo.count=0; this.hats = 0; for (const m of this.mped) m.count = 0; for (const c of this.mopeds) this.moped(c, dt, p, eye, first);
     for (const m of this.mped) { this.fin(m, m.count); m.visible = m.count > 0; } this.fin(this.hat, this.hats); this.hat.visible = this.hats > 0;
+    this.fin(this.cargo,this.cargo.count); this.cargo.visible=this.cargo.count>0;
     // Reuse a local grid of linked lists for pedestrians sharing the same pavement.
     const cells = this.footways ||= new Map();
     cells.clear();
