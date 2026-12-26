@@ -54,7 +54,9 @@ export class RoadDetails {
     let front = null, rear = null;
     this.cells.near(b.x,b.z,2.6, mark => {
       for (let i=0; i<2; i++) {
-        const wheel = i ? -.5 : .5;
+        if(b.vehicle==='carrossa' && !i)continue;
+        const axle=b.vehicle==='skateboard'?.24:b.vehicle==='motorbike'?.64:b.vehicle==='carrossa'?.76:.5;
+        const wheel=i?-axle:axle;
         const x = b.x + wheel * dx - mark.x, z = b.z + wheel * dz - mark.z;
         const inside = mark.iron ? x*x + z*z < .16 :
           Math.abs(x * mark.dx + z * mark.dz) < 1.57 && Math.abs(z * mark.dx - x * mark.dz) < 1;

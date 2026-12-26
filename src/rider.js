@@ -28,16 +28,61 @@ export class Rider {
   len(a, b) { return this.J[this.ix[a]].distanceTo(this.J[this.ix[b]]); }
   /** Where the middle joint goes when a two-part limb reaches from A to B. */
   joint(A, B, la, lb, bend) { const d = v1.subVectors(B, A), L = Math.min(d.length(), la + lb - .002), a = (la * la - lb * lb + L * L) / (2 * L), h = Math.sqrt(Math.max(0, la * la - a * a)); d.normalize(); const n = v2.copy(bend).addScaledVector(d, -bend.dot(d)).normalize(); return new V().copy(A).addScaledVector(d, a).addScaledVector(n, h); }
+  // Left foot stays over the front truck. The pushing leg sweeps back along
+  // the ground, lifts at the heel and recovers above the trailing truck.
+  skate(b,r) {
+    const k=b.kick, weight=b.kickWeight, tilt=b.lean, brake=b.brake;
+    const push=Math.cos((k-.13)*2*Math.PI)*weight;
+    const compress=weight*(.5+.5*Math.sin((k-.08)*2*Math.PI));
+    const turn=-47+weight*37+tilt*35;
+    this.set('hips',r(-8,turn,-tilt*50),new V(.014-tilt*.22,.992-.073*compress-.07*brake,.04-weight*.101));
+    this.set('spine',r(-12,turn*.79,0));
+    this.set('chest',r(-17-weight*7,turn*.61,-tilt*90));
+    this.set('neck',r(-7,-16,0));
+    this.set('head',r(-3,-8-b.steer*49,tilt*67));
+    for(const {s,L} of this.hand) {
+      const lifted=s>0 && (k>.51||k<.14) ? weight*Math.sin(Math.PI*((k+.49)%1)/.63) : 0;
+      const hip=this.set('uleg'+L,r(0));
+      const reach=Math.min(1,weight+brake);
+      const an=s<0 ? new V(-.026,.19,-.144) :
+        new V(.034+.228*reach,.189-.095*reach+.143*lifted,.28-.128*weight-.225*push);
+      // Knees open independently. Spread the hip rotation through each
+      // thigh and shin instead of twisting the entire leg at the ankle.
+      const bend=s<0?.12-.39*reach:.85-.4*reach;
+      const kn=this.joint(hip,an,this.len('uleg'+L,'lleg'+L),this.len('lleg'+L,'foot'+L),v5.set(bend,.1,-.82));
+      const shoe=r(-4-lifted*18,s<0?-27*(1-weight):-67*(1-reach),0);
+      this.set('uleg'+L,this.aim('uleg'+L,'lleg'+L,hip,kn,this.R[this.ix.hips]));
+      this.set('lleg'+L,this.aim('lleg'+L,'foot'+L,kn,an,shoe));
+      this.set('foot'+L,shoe);
+      this.set('toe'+L,shoe);
+      this.set('clav'+L,this.R[this.ix.chest]);
+      const sh=this.set('uarm'+L,r(0));
+      const wrist=sh.clone().add(new V(s*(.29+Math.abs(tilt)*1.5)-tilt*.6,-.49+Math.abs(tilt)*1.5,s*(.16-push*.29)-.06));
+      const el=this.joint(sh,wrist,this.len('uarm'+L,'farm'+L),this.len('farm'+L,'hand'+L),v5.set(s,-.5,.9));
+      this.set('uarm'+L,this.aim('uarm'+L,'farm'+L,sh,el));
+      const lower=this.aim('farm'+L,'hand'+L,el,wrist);
+      this.set('farm'+L,lower);
+      this.set('hand'+L,lower);
+      for(let f=1;f<=5;f++)for(let j=1;j<=3;j++)this.set('f'+f+j+L,lower);
+    }
+  }
   pose(b, dt) {
-    if (this.wind) { this.flap += dt * (.22 + Math.min(1.5, Math.abs(b.v) * .17)); this.wind.value.set(b.crank / 6.28318530718, this.flap, 1); }
+    if (this.wind) { this.flap += dt * (.22 + Math.min(1.5, Math.abs(b.v) * .17)); this.wind.value.set(b.crank / 6.28318530718, this.flap, b.vehicle==='skateboard'?.25:1); }
     // Rise out of the saddle on hard efforts, then settle back while braking.
     this.attack = (this.attack || 0) + ((b.sprinting ? 1 : 0) - (this.attack || 0)) * (1 - Math.exp(-dt * 6));
     const effort = this.attack, push = effort * Math.sin(b.crank);
     const plant = b.plant || 0, first = b.first, sway = Math.sin(b.crank) * .02 * (b.effort || 0) + push * .026, breath = Math.sin(b.clock * 1.7) * .4, sit = b.brake * 5 + breath - effort * 9, st = -b.steer * 1.15, r = (x, y = 0, z = 0) => new Q().setFromEuler(e1.set(x * rad, y * rad, z * rad, 'YXZ'));
-    this.set('hips', r(-14, 0, sway * 80), v3.set(sway * .4 - plant * .055, 1.085 - plant * .128 + effort * .048 - Math.abs(push) * .012, .235 - plant * .20 - effort * .065 + b.brake * .032)); this.set('spine', r(-20 + sit * .3, 0, sway * 40)); this.set('chest', r(-24 + sit * .6, st * 8, 0)); this.set('neck', r(-14, st * 14, 0)); this.set('head', r(-3 + b.brake * 2 - effort * 3, st * 26 + b.lean * 17, b.lean * 30));
+    if(b.vehicle==='skateboard')this.skate(b,r);
+    else {
+    const moto=b.vehicle==='motorbike';
+    this.set('hips', r(-14, 0, sway * 80), v3.set(sway * .4 - plant * .055, (moto?.975:1.085) - plant * (moto?.021:.128) + effort * .048 - Math.abs(push) * .012, (moto?.27:.235) - plant * (moto?.045:.20) - effort * .065 + b.brake * .032)); this.set('spine', r(-20 + sit * .3, 0, sway * 40)); this.set('chest', r(-24 + sit * .6, st * 8, 0)); this.set('neck', r(-14, st * 14, 0)); this.set('head', r(-3 + b.brake * 2 - effort * 3, st * 26 + b.lean * 17, b.lean * 30));
     for (const h of this.hand) {
       const { L, s } = h; // legs: heel over the pedal
       const hip = this.set('uleg' + L, r(0)), a = b.crank, ped = v4.set(.137 * s, .3 + .17 * s * Math.cos(a), .02 + .17 * s * Math.sin(a)), tilt = r(-10 - 14 * s * Math.sin(a) * 1), an = new V().subVectors(this.J[this.ix['foot' + L]], this.J[this.ix['toe' + L]]).applyQuaternion(tilt).add(ped).add(v3.set(0, .052, 0)); an.x = .125 * s;
+      if(moto) {
+        an.set(.195*s,.41,.122);
+        tilt.copy(r(-7,-s*6));
+      }
       if (s < 0 && plant > 0) {
         an.lerp(v3.set(-.285, .093, .096), plant);
         tilt.slerp(r(-4, 10, -3), plant);
@@ -53,6 +98,7 @@ export class Rider {
       for (let f = 2; f <= 5; f++) { const lift = f < 4 ? 1 - b.brake : 0, C = f < 4 ? [38 - 20 * lift, 92 - 40 * lift, 135 - 62 * lift] : [44, 108, 152]; for (let j = 1; j < 4; j++) this.set(`f${f}${j}${L}`, q3.setFromAxisAngle(ax, C[j - 1] * rad).multiply(Rh)); }
       // thumb: under the bar, towards the fingers
       const t0 = v1.subVectors(this.J[this.ix['f13' + L]], this.J[this.ix['f11' + L]]).applyQuaternion(Rh).normalize(), want = [[.35, .62, .7], [.2, .95, .55], [-.35, .95, .35]]; for (let j = 1; j < 4; j++) { const w = want[j - 1], dir = v2.set(0, 0, 0).addScaledVector(ac, w[0]).addScaledVector(d, w[1]).addScaledVector(pn, w[2]).normalize(); this.set(`f1${j}${L}`, q3.setFromUnitVectors(t0, dir).multiply(Rh)); }
+    }
     }
     if (first) for (const n of ['spine', 'chest', 'neck', 'head', 'clavL', 'clavR']) { const o = this.bones[this.ix[n]]; o.scale.setScalar(1e-4); this.P[this.ix[n]].set(0, 1.35, .75); } else if (this.was) for (const o of this.bones) o.scale.setScalar(1); this.was = first;
     this.bones.forEach((o, i) => { o.position.copy(this.P[i]); o.quaternion.copy(this.R[i]); });

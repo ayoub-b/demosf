@@ -117,7 +117,7 @@ export function mopedMat() {
   return m;
 }
 /** An open helmet with its peak; the middle is the middle of the head. */
-export function helmet() { return new Shape().add(new THREE.SphereGeometry(.142, 18, 10, 0, 6.2832, 0, 1.5), { at: [0, .03, 0], scale: [.92, 1.04, 1.1], tint: 1 }).add(new THREE.CylinderGeometry(.142, .132, .11, 16, 1, true, .95 - Math.PI / 2 - .35, 4.0 + .5), { at: [0, -.015, 0], rot: [0, Math.PI / 2 - .05, 0], scale: [.92, 1, 1.1], tint: 1 }).torus(.142, .008, { at: [0, .038, 0], rot: [Math.PI / 2, 0, 0], scale: [.92, 1.1, 1], color: '#17181a' }, 5, 20).box(.17, .012, .07, { at: [0, .055, -.165], rot: [.18, 0, 0], color: '#17181a' }).build(); }
+export function helmet() { return new Shape().add(new THREE.SphereGeometry(.142, 18, 10, 0, 6.2832, 0, 1.5), { at: [0, .03, 0], scale: [.92, 1.04, 1.1], tint: 1 }).add(new THREE.CylinderGeometry(.142, .132, .11, 16, 1, true, -2.04, 4.08), { at: [0, -.015, 0], scale: [.92, 1, 1.1], tint: 1 }).torus(.142, .008, { at: [0, .038, 0], rot: [Math.PI / 2, 0, 0], scale: [.92, 1.1, 1], color: '#17181a' }, 5, 20).box(.17, .012, .07, { at: [0, .055, -.165], rot: [.18, 0, 0], color: '#17181a' }).build(); }
 export const MOPEDS = ['#a3221c', '#1f4e86', '#1c1d20', '#c9c7c0', '#2c6a4a', '#d08a1e', '#5a6066'].map(c => new THREE.Color(c));
 /** Which cars one meets: name, body, taxi livery. */
 export const FLEET = [['taxi', 'sedan', 'petit'], ['uno', 'box', 'petit'], ['box', 'box', ''], ['grand', 'lodgy', 'grand'], ['sedan', 'sedan', ''], ['hatch', 'hatch', ''], ['van', 'van', ''], ['suv', 'suv', '']];

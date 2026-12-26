@@ -1,3 +1,4 @@
+import { customerStep, cancelStop } from './curbside.js';
 import { rideDelivery, followDelivery, tramBlocked } from './couriers.js';
 import { bagColors, jackets, deliveryBox, bank } from './delivery-box.js';
 import { staffShops, errand, followExit } from './errands.js';
@@ -224,14 +225,26 @@ export class Life {
     }
     if (de < (this.room || .7) || de > 55 + 65 * k || this.unseen(q.X - eye.x, q.Z - eye.z, de, 13)) return; const covered = this.wet && q.umbrella && de<65;
     const sx=q.size*(q.build||1), sz=(q.size+sx)*.5;
-    if (q.carry && de<30 && this.bags.count<this.bags.instanceMatrix.count) {
+    const order=q.order;
+    const receiving=order && (order.stage==='pass' || order.stage==='meet');
+    if ((q.carry || receiving) && de<30 && this.bags.count<this.bags.instanceMatrix.count) {
       const n=w.p.frames, f=pose<0 ? q.ph%1*n : n+pose;
       const a=Math.floor(f), b=pose<0 ? (a+1)%n : Math.ceil(f);
       const wrist=w.alternate(q)?w.otherWrist:w.wrist;
       const hand = axis => (wrist[3*a+axis]*(1-f+a)+wrist[3*b+axis]*(f-a))*(axis===0?sx:axis===2?sz:q.size);
       const x=hand(0)+.028*w.handSide, z=hand(2)-.018;
-      place(this.bags.instanceMatrix.array,this.bags.count++,q.X+Math.cos(yaw)*x-Math.sin(yaw)*z,
-        y+hand(1),q.Z+Math.sin(yaw)*x+Math.cos(yaw)*z,yaw,q.size);
+      let X=q.X+Math.cos(yaw)*x-Math.sin(yaw)*z,Y=y+hand(1),Z=q.Z+Math.sin(yaw)*x+Math.cos(yaw)*z;
+      let angle=yaw;
+      if(receiving) {
+        // The paper bag hangs from the right grip until the buyer reaches
+        // it. Finish the transfer at the wrist of the actual animated rig.
+        const c=order.c,u=order.take||0,dx=Math.sin(c.yaw),dz=-Math.cos(c.yaw);
+        X=u*X+(1-u)*(c.X-dz*.33+dx*.19);
+        Y=u*Y+(1-u)*1.05;
+        Z=u*Z+(1-u)*(c.Z+dx*.33+dz*.19);
+        angle=c.yaw+Math.atan2(Math.sin(yaw-c.yaw),Math.cos(yaw-c.yaw))*u;
+      }
+      place(this.bags.instanceMatrix.array,this.bags.count++,X,Y,Z,angle,q.size);
     }
     if (covered) {
       const i=this.cover.count++, side=w.handSide;
@@ -458,7 +471,8 @@ export class Life {
   }
   /** They keep to the right and slip past. */
   moped(c, dt, p, eye, first) {
-      c.car = true; if (!c.off && this.spare(c, this.on.mopeds, this.want.mopeds, p, 85)) { c.off = true; this.on.mopeds--; return; } if (c.off || Math.hypot(c.X - p.x, c.Z - p.z) > 240) { if (!c.off) { c.off = true; this.on.mopeds--; } if (this.on.mopeds >= this.want.mopeds || !this.spawn(c, p, 90, 200, main, first)) return; this.on.mopeds++; c.v = 8; c.shirt ||= cloth0[Math.floor(this.r() * cloth0.length)]; }
+      if(c.drop && Math.hypot(c.X-p.x,c.Z-p.z)>90) cancelStop(c);
+      c.car = true; if (!c.drop && !c.off && this.spare(c, this.on.mopeds, this.want.mopeds, p, 85)) { c.off = true; this.on.mopeds--; return; } if (c.off || Math.hypot(c.X - p.x, c.Z - p.z) > 240) { if (!c.off) { c.off = true; this.on.mopeds--; } if (this.on.mopeds >= this.want.mopeds || !this.spawn(c, p, 90, 200, main, first)) return; this.on.mopeds++; c.v = 8; c.shirt ||= cloth0[Math.floor(this.r() * cloth0.length)]; }
       if(c.delivery) {
         rideDelivery(this,c,p,dt,main);
         if(c.off || (c.idle>8 && Math.hypot(c.X-p.x,c.Z-p.z)>80)) {
@@ -480,12 +494,17 @@ export class Life {
         place(m,n,c.X,0,c.Z,c.yaw); bank(m,n,c.lean);
         this.cargo.setColorAt(n,bagColors[c.delivery]);
       }
-      bike.setColorAt(bike.count++, c.color); const x = c.X, z = c.Z; c.X -= Math.sin(c.yaw) * .14; c.Z += Math.cos(c.yaw) * .14; const body = c.color; c.color = c.shirt; this.show(c, eye, c.yaw, 9, .33); if (c.delivery || c.ph < .75) { const k = (this.cast[c.who] || this.cast[0]).skull, b = k[1] - .02; place(this.hat.instanceMatrix.array, this.hats, c.X - Math.sin(c.yaw) * b, .33 + k[0] + .075, c.Z + Math.cos(c.yaw) * b, c.yaw); if(c.delivery) bank(this.hat.instanceMatrix.array,this.hats,c.lean);
+      bike.setColorAt(bike.count++, c.color); const x = c.X, z = c.Z; c.X -= Math.sin(c.yaw) * .14; c.Z += Math.cos(c.yaw) * .14; const body = c.color; c.color = c.shirt; this.show(c, eye, c.yaw, 9, .33); if (c.delivery || c.ph < .75) { const k = (this.cast[c.who] || this.cast[0]).skull, b = k[1] - .02; place(this.hat.instanceMatrix.array, this.hats, c.X - Math.sin(c.yaw) * b, .33 + k[0] + .075, c.Z + Math.cos(c.yaw) * b, c.yaw+(c.look||0)); if(c.delivery) bank(this.hat.instanceMatrix.array,this.hats,c.lean);
         this.hat.setColorAt(this.hats++, c.delivery ? bagColors[c.delivery] : MOPEDS[Math.floor(c.ph * 97) % MOPEDS.length]); } c.color = body; c.X = x; c.Z = z;
   }
   /** People keep to the pavement; at a crossing they wait for a gap, then go over. */
   walk(q, dt, p, eye, bell, first, fx, fz) {
-    const W = this.city.walks; if (!q.paid && !q.off && this.spare(q, this.on.people, this.want.people, p, 45)) { q.off = true; this.on.people--; return; } if (q.off || Math.hypot(q.X - p.x, q.Z - p.z) > 105) { if (!q.off) { q.off = true; this.on.people--; } if (this.on.people >= this.want.people) return; const a = this.r() * 6.28, l = first ? 8 : 42, d = l + this.r() * (95 - l), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d, i = W.pick(x, z, () => this.r()); if (i < 0 || this.level[2][this.kind(i)] < this.top * this.r()) return; W.put(q, i, () => this.r()); const g = W.pts, X = g[q.from * 2] + q.dx * q.s, Z = g[q.from * 2 + 1] + q.dz * q.s, D = Math.hypot(X - p.x, Z - p.z); if (D > 100 || D < (first ? 5 : 38)) return; q.off = false; q.notice=q.gaze=q.look=q.avoid=0; q.voice = null; this.on.people++; q.keep = .12 + this.r() * .3; q.X = X - q.dz * q.keep; q.Z = Z + q.dx * q.keep; q.yaw = Math.atan2(q.dx, -q.dz); }
+    if(q.order) {
+      const pose=customerStep(this,q,p,dt);
+      this.show(q,eye,q.yaw,pose);
+      return;
+    }
+    const W = this.city.walks; if (!q.paid && !q.off && this.spare(q, this.on.people, this.want.people, p, 45)) { q.off = true; this.on.people--; return; } if (q.off || Math.hypot(q.X - p.x, q.Z - p.z) > 105) { if (!q.off) { q.off = true; this.on.people--; } if (this.on.people >= this.want.people) return; const a = this.r() * 6.28, l = first ? 8 : 42, d = l + this.r() * (95 - l), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d, i = W.pick(x, z, () => this.r()); if (i < 0 || this.level[2][this.kind(i)] < this.top * this.r()) return; W.put(q, i, () => this.r()); const g = W.pts, X = g[q.from * 2] + q.dx * q.s, Z = g[q.from * 2 + 1] + q.dz * q.s, D = Math.hypot(X - p.x, Z - p.z); if (D > 100 || D < (first ? 5 : 38)) return; q.off = false; q.carry=false; q.notice=q.gaze=q.look=q.avoid=0; q.voice = null; this.on.people++; q.keep = .12 + this.r() * .3; q.X = X - q.dz * q.keep; q.Z = Z + q.dx * q.keep; q.yaw = Math.atan2(q.dx, -q.dz); }
     const dx = q.X - p.x, dz = q.Z - p.z, d = Math.hypot(dx, dz), w = this.react(q, p, dt, d, bell), over = W.over[q.link], g = W.pts; let pose = w;
     if (over && q.wait > 0) { q.wait += dt; q.ask = (q.ask || 0) - dt; if (q.ask <= 0) { q.ask = .3; if (q.wait > .6 && this.gap(q, p, fx, fz)) q.wait = 0; else if (q.wait > 14) { q.tired = true; const t = q.from; q.from = q.to; q.to = t; q.dx *= -1; q.dz *= -1; W.next(q, () => this.r()); } } }
     let pace = this.wet && !q.umbrella ? 1.24 : 1, stepAside = 0;
@@ -499,7 +518,7 @@ export class Life {
           if (front < -.65 || front > 1.65 || Math.abs(lateral) > .76) continue;
           const together = other.dx * q.dx + other.dz * q.dz > .6;
           if (together && front > 0 && Math.abs(lateral) < .57) {
-            const follow = other.wait > 0 ? 0 : other.pace / q.pace;
+            const follow = other.wait > 0 || other.order ? 0 : other.pace / q.pace;
             pace = Math.min(pace, Math.max(0, follow + (front - 1.08) * 1.8));
           }
           // Oncoming walkers pass on the right, a queue fans out at the kerb.
@@ -596,6 +615,7 @@ export class Life {
     this.headlamps.value = Math.max(this.wet ? .47 : 0,this.night.value);
     // A map jump needs the same close population as a fresh start.
     const first = !this.started || Math.hypot(p.x - this.lastX, p.z - this.lastZ) > 60;
+    if(first) for(const c of this.mopeds) if(c.drop) cancelStop(c);
     this.lastX = p.x; this.lastZ = p.z; this.started = true; if (first) this.on = { cars: 0, mopeds: 0, people: 0 }; if (first || (this.beat -= dt) <= 0 || Math.hypot(p.x - this.bx, p.z - this.bz) > 60) { this.beat = 1.4; this.bx = p.x; this.bz = p.z; this.pulse(p); } this.over ||= []; this.room = Math.hypot(eye.x - p.x, eye.z - p.z) > 2 ? 1.7 : .7; /* nobody fills the picture by walking past the camera */ let a = 0, b = 0; const fx = Math.sin(p.yaw), fz = -Math.cos(p.yaw); this.horn = 0;
     for (const k in this.fleet) for (const m of this.fleet[k]) m.count = 0;
     this.na = 0; for (const c of this.cars) this.drive(c, dt, p, eye, first, fx, fz); a = this.na;
@@ -613,10 +633,9 @@ export class Life {
     }
     if(bell && !this.ringing && !this.waved) this.ring(p);
     this.ringing=bell;
-    this.cover.count = 0; this.over.length = 0; for (const q of this.people) this.walk(q, dt, p, eye, bell, first, fx, fz);
+    this.bags.count=0; this.cover.count = 0; this.over.length = 0; for (const q of this.people) this.walk(q, dt, p, eye, bell, first, fx, fz);
     this.fin(this.cover,this.cover.count);
     this.cover.visible = this.cover.count>0;
-    this.bags.count=0;
     // A paying customer joins the regular walkway and crossing simulation.
     // Keep their bag until they leave the populated area.
     if (first) this.departures.length=0;

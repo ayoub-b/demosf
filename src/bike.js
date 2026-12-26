@@ -1,5 +1,6 @@
 // The bicycle, its rider, and how they move.
 import * as THREE from 'three';
+import { drive as driveVehicle, collideCart } from './drive.js';
 import { drivetrain } from './air.js';
 import { Shape } from './kit.js';
 import { closest } from './city.js';
@@ -32,7 +33,7 @@ function grain() { const c = document.createElement('canvas'); c.width = c.heigh
 
 export class Bike {
   constructor(scene, city) {
-    this.city = city; Object.assign(this, { x: 0, z: 0, yaw: 0, v: 0, steer: 0, lean: 0, spin: 0, rearSpin: 0, crank: 0, bump: 0, h: 0, vh: 0, rough: .1, slide: 0, skid: 0, wob: 0, dist: 0, brake: 0, clock: 0 }); this.group = new THREE.Group(); scene.add(this.group);
+    this.vehicle='bicycle'; this.city = city; Object.assign(this, { x: 0, z: 0, yaw: 0, v: 0, steer: 0, lean: 0, spin: 0, rearSpin: 0, crank: 0, bump: 0, h: 0, vh: 0, rough: .1, slide: 0, skid: 0, wob: 0, dist: 0, brake: 0, clock: 0 }); this.group = new THREE.Group(); scene.add(this.group);
     const std = o => new THREE.MeshStandardMaterial({ vertexColors: true, ...o }), lack = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .45, metalness: .25, clearcoat: 1, clearcoatRoughness: .06, side: THREE.DoubleSide }), chrome = std({ roughness: .17, metalness: 1 }), rubber = std({ roughness: .88 }), leather = std({ roughness: .5 }), soft = std({ roughness: .8 }), glass = new THREE.MeshPhysicalMaterial({ roughness: .05, color: '#fff6df', emissive: '#ffdf9a', emissiveIntensity: .15, clearcoat: 1 }); const finish = new THREE.MeshPhysicalMaterial({ vertexColors: true, clearcoat: 1, clearcoatRoughness: .06, side: THREE.DoubleSide }), FIN = new Map([[lack, [.45, .25, 1]], [chrome, [.17, 1, 0]], [rubber, [.88, 0, 0]], [leather, [.5, 0, 0]]]); this.shiny = [finish, glass];
     finish.onBeforeCompile = s => { s.vertexShader = 'attribute vec3 aFin;varying vec3 vFin;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFin=aFin;'); s.fragmentShader = 'varying vec3 vFin;\n' + s.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vFin.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vFin.y;').replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat*=vFin.z;'); }; finish.customProgramCacheKey = () => 'bike';
     const M = (g, m, p) => { const q = new THREE.Mesh(g, m); q.castShadow = true; q.receiveShadow = true; q.renderOrder = 10; p.add(q); return q; };
@@ -85,20 +86,22 @@ export class Bike {
   }
   /** input: {go: -1..1, turn: -1..1, sprint} */
   update(dt, input) {
-    this.sprinting = input.sprint && !this.tired && input.go > 0 && this.v > 2; const top = this.sprinting ? 12.5 : 8, go = input.go; let v = this.v;
+    const other=!!this.vehicle && this.vehicle!=='bicycle', cart=this.vehicle==='carrossa', board=this.vehicle==='skateboard';
+    this.sprinting = !other && input.sprint && !this.tired && input.go > 0 && this.v > 2; const top = this.sprinting ? 12.5 : 8, go = input.go; let v = this.v;
     const grip = (this.wet ? .76 : 1) * (this.surface === 'dirt' ? .61 : this.surface === 'setts' ? .78 : this.surface === 'paving' ? .9 : 1);
     // The two power strokes peak with the cranks horizontal. Blend in
     // above walking speed so starting at top dead centre stays responsive.
     const stroke = -Math.cos(2 * this.crank);
     const load = Math.min(1, Math.max(0, v / 2));
-    const { push, drag, air, leverage } = drivetrain(this, dt, go, grip);
+    const { push, drag, air, leverage } = other ? {push:0} : drivetrain(this, dt, go, grip);
     const drive = push * load;
     this.pressure = drive * (.5 + .5 * stroke);
     this.effort = (this.effort || 0) + (drive - (this.effort || 0)) * (1 - Math.exp(-dt * 10));
 
     // Once stopped, holding the brake keeps the wheel still. Press again to back up.
     if (go >= 0) this.holdBrake = false;
-    if (go > 0) {
+    if(other) v=driveVehicle(this,input,dt,grip);
+    else if (go > 0) {
       const torque = Math.max(0,3.4 * (1 - v / (top * 1.12)) + .5);
       const power = torque * leverage * (1 + stroke * load * (this.sprinting ? .32 : .2));
       const stillAir = .012 * v * v;
@@ -116,10 +119,13 @@ export class Bike {
     this.transfer = (this.transfer || 0) + (target - (this.transfer || 0)) * kDive;
     this.dive = (this.dive || 0) + (this.transfer - (this.dive || 0)) * kDive;
     this.plant = (this.plant || 0) + ((Math.abs(v) < .24 && !go || Math.abs(v) < .05 && this.holdBrake ? 1 : 0) - (this.plant || 0)) * (1 - Math.exp(-dt * (Math.abs(v) < .24 ? 6 : 12)));
-    v = Math.max(-1.6, Math.min(13, v)); const lim = Math.min(.62 / (1 + Math.abs(v) * .16), Math.atan(7 * grip / Math.max(1, v * v))), k = 1 - Math.exp(-dt * (input.turn ? 4.4 : 7.5)); /* no more than 7 m/s² sideways */ this.steer += (input.turn * lim - this.steer) * k;
+    v = Math.max(-1.6, Math.min(other?21:13, v));
+    const base=cart?.75:board?.31:.62;
+    const lim=Math.min(base/(1+Math.abs(v)*(cart?.085:.16)),Math.atan((board?3.8:cart?6:other?10:7)*grip/Math.max(1,v*v)));
+    const k=1-Math.exp(-dt*(cart?2.45:board?6:input.turn?4.4:7.5)); /* no more than 7 m/s² sideways */ this.steer += (input.turn * lim - this.steer) * k;
     // The rear tyre loses lateral force as it locks. Carry momentum outside the turn.
     const slip = this.skid * (1.15 - grip * .4);
-    const turn = v * Math.tan(this.steer) * (1 - .32 * slip) / 1.02 * (Math.abs(v) < 1 ? 1.4 : 1); this.yaw += turn * dt; this.lean += (Math.atan(v * turn / 9.8) * .75 - this.lean) * (1 - Math.exp(-dt * 7));
+    const turn = v * Math.tan(this.steer) * (1 - .32 * slip) / (cart?2.08:board?.62:other?1.29:1.02) * (Math.abs(v) < 1 ? 1.4 : 1); this.yaw += turn * dt; this.lean += (Math.atan(v * turn / 9.8) * (cart?.035:board?.28:.75) - this.lean) * (1 - Math.exp(-dt * 7));
     const travel = this.yaw - this.slide * slip * .65;
     const n = Math.ceil(Math.abs(v) * dt / .25) || 1; let hit = 0;
     for (let i = 0; i < n; i++) { this.x += Math.sin(travel) * v * dt / n; this.z -= Math.cos(travel) * v * dt / n; hit = Math.max(hit, this.collide()); }
@@ -128,14 +134,24 @@ export class Bike {
     this.dist += Math.abs(v) * dt; this.v = v; this.spin -= v * dt / .335; this.rearSpin -= v * (1 - this.skid) * dt / .335; this.pedal = push > .02 && v > -.1; if (this.pedal) this.crank -= this.cadence * dt; this.bump *= Math.exp(-dt * 6);
     { // what the road does to the rider: stones shake the frame, a kerb throws it up, hard braking lets the back wheel step out, and slow pedalling wobbles
       const a = Math.abs(v), q = this.dist; this.vh += ((Math.sin(q * 17.3) + Math.sin(q * 29.1 + 1.7) * .7) * this.rough * Math.min(1, a / 5) * 5.2 - this.h * 900 - this.vh * 26) * Math.min(dt, .03); this.h = Math.max(-.02, Math.min(.09, this.h + this.vh * Math.min(dt, .03))); if (a < .1) this.vh *= .8;
-      if (go < -.78 && a > 6.5 * grip && !this.skid) { this.skid = .01; this.way = this.steer < -.02 ? -1 : this.steer > .02 ? 1 : Math.sin(this.clock * 7) < 0 ? -1 : 1; } if (this.skid) { if (go > -.5 || a < 1.5) this.skid = 0; else this.skid = Math.min(1, this.skid + dt * 5); } this.slide += ((this.skid ? this.way * .24 * this.skid * Math.min(1, a / 6) : 0) - this.slide) * (1 - Math.exp(-dt * 9)); this.wob = Math.sin(this.clock * 4.7) * .055 * Math.max(0, 1 - Math.abs(a - 1) / 1.6) * (this.pedal ? 1 : .3);
+      if (!cart && !board && go < -.78 && a > 6.5 * grip && !this.skid) { this.skid = .01; this.way = this.steer < -.02 ? -1 : this.steer > .02 ? 1 : Math.sin(this.clock * 7) < 0 ? -1 : 1; } if (this.skid) { if (go > -.5 || a < 1.5) this.skid = 0; else this.skid = Math.min(1, this.skid + dt * 5); } this.slide += ((this.skid ? this.way * .24 * this.skid * Math.min(1, a / 6) : 0) - this.slide) * (1 - Math.exp(-dt * 9)); this.wob = other?0:Math.sin(this.clock * 4.7) * .055 * Math.max(0, 1 - Math.abs(a - 1) / 1.6) * (this.pedal ? 1 : .3);
     } this.clock += dt; this.brake += ((go < 0 && v > .1 ? -go : 0) - this.brake) * (1 - Math.exp(-dt * 12)); this.pose(dt);
   }
-  collide(R = .42) { if (this.onFoot) return 0; // returns how head-on the contact was, 0 to 1
+  collide(R) {
+    if(this.onFoot)return 0;
+    if(R===undefined && this.vehicle==='carrossa')return collideCart(this);
+    R??=this.vehicle==='skateboard'?.32:this.vehicle==='motorbike'?.51:.42; // returns how head-on the contact was, 0 to 1
     let hit = 0; for (let k = 0; k < 2; k++) { let best = null, D = 0; this.city.solid.near(this.x, this.z, 1.6, s => { const c = closest(this.x, this.z, s[0], s[1], s[2], s[3]), p = R + s[4] - c.d; if (p > D) { D = p; best = c; } }); if (!best) break; const nx = (this.x - best.x) / (best.d || 1), nz = (this.z - best.z) / (best.d || 1); this.x += nx * D; this.z += nz * D; hit = Math.max(hit, Math.abs(nx * Math.sin(this.yaw) - nz * Math.cos(this.yaw))); } return hit;
   }
   pose(dt = 0) {
     this.group.position.set(this.x + Math.sin(this.yaw) * .5 - Math.sin(this.yaw + this.slide) * .5, this.h, this.z - Math.cos(this.yaw) * .5 + Math.cos(this.yaw + this.slide) * .5); this.group.rotation.y = -this.yaw - this.slide; this.beam.position.copy(this.group.position); this.beam.rotation.y = -this.yaw - this.steer * 1.15; this.pitch = (this.pitch || 0) * Math.exp(-dt * 19);
+    if(this.model) {
+      this.body.rotation.x=this.pitch-(this.vehicle==='motorbike'?this.dive*.044:0);
+      this.body.rotation.z=-this.lean;
+      if(this.vehicle!=='carrossa')this.rider.pose(this,dt);
+      this.model.pose(this,dt,this.first);
+      return;
+    }
     this.body.rotation.x = this.pitch;
     const rock = Math.sin(this.crank) * (this.effort || 0) * (this.sprinting ? .035 : .014);
     this.body.rotation.z = rock - this.lean - this.wob * .7 + (this.plant || 0) * .055; this.front.rotation.y = -(this.steer - this.slide * .7 + this.wob) * 1.15; this.rear.rotation.x = this.rearSpin; this.wheelF.rotation.x = this.spin; this.cranks.rotation.x = this.crank; for (const p of this.pedals) p.rotation.x = -this.crank;

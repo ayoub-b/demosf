@@ -70,11 +70,30 @@ export class Conversations {
     this.other.advance(play);
   }
 
+  discard() {
+    this.scene?.request?.abort();
+    this.scene?.release?.();
+    this.scene=null;
+  }
+
+  reset() {
+    this.discard();
+    this.other?.discard();
+    this.next=0;
+    if(this.other)this.other.next=0;
+  }
+
   advance(play) {
     const { audio, G, set } = play.h, { bike, life, sky } = G;
     const sound = audio.street;
-    if (!audio.on || !sound?.buffers.neighbours) { this.scene = null; return; }
+    if (!audio.on || !sound?.buffers.neighbours) { this.discard(); return; }
     const now = sound.c.currentTime;
+    if(this.scene?.request && !this.scene.clip && (now>this.scene.deadline ||
+        this.scene.people.some(q=>!q.here || Math.hypot(q.X-bike.x,q.Z-bike.z)>23))) {
+      this.scene.pair.until=now+.25;
+      this.discard();
+      return;
+    }
     // Leave the foreground caption and direct greetings to the nearest
     // exchange. A second pair can finish a quieter story on its own clock.
     if(this.behind && !this.scene && life.pairs.length<2) return;
@@ -144,7 +163,12 @@ export class Conversations {
         // Decode just the selected two lines. No promise starts sound on
         // its own. Re-check positions, interruptions and range on the next tick.
         chosen.deadline=now+2.5;
-        sound.exchange(chosen.topic).then(buffer=>{ chosen.clip=buffer; });
+        chosen.request=new AbortController();
+        sound.exchange(chosen.topic,chosen.request.signal).then(buffer=>{
+          if(this.scene!==chosen)return;
+          chosen.clip=buffer;
+          if(buffer)chosen.release=sound.retain?.(buffer);
+        });
       }
       this.scene.pair.until=now+90;
       // Break ties on the next visit to avoid repeating the same snippet.
@@ -159,11 +183,11 @@ export class Conversations {
     const { people, turn, lines, order, bank } = this.scene;
     const person = people[turn % 2];
     const x = person.X - bike.x, z = person.Z - bike.z, d = Math.hypot(x,z);
-    if (people.some(q=>!q.here) || d > 23 || (!this.behind && play.chat > 0) || (order && !people[0].served)) { this.scene = null; return; }
+    if (people.some(q=>!q.here) || d > 23 || (!this.behind && play.chat > 0) || (order && !people[0].served)) { this.discard(); return; }
     if(this.scene.cues && !this.scene.clip) {
       if(now>this.scene.deadline || this.scene.clip===null) {
         this.scene.pair.until=now+.25;
-        this.scene=null;
+        this.discard();
       }
       return;
     }
@@ -184,7 +208,7 @@ export class Conversations {
       fish ? .045 : order ? .06+Math.random()*.19 : .12+Math.random()*.22);
     if (++this.scene.turn === lines.length) {
       if(!this.behind) play.chat = duration + 3;
-      this.scene = null;
+      this.discard();
       this.next += 5 + Math.random() * 5;
     }
   }

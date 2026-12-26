@@ -19,6 +19,7 @@ import { buildLandmarks } from './landmarks.js';
 import { buildProps } from './props.js';
 import { Life } from './life.js';
 import { moods } from './mood.js';
+import { changeVehicle, prepareRides } from './vehicles.js';
 import { Bike } from './bike.js';
 import { Rider } from './rider.js';
 import { loadPerson, loadCloth } from './people.js';
@@ -39,7 +40,9 @@ import { PHONE, THRIFT, falls, fell, mark, landed, left, retry } from './device.
 
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window: nothing is kept */ } } };
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, guess = (navigator.language || 'en').slice(0, 2);
-const set = store.get('casa.settings', { lang: W[guess] ? guess : 'en', cam: 'third', quality: 'auto', sound: true, flow: true, rain: false, game: false, clearView: false, hour: 16, radio: 0, look: false, haptics: calm ? 'off' : 'full' }), save = store.get('casa.ride', { reached: [] });
+const set = store.get('casa.settings', { lang: W[guess] ? guess : 'en', cam: 'third', vehicle: 'bicycle', quality: 'auto', sound: true, flow: true, rain: false, game: false, clearView: false, hour: 16, radio: 0, look: false, haptics: calm ? 'off' : 'full' }), save = store.get('casa.ride', { reached: [] });
+const rides=['bicycle','motorbike','skateboard','carrossa'];
+if(!rides.includes(set.vehicle))set.vehicle='bicycle';
 if (!W[set.lang]) set.lang = 'en';
 const reached = new Set(save.reached), canvas = document.getElementById('view'), audio = new Audio(); audio.on = set.sound; audio.station = set.radio;
 let mode = 'title', open = false, route = null, target = null, auto = false, play = null, stops = null, G = null, hour = set.hour, present = [], onStreet = 0;
@@ -89,6 +92,7 @@ const act = {
     if (!set.game) return;
     if (id) selected = courses.find(c => c.id === id) || courses[0];
     act.jump(selected.gates[0]);
+    changeVehicle(G.bike,'bicycle');
     play.stam = 1;
     stops.boost = 0;
     const b = G.bike;
@@ -121,8 +125,10 @@ const act = {
     gaze.hold = 0;
     feedback.stop();
   },
-  start(m) { stopJobs(); audio.start(); audio.mute(!set.sound); mode = m; ui.title(false); canvas.focus(); target = null; auto = false; setRoute(null); if (m !== 'title' && save.x !== undefined && m !== 'tour') putBike(save.x, save.z, save.yaw); else toStart(); if (shared) { if (m === 'ride') { const s = shared.arrival || G.find.spot(shared); if (s) { if (shared.staff) shared.staff.arrival = G.sky.time.value; putBike(s.x, s.z, s.yaw); framePlace(shared); if (shared.fr) ui.toast(placeName(shared)); } } shared = null; } if (m === 'tour') { tourSeen.clear(); tourKm = G.bike.dist; nextTour(); } if (set.radio) ui.onair(set.radio); snap = true; slowTick = 0; },
-  menu() { open = true; ui.menu(hour, { reached: reached.size, cats: save.cats.length, racing: !!run, metrics: stats.read(), scenes: byScene() }); }, map() { act.find(false); },
+  start(m) { stopJobs(); changeVehicle(G.bike,set.vehicle); audio.start(); audio.mute(!set.sound); mode = m; ui.title(false); canvas.focus(); target = null; auto = false; setRoute(null); if (m !== 'title' && save.x !== undefined && m !== 'tour') putBike(save.x, save.z, save.yaw); else toStart(); if (shared) { if (m === 'ride') { const s = shared.arrival || G.find.spot(shared); if (s) { if (shared.staff) shared.staff.arrival = G.sky.time.value; putBike(s.x, s.z, s.yaw); framePlace(shared); if (shared.fr) ui.toast(placeName(shared)); } } shared = null; } if (m === 'tour') { tourSeen.clear(); tourKm = G.bike.dist; nextTour(); } if (set.radio) ui.onair(set.radio); snap = true; slowTick = 0; },
+  menu() { open = true; ui.menu(hour, { reached: reached.size, cats: save.cats.length, racing: !!run, metrics: stats.read(), scenes: byScene() });
+    if(!run)prepareRides(G.bike,document.querySelector('.menu'));
+  }, map() { act.find(false); },
   find(type) { G.maps.finish(1e9); G.find ||= new Finder(G.city); open = true; ui.find(G.maps, G.find, G.bike, { route, target, reached, recent: save.recent ||= [] }, type); },
   /** To a place found on the map: at once, or by the streets. */
   place(o, ride) {
@@ -144,9 +150,25 @@ const act = {
     setTimeout(() => URL.revokeObjectURL(link.href),30000);
   },
   pause() { open = true; }, click() { audio.click(); }, garage() { open = true; ui.garage({ ...save, wear:play.gear }, by => !set.game || play.has(by), (k, id) => play.wear(k, id)); }, tour() { act.close(); act.start('tour'); },
-  bell() { feedback.pulse('bell'); if (!calm) ui.ring(); audio.bell(); rung = .4; }, stop() { if (G && !open && !run && mode !== 'title') { if (!stops.at) auto = false; stops.go(); } }, lang(l) { ui.lang(l); slowTick = 0; if (G) keep(); },
+  bell() { feedback.pulse('bell'); if (!calm) ui.ring();
+    if(G.bike.vehicle==='motorbike')audio.horn(0,0);
+    else if(G.bike.vehicle==='carrossa')audio.ting();
+    else audio.bell();
+    rung = .4; }, stop() { if (G && !open && !run && mode !== 'title') { if (!stops.at) auto = false; stops.go(); } }, lang(l) { ui.lang(l); slowTick = 0; if (G) keep(); },
   set(k, v) {
     if (k === 'rain' && run) return;
+    if(k==='vehicle') {
+      if(run || !rides.includes(v))return;
+      if(stops.at)stops.leave();
+      const b=G.bike;
+      changeVehicle(b,v);
+      for(let i=0;i<5;i++)b.collide();
+      b.pose();
+      snap=true; still=1; shadowTick=0;
+      feedback.stop();
+      ui.driveLabels(v);
+      if(set.sound)audio.street?.travel?.(b);
+    }
     set[k] = v;
     if (k === 'game') {
       if (!v && run) stopJobs();
@@ -169,7 +191,7 @@ const act = {
       G.road.material.roughness = v ? .3 : .74;
       still = 1; shadowTick = 0;
     }
-    if (k === 'sound') { audio.start(); audio.mute(!v); } if (k === 'radio') { audio.start(); audio.tuneTo(v); ui.onair(v); } if (k === 'quality') quality(); if (k === 'cam') { snap = true; still = 1; } keep(); }, hour(h) { still = 1; hour = h; G.sky.setHour(h); lights(); },
+    if (k === 'sound') { if(!v)play.conversations?.reset(); audio.start(); audio.mute(!v); } if (k === 'radio') { audio.start(); audio.tuneTo(v); ui.onair(v); } if (k === 'quality') quality(); if (k === 'cam') { snap = true; still = 1; } keep(); }, hour(h) { still = 1; hour = h; G.sky.setHour(h); lights(); },
   street() {
     if (run && route) {
       // Return to a clear spot behind the current projection, never skip a gate.
@@ -249,7 +271,7 @@ function finishRun() {
 }
 function stopJobs() {
   if (ghost) ghost.body.visible = false;
-  if (run) { run = target = null; setRoute(null); ui.race(null); }
+  if (run) { changeVehicle(G.bike,set.vehicle); run = target = null; setRoute(null); ui.race(null); }
   auto = false; mode = 'ride'; ui.job(null); }
 const placeName = p => p[set.lang];
 /** The nearest place not seen yet; the marina, and the sun going down behind it, is kept for the end. */
@@ -312,9 +334,9 @@ function putBike(x, z, yaw = 0) {
   gaze.yaw = gaze.up = gaze.hold = 0;
   gaze.arrival = false;
   const b = G.bike;
-  if (play) { play.bubbles.length = 0; ui.bubbles([], G.cam, 0); }
+  if (play) { play.conversations?.reset(); play.bubbles.length = 0; ui.bubbles([], G.cam, 0); }
   rung = 0;
-   if (stops?.at) stops.leave(); Object.assign(b, { x, z, yaw, v: 0, steer: 0, lean: 0, effort: 0, gear: 1, shift: 0, cadence: 0, exposure: 0, breeze: 0, dive: 0, transfer: 0, brake: 0, skid: 0, slide: 0, pedal: false }); for (let i = 0; i < 12; i++) b.collide(); b.pose(); snap = true; here = null; }
+   if (stops?.at) stops.leave(); Object.assign(b, { x, z, yaw, v: 0, steer: 0, lean: 0, throttle:0, rpm:.81, boosting:false, kick:0, kickWeight:0, holdBrake:false, effort: 0, gear: 1, shift: 0, cadence: 0, exposure: 0, breeze: 0, dive: 0, transfer: 0, brake: 0, skid: 0, slide: 0, pedal: false }); for (let i = 0; i < 12; i++) b.collide(); b.pose(); snap = true; here = null; }
 const toStart = () => putBike(-1082, -1212, Math.atan2(-104, 228));
 
 // ---- input -----------------------------------------------------------------
@@ -401,21 +423,26 @@ const lights = () => { G.props.light(); G.marks.update(); };
 const eye = new THREE.Vector3(), look = new THREE.Vector3(), cp = new THREE.Vector3(), cl = new THREE.Vector3(); let swing = 0, pull = 0, camYaw = 0, orbit = 0, idle = 0, up = 0, zoom = 0;
 function camera(dt, now) {
   const { cam, bike: b } = G;
+  const cart=b.vehicle==='carrossa',board=b.vehicle==='skateboard',moto=b.vehicle==='motorbike';
   if (mode === 'title') { if (!calm) orbit += dt * .05; const a = .55 + Math.sin(orbit) * .5, s = Math.sin(a), c = Math.cos(a), off = cam.aspect < 1 ? 0 : 150; eye.set(-1186 + s * 520, 120, -1450 + c * 520); look.set(-1186 - c * off, cam.aspect < 1 ? -70 : 74, -1450 + s * off); cam.position.copy(eye); cam.lookAt(look); snap = true; b.group.visible = false; b.lamp.intensity = 0; return; }
   if (gaze.arrival && (gaze.id !== null || Math.abs(b.v) > .3)) {
     gaze.arrival = false;
     gaze.hold = 0;
   }
-  if (gaze.id === null) { if (gaze.hold > 0) gaze.hold -= dt * (Math.abs(b.v) > 1 ? 1 : .25); else { const k = Math.exp(-dt * 3); gaze.yaw *= k; gaze.up *= k; } } { const z = calm ? 0 : (b.sprinting ? 6 : 0) - b.brake * 1.6; if (Math.abs(z - zoom) > .02) zoom += (z - zoom) * (1 - Math.exp(-dt * 3)); lens(zoom); } b.group.visible = true; if (stops.seated) { b.first = false; stops.view(cam, look, gaze); snap = true; return; } const first = set.cam === 'first'; b.first = first; const rest = Math.abs(b.v) < .4 && mode !== 'tour' ? Math.min(1, idle += dt * .5) : (idle = 0), shake = calm ? 0 : Math.min(1, Math.abs(b.v) / 9), bob = Math.sin(b.crank * 2) * .008 * shake * (b.effort || 0) + Math.sin(b.dist * 5.1) * .003 * shake;
+  if (gaze.id === null) { if (gaze.hold > 0) gaze.hold -= dt * (Math.abs(b.v) > 1 ? 1 : .25); else { const k = Math.exp(-dt * 3); gaze.yaw *= k; gaze.up *= k; } } { const z = calm ? 0 : (b.sprinting ? 6 : moto ? Math.min(7,b.v*.38) : 0) - b.brake * 1.6; if (Math.abs(z - zoom) > .02) zoom += (z - zoom) * (1 - Math.exp(-dt * 3)); lens(zoom); } b.group.visible = true; if (stops.seated) { b.first = false; stops.view(cam, look, gaze); snap = true; return; } const first = set.cam === 'first'; b.first = first; const rest = Math.abs(b.v) < .4 && mode !== 'tour' ? Math.min(1, idle += dt * .5) : (idle = 0), shake = calm ? 0 : Math.min(1, Math.abs(b.v) / 9), bob = Math.sin(b.crank * 2) * .008 * shake * (b.effort || 0) + Math.sin(b.dist * 5.1) * .003 * shake;
   if (first) { let d = b.yaw - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw = snap ? b.yaw : camYaw + d * (1 - Math.exp(-dt * 14)); const s = Math.sin(camYaw), c = Math.cos(camYaw), port = cam.aspect < 1 ? .16 : 0;
     const dive = calm ? 0 : b.dive || 0;
     const sway = calm ? 0 : Math.sin(b.crank) * (b.effort || 0) * (b.sprinting ? .034 : .017);
-    cam.position.set(b.x - s * (.36 + port - dive * .075) + c * sway,
-      1.6 + bob + b.h * 1.4 - dive * .052, b.z + c * (.38 + port - dive * .075) + s * sway); const t = b.steer * .5, g = camYaw + t + gaze.yaw; up += ((rest > .6 ? .10 : 0) - up) * (1 - Math.exp(-dt * 1.6)); const e = -.178 + up + gaze.up - (calm ? 0 : .024 * dive + .037 * b.bump - .24 * (b.pitch || 0)), ce = Math.cos(e) * 10; look.set(cam.position.x + Math.sin(g) * ce, cam.position.y + Math.sin(e) * 10, cam.position.z - Math.cos(g) * ce); cam.up.set(0, 1, 0); cam.lookAt(look); cam.rotateZ(-b.lean * (calm ? .1 : .42)); }
+    const distance=cart?.24:board?.09:moto?.33+port:.36+port;
+    const gait=cart?b.model.group.userData.phase||0:0;
+    const rise=cart?1.77:board?1.68:moto?1.49:1.6;
+    const bounce=calm?0:cart?.022*shake*Math.sin(gait*4*Math.PI):board?b.kickWeight*.035*Math.sin(b.kick*6.28):0;
+    cam.position.set(b.x - s * (distance - dive * .075) + c * sway,
+      rise + bounce + bob + b.h * 1.4 - dive * .052, b.z + c * (distance + (b.model?0:.02) - dive * .075) + s * sway); const t = b.steer * .5, g = camYaw + t + gaze.yaw; up += ((rest > .6 ? .10 : 0) - up) * (1 - Math.exp(-dt * 1.6)); const e = (cart?-.207:board?-.24:-.178) + up + gaze.up - (calm ? 0 : .024 * dive + .037 * b.bump - .24 * (b.pitch || 0)), ce = Math.cos(e) * 10; look.set(cam.position.x + Math.sin(g) * ce, cam.position.y + Math.sin(e) * 10, cam.position.z - Math.cos(g) * ce); cam.up.set(0, 1, 0); cam.lookAt(look); cam.rotateZ(-b.lean * (calm ? .1 : .42)); }
   else { // over the right shoulder. The camera has weight: it swings out in bends, falls back when the rider pulls away and leans a little with the bike
     let d = b.yaw - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); swing += (d * 10 - swing * 5.2) * Math.min(dt, .05); camYaw = snap ? b.yaw : camYaw + swing * Math.min(dt, .05); if (snap) { swing = 0; pull = b.v; } pull += (b.v - pull) * (1 - Math.exp(-dt * 1.7));
-    const a = camYaw + gaze.yaw, s = Math.sin(a), c = Math.cos(a), tall = cam.aspect < 1, side = tall ? .25 : .62; let r = 0; const R = Math.max(2.9, Math.min(4.9, (tall ? 4.1 : 4.45) + (b.v - pull) * .22 + Math.abs(b.v) * .05)) + (tall ? .5 : 0); while (r < R && G.city.clearance(b.x - s * (r + .5) + c * side, b.z + c * (r + .5) + s * side, .35) > .28) r += .3; r = Math.min(r, R);
-    cp.set(b.x - s * r + c * side, 1.78 + (R - r) * .30 + gaze.up * -1.2 + bob * .5 + b.h * .35 + (calm ? 0 : .075 * b.bump), b.z + c * r + s * side); if (snap) eye.copy(cp); else eye.lerp(cp, 1 - Math.exp(-dt * (gaze.id === null ? 11 : 18)));
+    const a = camYaw + gaze.yaw, s = Math.sin(a), c = Math.cos(a), tall = cam.aspect < 1, side = tall ? .25 : .62; let r = 0; const R = Math.max(2.9, Math.min(4.9, (tall ? 4.1 : 4.45) + (b.v - pull) * .22 + Math.abs(b.v) * .05)) + (tall ? .5 : 0) + (cart?1.82:board?.36:0); while (r < R && G.city.clearance(b.x - s * (r + .5) + c * side, b.z + c * (r + .5) + s * side, .35) > .28) r += .3; r = Math.min(r, R);
+    cp.set(b.x - s * r + c * side, (cart?2.36:1.78) + (R - r) * .30 + gaze.up * -1.2 + bob * .5 + b.h * .35 + (calm ? 0 : .075 * b.bump), b.z + c * r + s * side); if (snap) eye.copy(cp); else eye.lerp(cp, 1 - Math.exp(-dt * (gaze.id === null ? 11 : 18)));
     cl.set(b.x + s * 5 + c * side * .55, 1.0 + gaze.up * 5, b.z - c * 5 + s * side * .55); if (snap) look.copy(cl); else look.lerp(cl, 1 - Math.exp(-dt * 13)); cam.position.copy(eye); cam.up.set(0, 1, 0); cam.lookAt(look); if (!calm) cam.rotateZ(-b.lean * .16);
   }
   snap = false;
@@ -440,11 +467,11 @@ function step(dt, now, catchUp = false) {
   if (live) { if (onFoot > 0 && !auto) { onFoot = 0; b.onFoot = false; } let i = input();
     if (open) return;
     if (run && !run.started && i.go <= 0) i.go = 0;
-    stops.look(dt, mode === 'ride' && !auto && !run); if (stops.at) { stops.update(dt, i); i = { go: 0, turn: 0 }; b.v = 0; } else { stops.update(dt, i); if (auto) { if (i.go || i.turn) { if (mode !== 'tour') auto = false; else if (i.go < 0) i = { go: -1, turn: 0 }; else i = steerSelf(b, dt); } else i = steerSelf(b, dt); } } b.update(dt, i); G.road.update(b, audio, auto ? null : feedback, calm); if (!open && !auto) feedback.ride(b); if (run && !open) { run.update(i.go > 0, dt); run.track(b); } if (set.flow) hour = (hour + dt / (hour > 17 && hour < 19 ? 150 : hour > 20 || hour < 5.5 ? 28 : 75)) % 24; } // slow while the light is golden, quick through the night
+    stops.look(dt, mode === 'ride' && !auto && !run); if (stops.at) { stops.update(dt, i); i = { go: 0, turn: 0 }; b.v = 0; } else { stops.update(dt, i); if (auto) { if (i.go || i.turn) { if (mode !== 'tour') auto = false; else if (i.go < 0) i = { go: -1, turn: 0 }; else i = steerSelf(b, dt); } else i = steerSelf(b, dt); } } b.first=set.cam==='first' && !stops.seated; b.update(dt, i); G.road.update(b, audio, auto ? null : feedback, calm); if (!open && !auto) feedback.ride(b); if (run && !open) { run.update(i.go > 0, dt); run.track(b); } if (set.flow) hour = (hour + dt / (hour > 17 && hour < 19 ? 150 : hour > 20 || hour < 5.5 ? 28 : 75)) % 24; } // slow while the light is golden, quick through the night
   b.starting = !!run && !run.started;
   if (!open || mode === 'title') life.sees(gazeAt(), G.half || 1), life.update(dt, mode === 'title' ? { x: -900, z: -1000, yaw: 0, v: 0 } : b, coast, rung > 0, cam.position);
   if (live && (b.wet || G.spray.live)) G.spray.update(dt,b,life.cars,gazeAt(),audio);
-  if (live) { play.update(dt, true); if (!open) arrive(dt); if (life.horn) audio.horn(life.horn.pan, .1); if (life.ding) { audio.tram(life.heard?.tram.frontPan); life.ding = false; } if (life.flutter) { audio.flutter(); life.flutter = false; } } if ((hearTick -= dt) <= 0 && audio.c) { const yaw = gazeAt(), H = life.hear(b, yaw); audio.update({ rider: b, city: G.city, yaw, step: live && H.step, cup: live && H.cup, cafe: H.cafe, crowdPan: H.crowdPan, dt: .05 - hearTick, v: live ? b.v : 0, pedal: b.pedal && live, brake: live ? b.brake : 0, coast: mode === 'title' ? 200 : coast, calm: H.calm || 0, hour, flow: set.flow, tram: H.tram, cars: H.cars, ground: under, crowd: H.crowd, green: Math.hypot(b.x + 395, b.z - 640) < 330 ? 1 : .25, medina: b.x > -260 && b.x < 340 && b.z > -950 && b.z < -230 ? 1 : 0, night: sky.night.value, mosque: Math.hypot(b.x + 1186, b.z + 1440), fountain: Math.hypot(b.x - G.marks.fountain[0], b.z - G.marks.fountain[1]) }); hearTick = .05; }
+  if (live) { play.update(dt, true); if (!open) arrive(dt); if (life.horn) audio.horn(life.horn.pan, .1); if (life.ding) { audio.tram(life.heard?.tram.frontPan); life.ding = false; } if (life.flutter) { audio.flutter(); life.flutter = false; } } if ((hearTick -= dt) <= 0 && audio.c) { const yaw = gazeAt(), H = life.hear(b, yaw); audio.update({ rider: b, live, city: G.city, yaw, step: live && H.step, cup: live && H.cup, cafe: H.cafe, crowdPan: H.crowdPan, dt: .05 - hearTick, v: live ? b.v : 0, pedal: b.pedal && live, brake: live ? b.brake : 0, coast: mode === 'title' ? 200 : coast, calm: H.calm || 0, hour, flow: set.flow, tram: H.tram, cars: H.cars, ground: under, crowd: H.crowd, green: Math.hypot(b.x + 395, b.z - 640) < 330 ? 1 : .25, medina: b.x > -260 && b.x < 340 && b.z > -950 && b.z < -230 ? 1 : 0, night: sky.night.value, mosque: Math.hypot(b.x + 1186, b.z + 1440), fountain: Math.hypot(b.x - G.marks.fountain[0], b.z - G.marks.fountain[1]) }); hearTick = .05; }
   if (catchUp) {
     slowTick -= dt;
     sky.time.value += dt;
@@ -452,7 +479,7 @@ function step(dt, now, catchUp = false) {
   }
   if (open && mode !== 'title' && !still) return;
   if ((slowTick -= dt) <= 0) { slowTick = .15; if (mode !== 'title') trimming = true; if (Math.abs(hour - sky.hour) > .004) { sky.setHour(hour); lights(); } G.hours(life.hour = hour); if (mode !== 'title') { const s = G.city.nearestStreet(b.x, b.z, e => G.city.names[e.name].some(Boolean), 60); { const q = G.city.nearestStreet(b.x, b.z, e => e.kind <= 6, 30); const u0 = under; under = !q || q.d > q.edge.w / 2 + (q.edge.side || 0) + .4 ? (Math.hypot(b.x + 1150, b.z + 1300) < 260 || Math.hypot(b.x - 95, b.z - 385) < 90 ? 'paving' : 'dirt') : q.d > q.edge.w / 2 || q.edge.kind === 6 ? 'paving' : q.edge.kind === 5 || q.edge.w < 4.6 ? 'setts' : 'asphalt'; if (live && under !== u0 && (under === 'paving' || u0 === 'paving') && Math.abs(b.v) > 2.5 && mode !== 'title') { b.bump = Math.max(b.bump, .3); b.vh = Math.min(5.5, 1.8 + Math.abs(b.v) * .4); audio.kerb(); feedback.pulse('kerb'); } b.surface = under; b.rough = { asphalt: .12, paving: .4, setts: 1, dirt: .8 }[under] * (calm ? .3 : 1); } { const n0 = name; name = s && s.d < s.edge.w / 2 + 14 ? G.city.names[s.edge.name] : null; const f = name?.[0], told = save.told ||= []; onStreet = n0 && f === n0[0] ? onStreet + .15 : 0; if (!ui.clear && !run && Math.abs(b.v) < 3 && onStreet > 2.5 && LORE[f] && !told.includes(f) && ui.quiet && !here && live) { told.push(f); ui.note(set.lang === 'ar' && name[1] || f, LORE[f][set.lang], 10000); } } G.props.wires(b.x, b.z, G.half); coast = 999; G.coast.near(b.x, b.z, 400, p => { coast = Math.min(coast, Math.hypot(p[0] - b.x, p[1] - b.z)); }); b.exposure = exposure(G.city,b.x,b.z,coast); if (!ui.clear) ui.tick(Math.abs(b.v) * 3.6, name); const c = document.getElementById('mini'); if (c && !open && !ui.clear) G.maps.mini(c, b, route, target, reached, !set.game || run ? null : play.cat || play.tip, run?.ghost()); } }
-  camera(dt, now); if (!open && mode !== 'title' && level > 1) G.probe.update(b.x, b.z, sky.hour); if (mode !== 'title') b.lamp.intensity = Math.max(b.wet ? .4 : 0,sky.night.value) * 60; const f = mode === 'title' ? { x: cam.position.x, z: cam.position.z } : b; { const y = gazeAt(); const L = G.scatters, begin = performance.now();
+  camera(dt, now); if (!open && mode !== 'title' && level > 1) G.probe.update(b.x, b.z, sky.hour); if (mode !== 'title') b.lamp.intensity = (b.vehicle==='skateboard'||b.vehicle==='carrossa') ? 0 : Math.max(b.wet ? .4 : 0,sky.night.value) * 60; const f = mode === 'title' ? { x: cam.position.x, z: cam.position.z } : b; { const y = gazeAt(); const L = G.scatters, begin = performance.now();
     // A single deadline covers façade construction, culling and instance uploads.
     // Always advance at least one group to avoid starving a slow device.
     // Reserve room for the last indivisible group of adjacent detail levels.

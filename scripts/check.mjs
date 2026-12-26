@@ -1412,6 +1412,53 @@ if(only.includes('talkCity')) jobs.talkCity=async()=>{
   ok('44 voiced lines, trilingual cues and two speakers using a streamed scene',r.valid===44 && r.turns.join()==='0,1' && r.heard && r.bytes<400000,JSON.stringify(r));
   await p.close();
 };
+if(only.includes('handoff')) jobs.handoff=async()=>{
+  const p=await fast({viewport:{width:872,height:490}});
+  await p.click('[data-mode=ride]');
+  const r=await p.evaluate(async()=>{
+    const {G,act,step,draw}=ride,{life,city,bike,cam}=G;
+    const {startDelivery,rideDelivery}=await import('./src/couriers.js');
+    const {customerStep}=await import('./src/curbside.js');
+    act.jump('market');
+    act.hour(16);
+    for(let i=0;i<20;i++)step(.03,i*30);
+    const c=life.mopeds.find(o=>o.delivery && !o.off);
+    const q=life.people.find(o=>!o.off && !o.order && !o.carry);
+    const results=[];
+    if(!c||!q)return {results};
+    // Keep the actual market pavement, tram network and parked obstacles.
+    life.people=[q];life.cars=[];life.mopeds=[c];
+    for(const [id,link,X,Z] of [[8799,37935,724.6434,-174.3119],[8815,38040,759.748,-183.3378],[8528,36140,634.754,-180.279]]) {
+      Object.assign(c,{off:false,edge:city.edges[id],dir:1,s:6,v:9,next:null});
+      startDelivery(c);
+      Object.assign(q,{off:false,link,X,Z,order:null,carry:false,wave:0,notice:0,wait:0});
+      Object.assign(bike,{x:X+8*c.dx,z:Z+8*c.dz,v:0});
+      const stages=new Set();
+      for(let tick=0;tick<450;tick++) {
+        rideDelivery(life,c,bike,.03,true);
+        if(!c.drop)break;
+        stages.add(c.drop.stage);
+        if(q.order)customerStep(life,q,bike,.03);
+        if(c.drop.stage==='pass' && c.drop.clock>.72)break;
+      }
+      results.push({id,stages:[...stages],v:c.v});
+      if(c.drop?.stage!=='pass')continue;
+      bike.group.visible=false;
+      life.lastX=bike.x;life.lastZ=bike.z;
+      const x=(c.X+q.X)/2,z=(c.Z+q.Z)/2;
+      cam.position.set(x+2.55*c.dx-.72*c.dz,1.46,z+2.55*c.dz+.72*c.dx);
+      cam.lookAt(x,1.03,z);
+      life.sees(Math.atan2(x-cam.position.x,cam.position.z-z),1.2);
+      life.update(.02,bike,1000,false,cam.position);
+      draw();
+      return {results,boxes:life.cargo.count,bags:life.bags.count,take:c.drop?.take};
+    }
+    return {results};
+  });
+  ok('market handoff rendered with courier box and bag in transit',r.boxes>0 && r.bags>0 && r.take>0 && r.take<1,JSON.stringify(r));
+  if(out)await p.screenshot({path:out+'/handoff.png',timeout:150000});
+  await p.close();
+};
 if(only.includes('courierVisit')) jobs.courierVisit=async()=>{
   const p=await fast();
   await p.click('[data-mode=ride]');
@@ -1434,7 +1481,120 @@ if(only.includes('courierVisit')) jobs.courierVisit=async()=>{
     return {boxes:G.life.cargo.count,moving:q.v,active:G.life.mopeds.filter(c=>c.delivery&&!c.off).length};
   });
   ok('courier with insulated box in the market traffic',r.boxes>0 && r.active>0,JSON.stringify(r));
-  if(out)await p.screenshot({path:out+'/courier.png'});
+  if(out)await p.screenshot({path:out+'/courier.png',timeout:150000});
+  await p.close();
+};
+if(only.includes('travel')) jobs.travel=async()=>{
+  const p=await page({viewport:{width:740,height:420},isMobile:true,hasTouch:true},false);
+  await p.evaluate(()=>ride.level(0));
+  await p.click('[data-mode=ride]');
+  const starts=await p.evaluate(()=>{
+    ride.act.hour(16); ride.act.set('flow',false);ride.act.set('clearView',true);
+    const b=ride.G.bike;
+    return {x:b.x,z:b.z,yaw:b.yaw};
+  });
+  for(const kind of ['motorbike','skateboard','carrossa','bicycle']){
+    await p.evaluate(()=>ride.act.menu());
+    const hidden=!(await p.locator('[data-ride=carrossa]').isVisible());
+    if(kind==='motorbike')ok('cart kept inside settings and three direct choices',hidden && await p.locator('.rides button').count()===3);
+    if(out && kind==='motorbike')await p.screenshot({path:out+'/menu.png',timeout:150000});
+    if(kind==='carrossa' && hidden)await p.click('.menu summary');
+    await p.click('[data-ride='+kind+']');
+    const label=await p.locator('.p-go small').innerText();
+    ok('touch control reflects '+kind,label===({motorbike:'Throttle',skateboard:'Push',carrossa:'Walk',bicycle:'Pedal'})[kind],label);
+    const info=await p.evaluate(({kind,starts})=>{
+      const {G,act,step}=ride,b=G.bike;
+      act.set('cam','third');
+      Object.assign(b,starts);
+      const old=b.dist;
+      dispatchEvent(new KeyboardEvent('keydown',{code:'ArrowUp',key:'ArrowUp'}));
+      for(let i=0;i<60;i++)step(.025,i*25);
+      dispatchEvent(new KeyboardEvent('keyup',{code:'ArrowUp',key:'ArrowUp'}));
+      const speed=b.v, distance=b.dist-old;
+      let good=true;
+      b.group.updateMatrixWorld(true);
+      b.group.traverseVisible(q=>{if(!q.matrixWorld.elements.every(Number.isFinite))good=false;});
+      return {good,vehicle:b.vehicle,speed,distance,rider:b.rider.group.visible,stored:JSON.parse(localStorage.getItem('casa.settings')).vehicle,
+        visible:b.body.children.filter(o=>o.visible).length};
+    },{kind,starts});
+    ok('mode change and propulsion '+kind,info.good && info.stored===kind && info.vehicle===kind && info.distance>.5 && info.speed>.5 && info.rider===(kind!=='carrossa'),JSON.stringify(info));
+    if(out)for(const cam of kind==='bicycle'?['third']:['third','first']){
+      await p.evaluate(cam=>{ride.act.set('cam',cam);ride.step(.01,1650);ride.draw()},cam);
+      await p.screenshot({path:out+'/'+kind+'-'+cam+'.png',timeout:120000});
+    }
+    const v=await p.evaluate(()=>{
+      const {G,step}=ride,b=G.bike;
+      dispatchEvent(new KeyboardEvent('keydown',{code:'ArrowDown',key:'ArrowDown'}));
+      for(let i=0;i<100;i++)step(.025,1700+i*25);
+      dispatchEvent(new KeyboardEvent('keyup',{code:'ArrowDown',key:'ArrowDown'}));
+      return b.v;
+    });
+    ok('brake holds '+kind,v===0,String(v));
+  }
+  await p.close();
+};
+if(only.includes('travelAudio')) jobs.travelAudio=async()=>{
+  const p=await browser.newPage();
+  await p.goto(url+'src/audio.js');
+  const r=await p.evaluate(async()=>{
+    const {Audio}=await import('./audio.js'), {Conversations}=await import('./conversations.js');
+    const rate=24000,c=new OfflineAudioContext(2,rate*18,rate),audio=new Audio();
+    audio.build(c);
+    const s=audio.street;
+    await s.ready;
+    await s.loadRain();
+    const l=s.locations;
+    await l.prepare('market3');await l.prepare('market4');
+    const base=s.pcmBytes,clip=await s.exchange('supper');
+    const release=s.retain(clip),release2=s.retain(clip);
+    const delta=s.pcmBytes-base;
+    release();release2();
+    const countOnce=delta===clip.length*clip.numberOfChannels*4 && s.pcmBytes===base;
+    const chat=new Conversations();
+    chat.recent.set('yassine',90);
+    const pair=Object.assign([{X:2,Z:0,f:true,here:true},{X:3,Z:0,f:true,here:true}],{distance:2});
+    const bike={x:0,z:0,yaw:0};
+    const scene={h:{audio,set:{lang:'fr'},G:{bike,sky:{hour:16},life:{pairs:[pair]}}},bubble(){}};
+    chat.update(scene);
+    const request=chat.scene.request;
+    bike.x=50;
+    chat.update(scene);
+    const aborted=request.signal.aborted;
+    const views=['motorbike','skateboard','carrossa','bicycle'];
+    const rider={model:{group:{userData:{phase:0,trot:0}}}};
+    const w={rider,live:true};
+    let size=0;
+    async function tick(i){
+      const time=i*.05;
+      rider.vehicle=views[Math.min(3,Math.floor(time/5.5))];
+      const gas=Math.min(1,(time%5.5)*.8,Math.max(0,5.5-time%5.5));
+      Object.assign(rider,{throttle:gas,v:gas*6,rpm:.82+gas,kickCount:Math.floor(time),kickWeight:.8});
+      Object.assign(rider.model.group.userData,{phase:time%1,trot:0});
+      w.v=rider.v;
+      s.travel(rider);
+      if(s.personal)await s.personal.ready;
+      s.vehicleSound(w);
+      size=Math.max(size,s.pcmBytes);
+    }
+    await tick(0);
+    for(let i=1;i<360;i++)c.suspend(i*.05).then(async()=>{try{await tick(i)}finally{await c.resume()}});
+    const buffer=await c.startRendering();
+    const a=buffer.getChannelData(0);
+    const levels=views.map((v,i)=>a.subarray(5.5*i*rate+rate*.4,5.5*(i+1)*rate).reduce((t,v)=>t+v*v,0));
+    const bytes=new Uint8Array(new Int16Array(a.map(v=>Math.max(-1,Math.min(v,1))*32767)).buffer);
+    let pcm='';
+    for(let i=0;i<bytes.length;i+=32000)pcm+=String.fromCharCode(...bytes.subarray(i,i+32000));
+    window.modesPCM=btoa(pcm);
+    return {levels,aborted,countOnce,size,base,after:s.pcmBytes};
+  });
+  ok('throttle, wheel buzz and hoofbeats stop on switching back to cycling',
+    r.levels.slice(0,3).every(n=>n>1) && r.levels[3]<.001,JSON.stringify(r));
+  ok('mode changes with rain and both market beds stay within 45 MiB',r.size<45*1048576);
+  ok('one dialogue buffer, stale fetch aborted, mode memory released',r.countOnce&&r.aborted&&r.after===r.base);
+  if(out) {
+    const {writeFile}=await import('node:fs/promises');
+    await writeFile(out+'/modes.pcm',Buffer.from(await p.evaluate(()=>window.modesPCM),'base64'));
+  }
   await p.close();
 };
 const names = only.length ? only : [...Object.keys(jobs), ...(out ? Object.keys(views) : [])], queue = names.filter(n => jobs[n]).map(n => jobs[n]), vs = names.filter(n => views[n]); if (vs.length) for (let k = 0; k < 2; k++) { const l = vs.filter((_, i) => i % 2 === k); if (l.length) queue.push(() => view(l)); }

@@ -152,3 +152,9 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--blue)}.hr{d
 .recordTimes .chosen{font-weight:bold;color:var(--blue)}
 @media(max-height:520px) and (min-width:570px){.cup .courses{gap:3px}.cup .courses button{padding:4px 6px}}
 .freeRide #breath,.clearView #where,.clearView #says,.clearView #note,.clearView #toast,.clearView #air{display:none!important}
+.rides{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:10px 0 14px}
+.rides button,.cart-mode{background:#e8eff4;color:var(--ink);border:1px solid var(--line);border-radius:13px;font-size:clamp(11px,3vw,14px);padding:9px 2px;min-height:44px}
+.rides button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.rides svg{width:29px;height:29px}
+.rides [aria-pressed=true],.cart-mode[aria-pressed=true]{color:white;background:#074a86;border-color:#074a86}
+.cart-mode{width:100%;margin:2px 0 10px;font-size:14px;font-weight:650}

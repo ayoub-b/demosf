@@ -18,7 +18,7 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 | Key | |
 |---|---|
 | Arrows, WASD or ZQSD | ride |
-| Shift / Space | sprint / bell |
+| Shift / Space | go faster / ring or honk |
 | F, M, C, P, G, R | find a place, map, camera, photo, follow the way automatically, radio |
 | Escape | menu |
 
@@ -36,6 +36,8 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 | `src/tramway.js`, `src/props.js`, `src/plants.js` | tram stops, wires and fences; lamps, parked cars and mopeds; trees |
 | `src/street.js`, `src/clutter.js` | shop goods on the pavement, vendors' carts, market stalls, flags; crates, gas bottles, bins and chairs |
 | `src/cars.js`, `src/people.js`, `src/life.js` | vehicles; people; everything that moves by itself |
+| `src/drive.js`, `src/vehicles.js`, `src/carrossa.js` | alternate controls, geometry and donkey gait |
+| `src/couriers.js`, `src/curbside.js` | delivery traffic and handoffs |
 | `src/bike.js`, `src/rider.js`, `src/play.js`, `src/stops.js` | the bike, its rider, and things to do |
 | `src/audio.js`, `src/soundscape.js`, `src/voices.js`, `src/radio.js` | sampled ambience and dialogue, procedural effects and radio |
 | `src/surface.js`, `src/post.js`, `src/kit.js` | materials, image finishing, small tools |
@@ -56,6 +58,10 @@ To rebuild the map: `pip install pyarrow shapely`, run `fetch_layer.py <theme> <
 ## Free riding and optional game mode
 
 **Ride** starts a free ride. The garage is open, with separate bike choices for free riding and the game. Cats, people, cafés, weather and traffic remain in the city. **Menu → Settings → Clear view** hides the instruments, speech bubbles and notices. The riding controls and sound remain available.
+
+Open **Menu** during a ride to switch between bicycle, motorbike and skateboard. The donkey cart is tucked away under **Menu → Settings → Carrossa**. The choice is saved on this device. Switching brings you to a stop in the current street. A timed race temporarily puts you back on the bicycle.
+
+Hold forward to pedal, open the throttle, push off or walk the donkey. Use Shift or the double arrows for more speed. Let go to coast or slow the cart. Brake to a stop, then release and press again to back up. Press C or tap the camera to see the handlebar instruments, watch the skateboarder balance or look down the reins.
 
 For races, collections and rewards, turn on **Menu → Settings → Game mode**. Turning it off returns to free riding and keeps past records and collections. Both preferences are local to the browser.
 
@@ -111,6 +117,10 @@ New rides start with the radio off. Existing settings are preserved. Press R to 
 
 After a map jump, the game populates nearby streets immediately. At crossings, walkers look both ways and approaching cyclists can prompt a sidestep. Vendors turn toward the rider. Cars and buses have separate acceleration profiles and brighter brake lights when slowing down.
 
+**Daba** is a fictional local delivery service. Look for its insulated boxes near Marché Central. Couriers filter past queues and sometimes start before a green in dry conditions. At an accessible curb a customer can walk over, take a bag and return to the pavement. If the way stays blocked the pair can abandon the exchange. The courier checks for approaching traffic before pulling out.
+
+Run `node scripts/check-couriers.mjs`, `node scripts/check-drive.mjs`, `node scripts/check-carrossa.mjs` and `node scripts/check-body-language.mjs` to test the simulation without WebGL. In Chromium, `node scripts/check.mjs '' travel handoff courierVisit travelAudio` checks mode switching, a staged curbside transfer on the market map, live courier traffic and the audio lifecycle. Replace the empty quotes with an existing directory to save screenshots and audio.
+
 Drivers choose their outgoing street before reaching the intersection. They ease off for a bend and keep rolling when the street continues straight. Listen for changes in engine load and the air valve as a bus stops. On the bicycle, pressure peaks twice each crank revolution. The chain responds to that pressure, the frame rocks from side to side and the rider shifts weight during braking. Full vibration adds a light tap when you take up the pedals at low speed.
 
 The camera controls where you hear each nearby speaker and passing vehicle. The browser uses headphone spatialisation (HRTF) for up to three foreground sources, or two on devices reporting four or fewer CPU threads. Other sounds use stereo panning. Buildings muffle sounds behind walls. Eight short probes on the height map set the street reverb and estimate the delay, direction and level of the first reflection from a passing vehicle. This approximates the street geometry. Headphones make the change easiest to hear.
@@ -118,6 +128,8 @@ The camera controls where you hear each nearby speaker and passing vehicle. The 
 Audio loads after sound is enabled. Of the 25 stereo backgrounds across six settings, 23 are excerpts from eight Casablanca field recordings, totalling 10 minutes and 44 seconds before crossfades. The two surf backgrounds, additional effects and six fictional Darija speakers use OpenAI Sound. Engine speed tracks throttle, shifts and closing speed. Close passes line up with the nearest approach of a bus, scooter, car or tram. At cafés, glasses, chairs, coins and the espresso machine stay at the table as you move on. During nearby dialogue, a filter briefly reduces competing frequencies around 2.1 kHz in the background. `src/voices.js` maps each greeting to its Arabic caption, start and duration. Unvoiced lines remain readable in all three languages. Missing effects fall back to procedural sound where available.
 
 Nearby footsteps follow the walk cycle, and cup sounds follow a seated drinker or a café order. The mixer chooses the closest contact of each type, pans it relative to the camera and suppresses sounds behind walls. Brake pressure triggers the lever and controls the friction sound together with wheel speed and wetness.
+
+The motorbike, skateboard and donkey cart use separate effects made with OpenAI Sound. Engine pitch and filter follow speed and throttle. The skateboard sound follows wheel speed and road surface. Hoof sounds use the animated walk and trot phases. The mixer fetches the selected mode’s file on demand, releases it on switching and cancels pending dialogue requests when the rider moves out of earshot.
 
 Each field excerpt lasts 28 seconds, with a high-pass filter, level matching and a crossfade on playback. File suffixes follow the order of the listed start times. The scenes evoke similar settings around Casablanca. Marché Central uses recordings from covered markets elsewhere in the city. In `market3.mp3` the closest counting phrases were separated by time, frequency and stereo correlation. They play from the west stall via `vendor.mp3`, in sync with the remaining stereo crowd. Some background sound remains in the separated voice.
 

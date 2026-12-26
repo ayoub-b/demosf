@@ -51,8 +51,15 @@ export class Feedback {
       if (b.skid && !this.skid) this.pulse('skid');
       else if (b.brake > .45 && this.brake <= .45 && b.v > 1) this.pulse('brake');
       else if (b.sprinting && !this.sprint) this.pulse('sprint');
+      else if (b.vehicle==='skateboard' && b.kickCount && b.kickCount!==this.lastPush) this.pulse('drive');
+      else if (b.vehicle==='motorbike' && b.throttle>.55 && !(this.gas>.55)) this.pulse('sprint');
+      else if (b.vehicle==='carrossa' && b.v>1 && b.dist>(this.nextHoof||0)) {
+        this.pulse('drive');
+        this.nextHoof=b.dist+(b.v>2.7?2.1:1.19);
+      }
       else if (b.pedal && !this.driving && b.v > .6 && b.v < 5) this.pulse('drive');
     }
+    this.gas=b.throttle; this.lastPush=b.kickCount;
     this.driving = b.pedal && b.v > .6;
     this.active = true;
     this.skid = b.skid;

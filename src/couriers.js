@@ -1,3 +1,4 @@
+import { cancelStop, offerStop, stopSpeed, nearRider } from './curbside.js';
 // Couriers use the same directed road graph and signals as the cars. Distances
 // are in metres, with positive offsets to the right of the direction of travel.
 import { crossingSpeed, signalSpeed } from './traffic.js';
@@ -17,6 +18,8 @@ function point(c,s,out) {
 }
 
 export function startDelivery(c) {
+  cancelStop(c);
+  c.cooldown=c.look=c.chest=0;
   const p=point(c,c.s,marker);
   c.lane=c.target=home(c.edge);
   c.X=p.x-p.dz*c.lane;
@@ -150,10 +153,14 @@ function safeSpeed(life,c,p,want) {
     if(side*after>0 && Math.min(Math.abs(side),Math.abs(after))>width) return;
     want=Math.min(want,pace(Math.max(0,vx*dx+vz*dz),gap,wet));
   };
-  yieldTo(p.x-c.X,p.z-c.Z,p.v*Math.sin(p.yaw),-p.v*Math.cos(p.yaw),1.56,1.05);
+  const fx=Math.sin(p.yaw),fz=-Math.cos(p.yaw);
+  if(p.vehicle==='carrossa') {
+    for(const n of [-1.6,-.52,.55,1.62,2.7])
+      yieldTo(p.x+fx*n-c.X,p.z+fz*n-c.Z,p.v*fx,p.v*fz,1.83,.77);
+  } else yieldTo(p.x-c.X,p.z-c.Z,p.v*fx,p.v*fz,1.56,1.05);
   for(const walkers of [life.people,life.departures]) for(const q of walkers) {
     if(q.off || !(Math.abs(q.X-c.X)<26 && Math.abs(q.Z-c.Z)<26)) continue;
-    const v=q.wait>0 ? 0 : q.pace||1.55;
+    const v=q.wait>0 || q.order ? 0 : q.pace||1.55;
     yieldTo(q.X-c.X,q.Z-c.Z,(q.dx||0)*v,(q.dz||0)*v,.99,.38);
   }
   for(const t of life.trams) {
@@ -182,7 +189,7 @@ export function clearDelivery(life,c,p,x,z,yaw) {
   const dx=Math.sin(yaw), dz=-Math.cos(yaw);
   for(let n=-1;n<=1;n++) {
     const a=x+dx*n*.58,b=z+dz*n*.58;
-    if(life.city.clearance(a,b,.49)<.46 || (a-p.x)**2+(b-p.z)**2<1.1**2) return false;
+    if(life.city.clearance(a,b,.49)<.46 || nearRider(p,a,b,p.vehicle==='carrossa'?.48:1.1)) return false;
   }
   for(const list of [life.cars,life.mopeds]) for(const o of list) {
     if(o===c || o.off || !(Math.abs(o.X-x)<8 && Math.abs(o.Z-z)<8)) continue;
@@ -215,13 +222,23 @@ export function rideDelivery(life,c,p,dt,main) {
     startDelivery(c);
     if(!clearDelivery(life,c,p,c.X,c.Z,c.yaw)) { c.off=true; return; }
   }
-  if((c.think-=dt)<=0) {
+  c.cooldown-=dt;
+  if((c.think-=dt)<=0 && !c.drop) {
     chooseLane(life,c);
+    offerStop(life,c,p);
     c.think=.17+c.ph*.08;
   }
   let want=life.approach(c,main,life.wet ? 8.3 : 10.6);
+  if(c.drop) {
+    want=Math.min(want,stopSpeed(life,c,p,dt));
+    if(c.drop && c.drop.stage!=='pullIn') {
+      c.v=c.mx=c.mz=c.idle=0;
+      c.lean*=Math.exp(-dt*9);
+      return;
+    }
+  }
   if(c.filtering) want=Math.min(want,life.wet ? 4.1 : 5.55);
-  if(c.obstacle<Infinity) want=Math.min(want,pace(0,c.obstacle-1.6,life.wet));
+  if(!c.drop && c.obstacle<Infinity) want=Math.min(want,pace(0,c.obstacle-1.6,life.wet));
   want=safeSpeed(life,c,p,want);
   c.v+=clamp(want-c.v,-dt*(life.wet?6:8.5),dt*3.1);
   const oldX=c.X,oldZ=c.Z,oldS=c.s,oldYaw=c.yaw;

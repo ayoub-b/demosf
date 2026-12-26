@@ -72,6 +72,7 @@ export class Soundscape {
     this.traffic = new Map();
     this.nextVoice = 0;
     this.speakers=new Set();
+    this.clips=new Map();
     this.spatial=new Spatial(this.c,globalThis.navigator?.hardwareConcurrency<=4 ? 2 : 3);
   }
 
@@ -90,7 +91,7 @@ export class Soundscape {
         const response = await fetch(new URL('../assets/audio/' + name + '.mp3', import.meta.url));
         if (!response.ok) throw Error(response.status);
         const bytes = await response.arrayBuffer();
-        const context=name==='vendor' ? dialogue : zone || ['foley','braking','street','close'].includes(name) ? effects
+        const context=name==='vendor' ? dialogue : zone || ['foley','braking','street','close','chain','hub','tread','showers','bus','motor','petrol','scooter'].includes(name) ? effects
           : name==='voices' ? speech : ['neighbours','shops','friends'].includes(name) ? dialogue : street;
         const buffer=await context.decodeAudioData(bytes);
         this.pcmBytes += buffer.numberOfChannels * buffer.length * 4;
@@ -105,17 +106,99 @@ export class Soundscape {
     };
     // Keep at most one short conversation per active pair. The browser
     // can cache the compressed file without pinning a full cast in RAM.
-    this.exchange=async topic=>{
+    const short=async(path,context,signal)=>{
       try {
-        const response=await fetch(new URL('../assets/audio/casa/'+topic+'.mp3',import.meta.url));
-        if(response.ok) return await dialogue.decodeAudioData(await response.arrayBuffer());
-      } catch { /* Leave the other nearby exchanges available offline. */ }
+        const response=await fetch(new URL('../assets/audio/'+path+'.mp3',import.meta.url),{signal});
+        if(response.ok) {
+          const compressed=await response.arrayBuffer();
+          if(!signal?.aborted)return await context.decodeAudioData(compressed);
+        }
+      } catch { /* Optional local detail may be unavailable or cancelled. */ }
       return null;
     };
+    this.extra=(name,signal)=>short(name,effects,signal);
+    this.exchange=(topic,signal)=>short('casa/'+topic,dialogue,signal);
     this.locations=new Locations(this,name=>loadOne(name,true));
     this.loadRain = () => this.rainReady ??= this.ready.then(() => loadOne('showers'));
     const worker = async () => { while (queue.length) await loadOne(queue.shift()); };
     return this.ready = Promise.all([worker(), worker()]);
+  }
+
+  // Only a selected vehicle can own an extra loop. Abort a stale fetch if
+  // someone changes modes twice while still on a slow mobile connection.
+  travel(rider) {
+    const key={motorbike:'moto',skateboard:'board',carrossa:'hooves'}[rider?.vehicle];
+    const old=this.personal, t=this.c.currentTime;
+    if(old?.key===key)return;
+    if(old) {
+      old.request.abort();
+      if(!old.bed && old.bytes) {
+        this.pcmBytes-=old.bytes;
+        delete this.buffers[old.key];
+      }
+      if(old.bed) {
+        const {bed}=old;
+        bed.gain.setTargetAtTime(0,t,.026);
+        bed.source.onended=()=>{
+          bed.output.disconnect();
+          this.pcmBytes-=old.bytes;
+        };
+        bed.source.stop(t+.13);
+        delete this.buffers[old.key];
+        delete this.ends[old.key];
+      }
+      this.personal=null;
+    }
+    if(!key)return;
+    const slot=this.personal={key,request:new AbortController()};
+    slot.ready=this.extra(key,slot.request.signal).then(buf=>{
+      if(!buf || slot!==this.personal)return;
+      slot.bytes=buf.length*buf.numberOfChannels*4;
+      this.pcmBytes+=slot.bytes;
+      this.buffers[key]=buf;
+      if(key!=='hooves') {
+        this.ends[key]=splice(buf,key==='board'?.39:.18);
+        slot.bed=this.loop(key);
+      } else {
+        slot.previous=rider.model.group.userData.phase;
+      }
+    });
+  }
+
+  vehicleSound(w) {
+    const b=w.rider,t=this.c.currentTime;
+    this.travel(this.audio.on?b:null);
+    const slot=this.personal;
+    if(!slot)return;
+    const speed=w.live===false?0:Math.abs(w.v), {bed,key}=slot;
+    if(key==='hooves' && this.buffers.hooves) {
+      const {phase,trot}=b.model.group.userData;
+      const prev=slot.previous;
+      slot.previous=phase;
+      if(speed<.08 || !this.audio.on || Math.abs(phase-prev)<.00001)return;
+      const crossed=f=>b.v>=0 ? (prev<=phase ? prev<f && phase>=f : prev<f || phase>=f)
+        : (prev>=phase ? prev>f && phase<=f : prev>f || phase<=f);
+      const offsets=[0,.26*(1-trot),.5,.5+.26*(1-trot)];
+      for(let i=0;i<4;i++) {
+        if((trot>.82 && i%2) || !crossed(offsets[i]))continue;
+        const starts=[.33,.63,.94,1.27,1.86,2.22];
+        // No repeated shoe sample on successive contacts.
+        slot.beat=((slot.beat||0)+1+Math.floor(Math.random()*(starts.length-1)))%starts.length;
+        const at=starts[slot.beat];
+        this.play('hooves',at,.245,.37+.12*trot,(i<2?-.15:.15),.05,.95+Math.random()*.09);
+      }
+    }
+    if(!bed)return;
+    const bike=key==='moto',gas=b.throttle||0;
+    const gain=bike ? .20+.16*gas+.08*Math.min(speed/13,1)
+      : Math.min(1,speed*.45)*(w.ground==='asphalt'?.33:.44);
+    bed.gain.setTargetAtTime(w.live===false?0:gain,t,.065);
+    bed.rate.setTargetAtTime(bike?b.rpm||.8:Math.min(1.62,.49+.133*speed),t,.064);
+    bed.cutoff.setTargetAtTime(bike?2400+gas*5500:3100+690*speed,t,.11);
+    if(!bike && b.kickCount!==slot.kick) {
+      if(b.kickWeight>.3 && speed>.1 && this.buffers.foley)this.play('foley',0,.23,.23,.17,0,.91);
+      slot.kick=b.kickCount;
+    }
   }
 
   loop(name, to=this.audio.world) {
@@ -134,11 +217,26 @@ export class Soundscape {
     return { source, startTime, offset, output: pan, gain: level.gain, cutoff: filter.frequency, pan: pan.pan, rate: source.playbackRate };
   }
 
+  // The pending answer and both sources can share one decoded clip.
+  // Count it once and release it after the last source finishes.
+  retain(clip) {
+    const bytes=clip.numberOfChannels*clip.length*4;
+    if(!this.clips.has(clip))this.pcmBytes+=bytes;
+    this.clips.set(clip,(this.clips.get(clip)||0)+1);
+    return ()=>{
+      const n=this.clips.get(clip)-1;
+      if(n)this.clips.set(clip,n);
+      else { this.clips.delete(clip);this.pcmBytes-=bytes; }
+    };
+  }
+
   play(name, start, duration, volume, pan, far, rate = 1, spatial = null, clip = null) {
     const source = this.c.createBufferSource();
     source.buffer = clip || this.buffers[name];
     source.playbackRate.value = rate;
+    const release=clip && this.retain(clip);
     if (spatial) source.onended = () => {
+      release?.();
       if (spatial.person?.mouth===spatial.motion && spatial.person) spatial.person.mouth=null;
       this.speakers.delete(spatial);
       spatial.channel.close();
@@ -333,13 +431,15 @@ export class Soundscape {
     const set = (p, value, time = .09) => p.setTargetAtTime(value, now, time);
     const { tread, hub, rail, chain } = this.beds;
     this.locations?.update(w,calm,sea,day);
+    this.vehicleSound(w);
+    const alternate=!!w.rider?.vehicle && w.rider.vehicle!=='bicycle';
     const { city, rider, yaw = rider?.yaw ?? 0 } = w;
     this.cafe(w,yaw);
     if(w.step) this.contact(w.step,city,rider,yaw);
     if(w.cup) this.contact(w.cup,city,rider,yaw);
     const rim=this.beds.braking;
     if(rim) {
-      const pressure=clamp(w.brake||0,0,1);
+      const pressure=alternate?0:clamp(w.brake||0,0,1);
       const load=Math.sqrt(pressure)*Math.min(1,speed/3.5);
       set(rim.gain,load*(rider?.wet?.19:.115),.052);
       set(rim.rate,.63+Math.min(.75,speed*.066),.1);
@@ -401,11 +501,11 @@ export class Soundscape {
       set(chain.rate, .58 + (rider?.cadence ?? speed) * .072);
     }
     if (tread) {
-      set(tread.gain, moving * (w.ground === 'asphalt' ? .17 : .1));
+      set(tread.gain, alternate?0:moving * (w.ground === 'asphalt' ? .17 : .1));
       set(tread.rate, .58 + .066 * speed);
     }
     if (hub) {
-      set(hub.gain, w.pedal || speed < .7 ? 0 : .15 * Math.sqrt(moving), .045);
+      set(hub.gain, alternate || w.pedal || speed < .7 ? 0 : .15 * Math.sqrt(moving), .045);
       set(hub.rate, clamp(speed / 5.8, .26, 1.85));
     }
 

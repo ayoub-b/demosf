@@ -1,3 +1,4 @@
+import {customerStep, nearRider} from '../src/curbside.js';
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 import {Path} from '../src/city.js';
@@ -39,6 +40,20 @@ for(const hz of [20,30,60]) {
   }
   assert.ok(passed && c.Z< -38 && Math.abs(c.X-2.2)<.3,JSON.stringify(c));
   assert.ok(lean>.03 && lean<=.26);
+}
+
+for(const hz of [20,30,60,120]) {
+  const {c,life,buyer:q,rider}=curb();
+  let blocked=false;
+  for(let i=0;i<15*hz;i++) {
+    rideDelivery(life,c,rider,1/hz);
+    if(!blocked && c.drop?.stage==='meet') {
+      life.people.push({X:5.7,Z:-22});
+      blocked=true;
+    }
+    if(q.order)customerStep(life,q,rider,1/hz);
+  }
+  assert.ok(blocked && !q.carry && !q.order && !c.drop && c.v>1,'blocked transfer releases both actors');
 }
 
 for(const hazard of ['wall','pedestrian','tram','player','red']) {
@@ -105,6 +120,69 @@ for(const [bold,wet] of [[true,false],[false,false],[true,true]]) {
   rideDelivery(life,c,p,1/30);
   assert.equal(c.v>0,bold && !wet);
 }
+function curb() {
+  const {life,c,car}=fixture();
+  const buyer={X:6.5,Z:-22,dx:0,dz:-1,yaw:0,link:2,pace:1.26,ph:0};
+  life.people.push(buyer);
+  life.city.walks={over:[]};
+  life.city.railed=()=>false;
+  life.stride=()=>1.33;
+  const rider={x:-3,z:-22,v:0,yaw:0};
+  return {c,life,buyer,rider,car};
+}
+
+for(const hz of [20,30,60,120]) {
+  const {c,life,buyer:q,rider,car}=curb();
+  const seen=new Set();
+  let stopped=0,held=0,received=0;
+  for(let i=0;i<18*hz;i++) {
+    if(c.drop?.stage==='merge') {
+      if(held<2*hz) {life.cars=[{...car(2.2,15),v:6}]; held++;}
+      else life.cars.length=0;
+    }
+    const a=q.X,b=q.Z;
+    rideDelivery(life,c,rider,1/hz);
+    if(q.order) customerStep(life,q,rider,1/hz);
+    if(c.drop) {
+      seen.add(c.drop.stage);
+      if(c.drop.stage!=='pullIn') {
+        stopped++;
+        assert.equal(c.v,0);
+        assert.ok(q.X>=5.05 && Math.hypot(c.X-q.X,c.Z-q.Z)>.8);
+        assert.ok(Math.hypot(a-q.X,b-q.Z)<=q.pace/hz+.0001);
+      }
+    }
+    if(q.carry) received++;
+  }
+  assert.deepEqual([...seen],['pullIn','meet','pass','return','merge']);
+  assert.ok(received>0 && stopped>4*hz && held===2*hz);
+  assert.ok(!c.drop && !q.order && q.carry && c.v>7 && Math.abs(c.X-2.2)<.3);
+  assert.ok(Math.hypot(q.X-6.5,q.Z+22)<.03);
+}
+
+for(const hazard of ['wall','tracks','signal','junction','opposite','wet','cart']) {
+  const {c,life,buyer:q,rider}=curb();
+  if(hazard==='wall') life.city.clearance=(x,z,r)=>Math.min(r,Math.abs(x-5.8));
+  if(hazard==='tracks') life.city.railed=()=>true;
+  if(hazard==='signal') c.edge.signals=[{s:21,dir:1}];
+  if(hazard==='junction') life.city.walks.over[q.link]=true;
+  if(hazard==='opposite') q.X=-6.5;
+  if(hazard==='wet') life.wet=true;
+  if(hazard==='cart') Object.assign(rider,{x:4.41,z:-17,vehicle:'carrossa'});
+  rideDelivery(life,c,rider,1/30);
+  assert.ok(!c.drop && !q.order,hazard);
+}
+
+for(const yaw of [0,.83,Math.PI,-Math.PI/2]) {
+  const {c,life}=fixture(), p={x:1,z:2,yaw,vehicle:'carrossa'};
+  for(const d of [-1.6,0,2.7]) {
+    const x=p.x+Math.sin(yaw)*d,z=p.z-Math.cos(yaw)*d;
+    assert.ok(nearRider(p,x,z,.5));
+    assert.ok(!clearDelivery(life,c,p,x,z,yaw));
+  }
+  assert.ok(!nearRider(p,p.x+Math.sin(yaw)*3.3,p.z-Math.cos(yaw)*3.3,.5));
+}
+console.log('Curbside transfer, safe approach, blocked merge and cart footprint passed.');
 console.log('Courier queue, lean, pedestrian, player, tram, wall, signal and priority checks passed.');
 // kit.js opens a MessageChannel for browser frame scheduling.
 process.exit(0);
