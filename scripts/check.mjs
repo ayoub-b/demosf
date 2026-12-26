@@ -368,6 +368,23 @@ const jobs = {
       return {hidden:ride.G.scatters.filter(s=>s.hidden).length,orders:ride.G.life.pairs.filter(q=>q.store).length};
     });
     ok('night shutters and empty counters',closed.hidden>=6 && !closed.orders,JSON.stringify(closed));
+    const corner=await p.evaluate(async()=>{
+      const {play,act,G}=ride, s=play.h.audio.street;
+      const {Conversations}=await import('./src/conversations.js');
+      act.hour(14);
+      act.jump('market');
+      play.chat=10;
+      for(let i=0;i<80;i++) ride.step(.025,i*25);
+      const heard=G.life.hear(G.bike);
+      play.chat=0;
+      const chat=new Conversations();
+      s.nextVoice=0;
+      chat.advance(play);
+      return {topic:chat.scene?.topic,zone:s.locations.target,pairs:G.life.pairs.length,
+        tram:heard.tram.d,front:heard.tram.front,bytes:s.pcmBytes, subjects:G.life.pairs.map(a=>[a.distance,a[0].stall,a[0].X,a[0].Z,a[0].here,a[1].here,a.until])};
+    });
+    ok('the fish stall is audible at the market entrance',corner.topic==='sardines' &&
+      corner.zone==='market' && corner.bytes<45*1048576, JSON.stringify(corner));
     await p.close();
   },
   async frontages() {
@@ -670,6 +687,8 @@ const jobs = {
       const wall = s.traffic.get(bus).blocked && !loop.blocked && s.traffic.get(bus).source.buffer === s.buffers.bus;
       w.cars.length = 0;
       s.update(w, 1, 0, 0);
+      await s.locations.pending;
+      await s.locations.prepare('market');
       const dry = Object.keys(s.buffers).length;
       w.rider.wet = true;
       s.update(w, 1, 0, 0);
@@ -700,7 +719,7 @@ const jobs = {
       chat.update(play);
       return { dialogue, leftScene: replies.length===4 && !chat.scene, dry, rain, valid, stable, wall, bytes: s.pcmBytes, released: !s.traffic.size, count: Object.keys(s.buffers).length, left: energy(0), right: energy(1) };
     });
-    ok('all sound files decode and voice cues match captions', r.count === 21 && r.dry === 20 && r.rain > 12 && r.valid, JSON.stringify(r));
+    ok('all sound files decode and voice cues match captions', r.count === 23 && r.dry === 22 && r.rain > 12 && r.valid, JSON.stringify(r));
     ok('two neighbours trade lines, honour cooldown and stop when out of earshot', r.dialogue && r.leftScene);
     ok('decoded street audio stays under 45 MiB', r.bytes > 0 && r.bytes < 45 * 1048576);
     ok('vehicle audio follows identity and releases distant sources', r.stable && r.released);
@@ -811,6 +830,171 @@ if(only.includes('rigs')) jobs.rigs=async()=>{
 };
 // Render a reproducible street scenario through the actual Web Audio nodes.
 // An explicit job because the PCM export needs a destination directory.
+if(only.includes('placesAudio')) jobs.placesAudio=async()=>{
+  const p=await browser.newPage();
+  await p.goto(url+'src/audio.js');
+  const r=await p.evaluate(async()=>{
+    const {Audio}=await import('./audio.js');
+    const c=new OfflineAudioContext(2,24000*16,24000),audio=new Audio();
+    audio.build(c);
+    const s=audio.street, l=s.locations;
+    await s.ready;
+    await s.loadRain();
+    const seen=[],counts={},positions=[
+      [{},0,.04], [{},.92,.1], [{},0,.05], [{medina:true},0,1],
+      [{rider:{x:736,z:-28}},0,1], [{cafe:{d:6}},0,1], [{},0,1]
+    ];
+    let bytes=0, cached=0, worst=0;
+    const decode=l.decode;
+    l.decode=name=>{counts[name]=(counts[name]||0)+1;return decode(name)};
+    const load=async i=>{
+      const [w,sea,day]=positions[i];
+      l.update(w,0,sea,day);
+      await l.pending;
+      l.update(w,0,sea,day);
+      seen.push(l.audible);
+      cached=Math.max(cached,l.active.size);
+      bytes=Math.max(bytes,s.pcmBytes);
+      for(const bed of l.active.values())if(bed) {
+        const buf=bed.source.buffer;
+        if(buf.numberOfChannels!==2 || !bed.source.loop) throw Error('missing stereo loop');
+        for(let j=0;j<2;j++) {
+          const data=buf.getChannelData(j);
+          const cut=Math.round(bed.source.loopEnd*buf.sampleRate);
+          worst=Math.max(worst,Math.abs(data[cut-1]-data[0]));
+        }
+      }
+    };
+    await load(0);
+    for(let i=1;i<positions.length;i++)c.suspend(i*2+.1).then(async()=>{
+      await load(i);
+      await c.resume();
+    });
+    const output=await c.startRendering();
+    const data=output.getChannelData(0);
+    let min=Infinity;
+    for(let j=1;j<64;j++){
+      let total=0;
+      for(let i=j*6000;i<(j+1)*6000;i++)total+=data[i]*data[i];
+      min=Math.min(min,total);
+    }
+    return {seen,counts,bytes,cached,worst,min};
+  });
+  ok('six stereo environments, cached return and continuous crossfades',r.seen.join()===
+    'balcony,surf,balcony,alley,market,terrace,avenue' && r.counts.balcony===1 &&
+    r.cached===2 && r.min>.001 && r.bytes<45*1048576 && r.worst<.12, JSON.stringify(r));
+  await p.close();
+};
+// A reproducible listening test with the live Web Audio mixer. The positions
+// and timing are staged so a close pass or a dialogue can be checked in isolation.
+if(only.includes('listen')) jobs.listen=async()=>{
+  const {writeFile}=await import('node:fs/promises');
+  const p=await browser.newPage();
+  await p.goto(url+'src/audio.js');
+  const report=await p.evaluate(async()=>{
+    let seed=412;
+    Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    const {Audio}=await import('./audio.js'), {stall,takes}=await import('./conversations.js');
+    const rate=48000,seconds=40,c=new OfflineAudioContext(2,rate*seconds,rate),audio=new Audio();
+    audio.build(c);
+    audio.events=Infinity;
+    const s=audio.street, l=s.locations;
+    await s.ready;
+    await l.prepare('alley');
+    const rider={x:753,z:118,yaw:0,gear:1};
+    const taxi={kind:'taxi',v:9}, scooter={kind:'scooter',v:12};
+    const tr={train:{},frontSpeed:9,v:9};
+    const w={dt:.05,rider,yaw:0,night:0,coast:1000,calm:.15,green:0,fountain:400,mosque:2000,flow:true,ground:'asphalt',cars:[],crowd:.35,hour:15,tram:tr};
+    const zones=[],passes=new Set(), dialogue=[];
+    let size=0, beds=0, focus=0;
+    const say=(lines,i,person,behind=false)=>{
+      const [start,length]=lines[i];
+      s.utter(lines===stall?'stall':'neighbours',start,length,person,person.X>753?.56:-.56,.15,behind);
+      dialogue.push(lines[i][2]);
+    };
+    const update=async i=>{
+      const t=i*.05;
+      w.medina=t<4.4;
+      w.v=t<3 ? 2.8+1.23*t : t<16 ? 6.49 : t<19 ? 6.49*(19-t)/3 : t<25 ? 0 : t<28 ? (t-25)*2 : t<30 ? 6 : Math.max(0,6-3*(t-30));
+      rider.z-=w.v*.05;
+      rider.pressure=.52+.44*Math.sin(t*13);
+      rider.gear=t<1.6||t>=19&&t<27.4?1:2;
+      rider.shift=t>=1.6&&t<1.75||t>=27.4&&t<27.55?.12:0;
+      w.pedal=t<4.6 || t>24.9&&t<28.45;
+      w.brake=t>=16 && t<18.93 || t>=30 && t<31.96 ? .57 : 0;
+      w.crowd=t<12?.3:.8;
+      w.crowdPan=.5;
+      w.yaw=t<18 ? 0 : t<23 ? Math.min(.83,(t-18)*.65) : Math.max(0,.83-(t-23)*.45);
+      const project=(q,x,z,vx,vz)=>{
+        const d=Math.hypot(x,z);
+        const pan=(x*Math.cos(w.yaw)+z*Math.sin(w.yaw))/Math.max(2.2,d);
+        Object.assign(q,{x,z,vx,vz,d,pan,close:-(x*vx+z*vz)/d});
+      };
+      project(taxi,-2.5,(t-6.82)*15.49,0,15.49);
+      project(scooter,1.8,(9.86-t)*5.51,0,-5.51);
+      w.cars=[taxi,scooter].filter(q=>q.d<45);
+      project(tr,(t-13.2)*9,-6,9,0);
+      tr.front=tr.d;
+      tr.frontPan=tr.pan;
+      tr.ax=tr.x; tr.az=tr.z;
+      // Cycling across a junction into a market, then turning away from the tracks.
+      if(t>13.2) {
+        tr.ax=0; tr.az=-6-Math.min(85,(t-13.2)*9);
+        tr.d=-tr.az;
+        tr.pan=.32;
+      }
+      if(i===46 || i===49) audio.seam(.75,true,i===49);
+      if(i===73) audio.bell();
+      if(i===220) audio.tram(tr.frontPan);
+      if(i===326) say(takes,14,{X:747,Z:9},true);
+      if(i===355) say(takes,15,{X:744,Z:8},true);
+      if(i===397) say(stall,0,{X:756,Z:7.6});
+      if(i===445) say(stall,1,{X:754.2,Z:8.25});
+      w.step=i>349 && i<496 && i%10===1?{id:Math.floor(i/10)%8,x:751,z:4+(t-17)*1.39,size:.97}:null;
+      w.cup=null;
+      if(t>=27.45) {
+        rider.x=817;
+        w.cafe={pan:.71,d:Math.max(2,10-(t-27)*5)};
+        if(i===599) say(takes,8,{X:820,Z:rider.z-6});
+        if(i===634) say(takes,9,{X:819,Z:rider.z-.33});
+        if(i===659) say(takes,10,{X:820,Z:rider.z-1});
+        if(i===689) audio.pour(2.8);
+        if(i===592 || i===754)w.cup={id:i===592?8:10,x:819,z:rider.z-.35,size:1};
+      }
+      audio.mix(w);
+      if(l.pending) await l.pending;
+      if(zones.at(-1)!==l.audible) zones.push(l.audible);
+      for(const [q,loop] of s.traffic) if(loop.pass) passes.add(q.kind);
+      if(s.beds.rail?.pass)passes.add('tram');
+      size=Math.max(size,s.pcmBytes);
+      beds=Math.max(beds,l.active.size);
+      focus=Math.min(focus,l.presence.gain.value);
+    };
+    await update(0);
+    const suspends=[];
+    for(let i=1;i<20*seconds;i++)suspends.push(c.suspend(i*.05).then(async()=>{await update(i);return c.resume()}));
+    const buffer=await c.startRendering();
+    await Promise.all(suspends);
+    const left=buffer.getChannelData(0),right=buffer.getChannelData(1);
+    let dot=0,ll=0,rr=0,peak=0;
+    const pcm=new Int16Array(left.length*2);
+    for(let i=0;i<left.length;i++){
+      const a=left[i],b=right[i];
+      ll+=a*a;rr+=b*b;dot+=a*b;
+      peak=Math.max(peak,Math.abs(a),Math.abs(b));
+      pcm[i*2]=a*32767;pcm[i*2+1]=b*32767;
+    }
+    const raw=new Uint8Array(pcm.buffer);
+    let bytes='';
+    for(let i=0;i<raw.length;i+=32768)bytes+=String.fromCharCode(...raw.subarray(i,i+32768));
+    window.pcm=btoa(bytes);
+    return {peak,corr:dot/Math.sqrt(ll*rr),zones,passes:[...passes],dialogue,beds,size,focus,parked:!s.beds.market && !!s.buffers.market};
+  });
+  ok('stereo ride through alley, traffic, market and café',report.zones.join()==='alley,avenue,market,terrace'
+    && report.peak<1 && report.corr<.99 && report.passes.length===3 && report.beds===2 && report.parked && report.focus<-3 && report.size<45*1048576,JSON.stringify(report));
+  if(out) await writeFile(out+'/ride.pcm',Buffer.from(await p.evaluate(()=>window.pcm),'base64'));
+  await p.close();
+};
 if(only.includes('soundcheck')) jobs.soundcheck=async()=>{
   const {writeFile}=await import('node:fs/promises');
   const p=await browser.newPage();
@@ -821,8 +1005,9 @@ if(only.includes('soundcheck')) jobs.soundcheck=async()=>{
     audio.build(c);
     const s=audio.street;
     await s.ready;
+    await s.locations.prepare('terrace');
     const taxi={kind:'taxi',v:9}, rider={x:0,z:0}, table=[{X:1,Z:-2},{X:2,Z:.4}];
-    const w={dt:.05,rider,yaw:0,ground:'asphalt',cars:[taxi],crowd:.35};
+    const w={dt:.05,rider,yaw:0,ground:'asphalt',cars:[taxi],crowd:.35,cafe:{d:3,pan:.5}};
     let sent=0,steps=0,glasses=0,clicks=0;
     const play=s.play.bind(s);
     s.play=(name,at,...args)=>{

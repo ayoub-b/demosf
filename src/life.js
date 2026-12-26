@@ -134,10 +134,19 @@ export class Life {
     const W = c.walks.spots;
     for (let i = 0; i < W.length; i += 2) {
       const x = W[i], z = W[i+1], n = r() < .3 ? 1 : r() < .7 ? 2 : 3, a = r()*6.28, pair = [];
-      if (n < 2) put({ x, z, yaw: a, phone: true });
-      else for (let k = 0; k < n; k++) {
-        const b = a + k/n*6.28, R = n > 2 ? .62 : .48;
+      // The pavement group beside the market gate belongs to the stall.
+      // Keep the customer and fishmonger together during opening hours.
+      const gate=Math.abs(x-740)<.1 && Math.abs(z+19.8)<.1;
+      if (n < 2 && !gate) put({ x, z, yaw: a, phone: true });
+      else for (let k = 0; k < Math.max(n,2); k++) {
+        const b = a + k/Math.max(n,2)*6.28, R = n > 2 ? .62 : .48;
         const person = put({ x: x+Math.cos(b)*R, z: z+Math.sin(b)*R, yaw: Math.atan2(-Math.cos(b),Math.sin(b)) });
+        if (gate && k<2) {
+          person.market=true;
+          person.stall=true;
+          person.who=k ? 3 : 1;
+          person.f=!k;
+        }
         if (k < 2) pair.push(person);
       }
       if (pair.length) pair[0].pair = pair;
@@ -276,12 +285,16 @@ export class Life {
   }
   stay(p, dt, bell, eye) {
     this.pairs.length = 0;
-    const T = this.time.value, I = Math.floor(eye.x / 60), J = Math.floor(eye.z / 60); this.waved = Math.max(0, (this.waved || 0) - dt); this.scared = (this.scared || 0) - dt; this.around = 0; this.groupX = this.groupZ = 0;
+    const T = this.time.value, I = Math.floor(eye.x / 60), J = Math.floor(eye.z / 60); this.waved = Math.max(0, (this.waved || 0) - dt); this.scared = (this.scared || 0) - dt; this.cafe=null; this.around = 0; this.groupX = this.groupZ = 0;
     for (let i = I - 1; i <= I + 1; i++) for (let j = J - 1; j <= J + 1; j++) for (const q of this.cell.get(i * 4096 + j) || NONE) {
       if (q.shop) errand(q,this.hour ?? 16,T,dt,this);
-      else if (q.here === undefined || Math.hypot(q.x - eye.x, q.z - eye.z) > 34) { if (q.mood === undefined) { const s = this.city.nearestStreet(q.x, q.z, () => true, 40); q.mood = s ? s.edge.mood : 1; } q.here = q.terrace ? this.hour > 10 && this.hour < 23 : q.cinema ? this.hour > 11 && this.hour < 23 : q.market ? this.hour > 6 && this.hour < 20 : q.vendor ? true : q.guard ? this.hour > 6.5 && this.hour < 23.5 : q.wake < awake(q.mood, this.hour ?? 16) * (q.sits ? q.mood ? 1.25 : .5 : q.mood ? .95 : .16); } if (!q.here) { q.X = 1e6; continue; }
+      else if(q.market) q.here=this.hour>6 && this.hour<20;
+      else if (q.here === undefined || Math.hypot(q.x - eye.x, q.z - eye.z) > 34) { if (q.mood === undefined) { const s = this.city.nearestStreet(q.x, q.z, () => true, 40); q.mood = s ? s.edge.mood : 1; } q.here = q.terrace ? this.hour > 10 && this.hour < 23 : q.cinema ? this.hour > 11 && this.hour < 23 : q.vendor ? true : q.guard ? this.hour > 6.5 && this.hour < 23.5 : q.wake < awake(q.mood, this.hour ?? 16) * (q.sits ? q.mood ? 1.25 : .5 : q.mood ? .95 : .16); } if (!q.here) { q.X = 1e6; continue; }
       const dx = q.X - p.x, dz = q.Z - p.z, d = Math.hypot(dx, dz); if (d < 20) {
         this.around++;
+        if((q.terrace || q.sits && !q.guard || q.shop?.type===5 && !q.visit) &&
+            (!this.cafe || d<this.cafe.d) && !obstructed(this.city,p,dx,dz))
+          this.cafe={x:dx,z:dz,d};
         if (q.pair && (!q.shop || q.available) && d < 20 && !obstructed(this.city,p,dx,dz)) {
           q.pair.distance = d;
           this.pairs.push(q.pair);
@@ -602,7 +615,50 @@ export class Life {
   hear(p, yaw = p.yaw) {
     this.listenerYaw = yaw;
     const rx = Math.cos(yaw), rz = Math.sin(yaw), H = this.heard ||= { cars: [], tram: { d: 999, pan: 0, v: 0 }, crowd: 0 }, n = H.cars; n.length = 0;
-    for (const c of [...this.cars, ...this.mopeds]) { if (c.off || c.X === undefined) continue; const x = c.X - p.x, z = c.Z - p.z, d = Math.hypot(x, z); if (d < 48) { const h = c.ear ||= {}; h.kind = c.model || 'scooter'; h.d = d; h.pan = (x * rx + z * rz) / Math.max(4, d); h.v = c.v; h.close = -(x * (c.dx * c.v - Math.sin(p.yaw) * p.v) + z * (c.dz * c.v + Math.cos(p.yaw) * p.v)) / Math.max(1, d); h.x = x; h.z = z; n.push(h); } } n.sort((a, b) => a.d - b.d); H.tram.d = 999; for (const t of this.trams) { t.path.at(t.s, P2); const x = P2.x - p.x, z = P2.z - p.z, d = Math.hypot(x, z); if (d < H.tram.d) { H.tram.d = d; H.tram.pan = (x * rx + z * rz) / Math.max(4, d); H.tram.v = t.v; } }
+    const vx=Math.sin(p.yaw)*p.v, vz=-Math.cos(p.yaw)*p.v;
+    for(const c of [...this.cars,...this.mopeds]) {
+      if(c.off || c.X===undefined) continue;
+      const x=c.X-p.x, z=c.Z-p.z, d=Math.hypot(x,z);
+      if(d>=48) continue;
+      const h=c.ear ||= {};
+      h.kind=c.model || 'scooter';
+      h.d=d;
+      h.pan=(x*rx+z*rz)/Math.max(2.2,d);
+      h.v=c.v;
+      h.vx=c.dx*c.v-vx;
+      h.vz=c.dz*c.v-vz;
+      h.close=-(x*h.vx+z*h.vz)/Math.max(1,d);
+      h.x=x; h.z=z;
+      n.push(h);
+    }
+    n.sort((a,b)=>a.d-b.d);
+    // Find the nearest carriage for continuous wheel noise. Retain the
+    // leading carriage separately for the approach and its warning gong.
+    const tr=H.tram;
+    tr.d=tr.front=999;
+    tr.v=tr.pan=0;
+    for(const t of this.trams) {
+      t.path.at(t.s,P2);
+      const x=P2.x-p.x,z=P2.z-p.z,front=Math.hypot(x,z);
+      if(front<tr.front) {
+        tr.front=front; tr.x=x; tr.z=z; tr.train=t;
+        tr.vx=P2.dx*t.v-vx; tr.vz=P2.dz*t.v-vz;
+        tr.frontPan=(x*rx+z*rz)/Math.max(3,front);
+        tr.frontSpeed=t.v;
+      }
+      if(front>124) continue;
+      for(const [offset] of SET) {
+        t.path.at(Math.max(.1,t.s+offset),P2);
+        const dx=P2.x-p.x,dz=P2.z-p.z,d=Math.hypot(dx,dz);
+        if(d>=tr.d) continue;
+        tr.d=d;
+        tr.pan=(dx*rx+dz*rz)/Math.max(4,d);
+        tr.v=t.v;
+        tr.ax=dx; tr.az=dz;
+      }
+    }
+    H.cafe=this.cafe;
+    if(H.cafe) H.cafe.pan=(H.cafe.x*rx+H.cafe.z*rz)/Math.max(3,H.cafe.d);
     H.step=this.stepSound && this.time.value-this.stepSound.at<.15 ? this.stepSound : null;
     H.cup=this.cupSound && this.time.value-this.cupSound.at<.15 ? this.cupSound : null;
     this.stepSound=this.cupSound=null;

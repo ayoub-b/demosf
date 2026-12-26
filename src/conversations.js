@@ -28,7 +28,13 @@ export const takes = [
   [36.9757,2.3685,'باقي ربع ساعة، ما تزربيش.','In fifteen minutes. No rush.','Dans un quart d’heure, on a le temps.']
 ];
 
+export const stall = [
+  [0,2.28,'آ لالّا، السردين طري!','Fresh sardines, madam!','Des sardines fraîches, madame !'],
+  [2.28,1.28,'دير ليا كيلو.','I’ll take a kilo.','Mettez-moi un kilo.']
+];
+
 const scripts = [
+  ['sardines','mf',[0,1]],
   ['cinema', 'fm', [21,22]], ['sea', 'ff', [19,20]], ['seat', 'ff', [17,18]],
   ['market', 'fm', [14,15]], ['market', 'mm', [11,12,13]], ['market', 'mm', [16,15]],
   ['tram', 'mf', [6,7]], ['cafe', 'mm', [8,9,10]],
@@ -66,6 +72,7 @@ export class Conversations {
       const sea = play.h.coast?.() < 105;
       let best = Infinity;
       for (const pair of life.pairs) {
+        if(this.behind && pair[0].stall) continue;
         if (this.behind ? pair.distance<6 || pair.distance>20 : pair.distance>14) continue;
         if (pair.until > now || pair.some(q => !q.here || q.wave || q.hop)) continue;
         if (pair.store) {
@@ -79,13 +86,14 @@ export class Conversations {
         }
         for (const [topic, cast, lines] of scripts) {
           if (this.recent.get(topic) > now) continue;
+          if(topic==='sardines' && (!market || !sound.buffers.stall || !pair[0].stall)) continue;
           if (topic === 'cinema' && !cinema || topic === 'sea' && !sea || topic === 'seat' && !pair[0].sits && !pair[0].terrace ||
               topic === 'market' && !market || topic === 'tram' && (!tram || pair[0].sits) ||
               topic === 'lunch' && (sky.hour < 10 || sky.hour > 15) ||
               topic === 'cafe' && !pair[0].sits || topic === 'match' && sky.hour > 20) continue;
           const people = pair[0].f === (cast[0] === 'f') ? pair : [pair[1], pair[0]];
           if (people.some((q,i) => q.f !== (cast[i] === 'f'))) continue;
-          const score = pair.distance - (topic === 'cinema' || topic === 'market' ? 13 :
+          const score = pair.distance - (topic==='sardines' ? 21 : topic === 'cinema' || topic === 'market' ? 13 :
             topic === 'match' || topic === 'lunch' ? 0 : 7);
           if (score >= best) continue;
           best = score;
@@ -105,9 +113,10 @@ export class Conversations {
     const person = people[turn % 2];
     const x = person.X - bike.x, z = person.Z - bike.z, d = Math.hypot(x,z);
     if (people.some(q=>!q.here) || d > 23 || (!this.behind && play.chat > 0) || (order && !people[0].served)) { this.scene = null; return; }
-    const [start, duration, ar, en, fr] = (order ? orders : takes)[lines[turn]];
+    const fish=this.scene.topic==='sardines';
+    const [start, duration, ar, en, fr] = (order ? orders : fish ? stall : takes)[lines[turn]];
     const yaw = life.listenerYaw ?? bike.yaw;
-    sound.utter(order ? 'shops' : 'neighbours', start, duration, person, (x*Math.cos(yaw)+z*Math.sin(yaw))/Math.max(3,d), d/24, this.behind);
+    sound.utter(order ? 'shops' : fish ? 'stall' : 'neighbours', start, duration, person, (x*Math.cos(yaw)+z*Math.sin(yaw))/Math.max(3,d), d/24, this.behind);
     person.talking = duration;
     const partner=people[1-turn%2];
     person.partner=partner;
@@ -115,7 +124,7 @@ export class Conversations {
     partner.listener=duration+.26;
     partner.listenFor=partner.listener;
     if(!this.behind) play.bubble(person, ar, set.lang === 'ar' ? '' : set.lang === 'fr' ? fr : en, duration + .45);
-    this.next = now + duration + .16 + Math.random() * .16;
+    this.next = now + duration + (fish ? .045 : .16 + Math.random() * .16);
     if (++this.scene.turn === lines.length) {
       if(!this.behind) play.chat = duration + 3;
       this.scene = null;
