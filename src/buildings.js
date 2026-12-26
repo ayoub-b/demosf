@@ -45,6 +45,19 @@ vec3 facEmit,rd,sl,facN;float facRough,facMetal;vec2 gx,gy;
 vec4 hole(vec2 p,vec4 b,float D){float tb=D/rd.z;vec2 e=vec2(rd.x>0.?(b.z-p.x)/rd.x:(b.x-p.x)/min(rd.x,-1e-4),rd.y>0.?(b.w-p.y)/max(rd.y,1e-4):(b.y-p.y)/min(rd.y,-1e-4));float t=min(tb,min(e.x,e.y));return vec4(p+rd.xy*t,rd.z*t,t==tb?0.:t==e.x?1.:rd.y>0.?3.:2.);}
 float sunAt(vec2 q,float d,vec4 b){if(sl.z<.02)return 1.;vec2 e=q+sl.xy*(d/sl.z);float k=.02+d*.05;return mix(.42,1.,mix(1.,bx(e.x,b.x,b.z,k)*bx(e.y,b.y,b.w,k),uDay));}
 vec3 pic(sampler2D t,vec2 uv,vec4 cell,vec2 sc){return textureGrad(t,cell.xy+clamp(uv,.006,.994)*cell.zw,gx*sc*cell.zw,gy*sc*cell.zw).rgb;}
+// Enamel, glazed tile and the colour of the bulbs vary independently by bay.
+vec3 shopLight(float seed){
+  float t=fract(seed*51.31);
+  return mix(vec3(1.,.61,.32),vec3(.76,.91,1.),smoothstep(.26,.86,t))*(.50+.62*fract(seed*112.7));
+}
+vec3 dado(vec2 xy, float seed, float blur){
+  vec2 p=abs(fract(xy*6.)-.5);
+  float star=min(max(p.x,p.y),(p.x+p.y)*.707);
+  vec3 glaze=mix(vec3(.016,.14,.15),vec3(.026,.078,.22),step(.5,fract(seed*13.)));
+  vec3 enamel=mix(glaze,vec3(.78,.68,.44),smoothstep(.264,.30,star));
+  enamel=mix(enamel,glaze*.55,smoothstep(.35,.38,star));
+  return mix(enamel,glaze*1.6,smoothstep(.009,.042,blur));
+}
 void facade(inout vec3 c){
   facEmit=vec3(0.);facRough=.88;facMetal=0.;facN=vec3(0.,0.,1.);float H=vI.x,sd=vI.y,st=floor(vI.z+.5),L=vI.w,u=vF.x,v=vF.y;gx=dFdx(vF);gy=dFdy(vF);
   float far=length(vP-cameraPosition);vec4 pl=texture2D(tPlaster,vF/4.+sd*7.);vec3 pn=texture2D(tPn,vF/4.+sd*7.).xyz*2.-1.;float near=exp(-far*.02);
@@ -126,8 +139,8 @@ void facade(inout vec3 c){
       if(op>0.){vec3 V3=rd;float tb=3.1/V3.z;vec2 e=vec2(x,y)+V3.xy*tb;float ty=V3.y>0.?(b.w-y)/max(V3.y,1e-4):-y/min(V3.y,-1e-4);vec3 o;float dz;
         if(ty<tb){dz=ty*V3.z;vec2 f=vec2(x+V3.x*ty+co*cw,dz);o=V3.y>0.?vec3(.66,.64,.60)*(1.-.4*bx(abs(f.x-co*cw),cw*.5-.2,cw,.02)):mix(vec3(.46,.43,.38),vec3(.24,.17,.14),mod(floor(f.x/.4)+floor(f.y/.4),2.)*(1.-smoothstep(.05,.3,fu)));}
         else{dz=3.1;float k=floor(e.x/cw+.5),ex=e.x-k*cw,r2=hh(vec2(co+k+sd*311.,sd*77.));kd=floor(fract(r2*5.7)*8.);va=floor(fract(r2*37.)*4.);vec4 cell=vec4(mod(kd,4.)*.25,kd<4.?.5:0.,.25,.5);float in1=bx(ex,-cw*.5+.22,cw*.5-.22,w);
-          if(e.y<2.6){bool sh=r2>uOpen+.06;o=sh?vec3(.40,.41,.41)*(1.-.35*step(.75,fract(e.y*11.))):pic(tShop,vec2(ex/cw+.5,e.y/2.6),cell,vec2(1./cw,1./2.6))*1.05;float fr=max(1.-in1,max(bx(abs(ex),-1.,.03,w),bx(e.y,2.5,2.6,wv)));o=mix(o,vec3(.10,.10,.10),fr);em=o*(1.-fr)*vec3(1.,.86,.66)*(sh?0.:.16+uNight*2.0);}
-          else{o=e.y<3.25?pic(tSign,vec2((cw*.5-.22-ex)/(cw-.44),(e.y-2.62)/.63),vec4(va*.25,1.-(kd+1.)*.125,.25,.125),vec2(1./cw,1.6))*.85:base*.55;if(e.y<3.25)em=o*uNight*.9;}}
+          if(e.y<2.6){bool sh=r2>uOpen+.06;o=sh?vec3(.40,.41,.41)*(1.-.35*step(.75,fract(e.y*11.))):pic(tShop,vec2(ex/cw+.5,e.y/2.6),cell,vec2(1./cw,1./2.6))*1.05;float fr=max(1.-in1,max(bx(abs(ex),-1.,.03,w),bx(e.y,2.5,2.6,wv)));o=mix(o,vec3(.10,.10,.10),fr);em=o*(1.-fr)*shopLight(r2)*(sh?0.:.16+uNight*1.65);}
+          else{o=e.y<3.25?pic(tSign,vec2((cw*.5-.22-ex)/(cw-.44),(e.y-2.62)/.63),vec4(va*.25,1.-(kd+1.)*.125,.25,.125),vec2(1./cw,1.6))*.85:base*.55;if(e.y<3.25)em=o*uNight*(r2>uOpen+.06?.04:.76);}}
         float sun=sunAt(vec2(x,y)+V3.xy*(dz/V3.z),dz,vec4(b.x-1e-3,0.,b.z,b.w));o*=(.34+.66*exp(-dz*.9))*mix(1.,sun,.85);em+=o*vec3(1.,.72,.42)*uNight*.5;q=mix(q,o,op);ro=.7;}
       float post=1.-op;q=mix(q,mix(q,base*.9,.4),post);q*=1.-.35*post*bx(fract(v/.55),0.,.05,wv*2.)*step(v,b.w)*(1.-lod);q=mix(q,vec3(.10,.10,.11),post*step(.62,fract(sd*29.))*step(v,b.w)*.85);
     }else
@@ -143,10 +156,19 @@ void facade(inout vec3 c){
           float day=exp(-h.z*.62)*(.35+.65*smoothstep(b.w,0.,h.y)),lamp=.16+.30*exp(-abs(h.z-1.7)*.7);
           // a counter with goods, half across the opening
           vec4 cb=vec4(x+rd.x*.55/rd.z,y+rd.y*.55/rd.z,0.,0.);float side=fract(r*91.)>.5?1.:-1.;if(kd!=3.&&h.z>.55&&cb.y<.95&&cb.y>0.&&cb.x*side>-.1*cw&&abs(cb.x)<b.z){vec3 k=cb.y>.62?pic(tShop,vec2(fract(cb.x*.9+r),.18+(cb.y-.62)*.5),kd==0.?vec4(.25,.5,.25,.5):cell,sc):paintOf(fract(r*23.))*.9*(.8+.2*step(.04,fract(cb.x*2.)));o=k;h.z=.55;day=.62;lamp=.2;}
-          o*=day*sunAt(vec2(x,y),min(h.z,.6),b)*1.15+lamp*.55;em=o*vec3(1.,.86,.66)*(.10+uNight*2.6)*(.35+lamp*2.);
+          o*=day*sunAt(vec2(x,y),min(h.z,.6),b)*1.15+lamp*.55;em=o*shopLight(r)*(.10+uNight*2.25)*(.35+lamp*2.);
           if(kd==2.||kd==5.||kd==3.){float fr=max(bx(abs(abs(x)-b.z*.36),-1.,.03,w),max(bx(abs(x),b.z-.07,b.z,w),bx(y,b.w-.45,b.w-.38,wv)));o=mix(o*.82,vec3(.30,.31,.32),fr);em*=1.-fr;ro=mix(.05,.35,fr);in0=1.-fr;}else ro=.85;}
         q=mix(q,o,op);}
-      if(sg>0.){vec2 s=vec2((b.z-x)/(b.z-b.x),(y-g+1.12)/.70);vec3 sc=pic(tSign,s,vec4(va*.25,1.-(kd+1.)*.125,.25,.125),vec2(1./(b.z-b.x),1.4));q=mix(q,sc*.85,sg);if(sg>.5){facN=vec3(0.,0.,1.);ro=.4;}em+=sc*sg*uNight*(shut?.05:.75);}
+      // A low tiled plinth and a contrasting painted surround on small shopfronts.
+      if(medina||fract(sd*19.)<.48){
+        float trim=(1.-op)*bx(y,.06,g-1.23,wv);
+        vec3 tile=dado(vec2(u,y),sd,max(fu,fv));
+        q=mix(q,mix(tile,paintOf(fract(sd*8.)),smoothstep(.88,.9,y)),trim*.88);
+        q=mix(q,vec3(.74,.58,.29),trim*bx(y,.86,.89,wv));
+      }
+      if(sg>0.){vec2 s=vec2((b.z-x)/(b.z-b.x),(y-g+1.12)/.70);vec3 sc=pic(tSign,s,vec4(va*.25,1.-(kd+1.)*.125,.25,.125),vec2(1./(b.z-b.x),1.4));float rim=max(bx(abs(x),b.z-.045,b.z,w),bx(abs(y-g+.77),.307,.35,wv));
+        sc=mix(sc,vec3(.84,.71,.46),rim*.78);
+        q=mix(q,sc*.85,sg);if(sg>.5){facN=vec3(0.,0.,1.);ro=.4;}em+=sc*sg*uNight*(shut?.05:.75);}
       q*=1.-.5*bx(x,b.x,b.z,w)*bx(y,g-1.25-.1,g-1.12,wv);q*=1.-.35*bx(x,b.x,b.z,w)*bx(y,g-.42,g-.2,wv);}
     else{bool dr=mod(co,3.)<.5;float hw=dr?.62:.48,s=dr?0.:1.1,t=dr?2.45:2.35;vec4 b=vec4(-hw,s,hw,t);
       float ar=medina&&dr?t-hw+sqrt(max(0.,hw*hw-x*x)):t;float d=bx(x,-hw,hw,w)*bx(y,s-(dr?1.:0.),ar,wv),fr=bx(x,-hw-.16,hw+.16,w)*bx(y,s-.1,ar+.18,wv);
@@ -302,7 +324,7 @@ export async function buildBuildings(scene, city, sky, told = () => 0) {
   // stonework on a wall that turns its back to the sun gets none of it, whatever the coarse shadow picture says
   const carved = paint({ side: THREE.DoubleSide, roughness: .86, uniforms: { uSun: { value: sky.sunDir } }, types: { uSun: 'vec3' }, move: 'vSunny=1.;\n#ifdef USE_INSTANCING\nvSunny=smoothstep(-.01,.06,-dot(normalize(vec3(instanceMatrix[2][0],0.,instanceMatrix[2][2])),uSun));\n#endif\n', vary: 'varying float vSunny;', lit: 'reflectedLight.directDiffuse*=vSunny;reflectedLight.directSpecular*=vSunny;' }), parts = [], FAR = { cornice: 260, frieze: 170, rail: 300, stone: 260, iron: 200, loggia: 260, gable: 900, bracket: 120, pier: 90, pilaster: 130, window: 110, door: 110, shutters: 200, capital: 80, shield: 100 }; const gables = stone.gable || []; delete stone.gable; for (const k in FAR) { const l = k === 'gable' ? gables : 'live', from = parts.length, big = ['cornice', 'rail', 'stone', 'iron', 'loggia', 'gable'].includes(k), three = !!kit[k + '1'], near = k === 'gable' ? 70 : 24; parts.push(S(l, kit[k], carved, { max: near, cap: 400, shadow: big || k === 'pier', step: 4 }), S(l, kit[k + '0'], carved, { min: near, max: three ? 75 : FAR[k], cap: 3000, shadow: big, cast: 44, step: 8 })); if (three) parts.push(S(l, kit[k + '1'], carved, { min: 75, max: FAR[k], cap: 4000 })); if (l === 'live') cut[k] = parts.slice(from); }
   const all = [...parts, S(bi, near.build(), metal, { max: 26, cap: 260, shadow: true, step: 5 }), S(bi, iron.build(), pm, { min: 26, max: 150, cap: 2600, shadow: true, cast: 44 }), S(bs, full.build(), pm, { max: 190, cap: 4000, shadow: true }),
-    S(awn.filter((_, i) => i % 5 < 2), awning(true), pm, { max: 260, cap: 1600, shadow: true }), S(awn.filter((_, i) => i % 5 >= 2), awning(false), pm, { max: 260, cap: 1600, shadow: true }),
-    S(some(bal, .16), wash.build(), pm, { max: 110, cap: 500, shadow: true }), S(some(bi, .22), pots.build(), pm, { max: 70, cap: 400 }), S(units, ac.build(), metal, { max: 95, cap: 700, shadow: true }), S(dishes, dish.build(), metal, { max: 200, cap: 1500, shadow: true }), S(tanks, tank.build(), metal, { max: 420, cap: 1200, shadow: true })]; all.cafes = cafes; all.blind = blind; all.trim = group.userData.trim; all.hours = h => { more.uOpen.value = open(h); const n = h < 12 ? h + 24 : h; more.uLate.value = n < 21.5 ? .5 : n > 26 ? .05 : .5 - (n - 21.5) * .1; if (n > 29.5) more.uLate.value = .05 + Math.min(1, (n - 29.5) / 1.5) * .3; }; for (const l of [bal, awn, units, dishes, tanks, bi, bs]) l.length = 0; return all;
+    S(awn.filter((_, i) => i % 5 < 2), awning(true), pm, { max: 180, cap: 1600, shadow: true, cast: 48 }), S(awn.filter((_, i) => i % 5 >= 2), awning(false), pm, { max: 180, cap: 1600, shadow: true, cast: 48 }),
+    S(some(bal, .16), wash.build(), pm, { max: 95, cap: 500, shadow: true, cast: 36 }), S(some(bi, .22), pots.build(), pm, { max: 70, cap: 400 }), S(units, ac.build(), metal, { max: 85, cap: 700, shadow: true, cast: 32 }), S(dishes, dish.build(), metal, { max: 145, cap: 1500, shadow: true, cast: 36 }), S(tanks, tank.build(), metal, { max: 420, cap: 1200, shadow: true })]; all.cafes = cafes; all.blind = blind; all.trim = group.userData.trim; all.hours = h => { more.uOpen.value = open(h); const n = h < 12 ? h + 24 : h; more.uLate.value = n < 21.5 ? .5 : n > 26 ? .05 : .5 - (n - 21.5) * .1; if (n > 29.5) more.uLate.value = .05 + Math.min(1, (n - 29.5) / 1.5) * .3; }; for (const l of [bal, awn, units, dishes, tanks, bi, bs]) l.length = 0; return all;
 }
 const IRON = new THREE.Color('#1d2224'), WOOD = [[.05, .14, .30], [.05, .20, .14], [.22, .12, .06], [.30, .36, .36], [.27, .085, .06]].map(c => new THREE.Color(...c));

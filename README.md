@@ -57,6 +57,10 @@ To rebuild the map: `pip install pyarrow shapely`, run `fetch_layer.py <theme> <
 
 New rides start with the radio off. Existing settings are preserved. Press R to cycle stations. Try the bell near people at Marché Central, let go of the pedals to hear the freewheel and ride toward the seafront to hear the surf.
 
+After a map jump, the game populates nearby streets immediately. At crossings, walkers look both ways and approaching cyclists can prompt a sidestep. Vendors turn toward the rider. Cars and buses have separate acceleration profiles and brighter brake lights when slowing down.
+
+The camera direction controls stereo placement. The sound engine uses the building height map to soften voices and engines behind walls and adjusts reverb to nearby façades. Bus engines, tram wheels and bicycle chain sounds follow their own vehicle speeds.
+
 Audio loads on demand after sound is enabled. The MP3s in `assets/audio` are generated with OpenAI Sound, including fictional Darija speakers performing lines from `src/talk.js`. They are not location recordings. `src/voices.js` maps each take to its Arabic caption, start and duration. Unvoiced lines remain readable in all three languages. Missing effects fall back to procedural sound where available.
 
 Run `node scripts/check.mjs screenshots audio` with Playwright for the audio checks. Set `CHROMIUM_PATH` to use a local Chromium executable.

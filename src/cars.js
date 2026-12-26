@@ -130,7 +130,7 @@ void vehicle(inout vec3 c){
         c=vec3(.010,.013,.015)+vec3(.030,.033,.036)*bnd(vP.y,uWin.w+.16,uWin.w+.34);
       #endif
     }else if(k<11.5){R_=.04;M_=0.;C_=0.;c=vec3(.03);A_=.05;float rib=step(.86,fract(ax*30.));A_+=rib*.10*uCab.w;}
-    else if(k<12.5){float w=fract(vP.y*34.);c=mix(vec3(.20,.002,.002),vec3(.09,.001,.001),step(.5,w));C_=.3;float rev=bnd(vP.y,uStyle.w-.02,uStyle.w+.04)*step(ax,hw*.86);c=mix(c,vec3(.42,.39,.37),rev);R_=.08;E_=vec3(1.,.04,.02)*(uNight*1.5+.02)*(1.-rev)*(.6+.4*w);}
+    else if(k<12.5){float w=fract(vP.y*34.);c=mix(vec3(.20,.002,.002),vec3(.09,.001,.001),step(.5,w));C_=.3;float rev=bnd(vP.y,uStyle.w-.02,uStyle.w+.04)*step(ax,hw*.86);c=mix(c,vec3(.42,.39,.37),rev);R_=.08;E_=vec3(1.,.04,.02)*(uNight*1.5+.02+vCar.w*4.5)*(1.-rev)*(.6+.4*w);}
     else if(k<13.5){float bulb=step(.6,vN.g);c=mix(vN*(.8+.35*sin(vP.x*260.)),vec3(.80,.83,.86),bulb);R_=mix(.34,.08,bulb);
       #ifdef SEE
         M_=mix(.25,.45,bulb);E_=vec3(1.,.94,.80)*uNight*mix(1.1,7.,bulb);
@@ -173,7 +173,7 @@ void vehicle(inout vec3 c){
         float hl=edge(rbox(vec2(ax-.90,y-.80-.18*(ax-.90)),vec2(.17,.085),.05))*nose;over(c,vec3(.55,.58,.6),.06,.5,1.,hl);float bulb=edge(length(vec2(ax-.88,y-.80))-.05)*nose;c=mix(c,vec3(.95),bulb);E_+=vec3(1.,.95,.84)*bulb*(.5+uNight*7.);c=mix(c,vec3(.32,.16,.002),nose*(1.-up)*max(seam(y-.62-.12*vP.x*vP.x,.006),seam(ax-.66+.2*(y-.6),.004))*.8);
         float pl=edge(rbox(vec2(vP.x+.35,y-.50),vec2(.26,.055),.01))*nose;over(c,vec3(.8),.4,0.,.4,pl);c=mix(c,vec3(.05),pl*step(.45,fract(vP.x*16.))*bnd(y,.475,.525));c=mix(c,vec3(.02,.09,.45),edge(length(vec2(abs(vP.x-.32)-.08,y-.50))-.06)*nose);
         vec2 dp=vec2(-vP.x/1.7+.5,(y-2.67)/.215);float ds=nose*bnd(dp.x,0.,1.)*bnd(dp.y,0.,1.);over(c,dark,.3,0.,.6,ds);E_+=vec3(.95,1.,.95)*ds*texture2D(tPrint,vec2(.5+dp.x*.5,.8125+dp.y*.0625)).r*1.1;}
-      else{float r1=edge(rbox(vec2(ax-1.08,y-1.05),vec2(.06,.26),.03))*nose;over(c,vec3(.30,.008,.006),.1,0.,1.,r1);E_+=vec3(1.,.04,.02)*r1*(uNight*1.4+.03);c=mix(c,vec3(.03),nose*edge(rbox(vec2(vP.x,y-.85),vec2(.75,.22),.02))*step(.4,fract(y*17.)));}
+      else{float r1=edge(rbox(vec2(ax-1.08,y-1.05),vec2(.06,.26),.03))*nose;over(c,vec3(.30,.008,.006),.1,0.,1.,r1);E_+=vec3(1.,.04,.02)*r1*(uNight*1.4+.03+vCar.w*4.);c=mix(c,vec3(.03),nose*edge(rbox(vec2(vP.x,y-.85),vec2(.75,.22),.02))*step(.4,fract(y*17.)));}
       c=mix(c,vec3(.02),1.-smoothstep(.33,.34,y));E_+=vec3(1.,.93,.78)*lit*uNight*.40*(.6+.4*bnd(y,1.7,2.4));
     }
     c=mix(c,vec3(.3,.26,.21),dirt*.22);
@@ -192,9 +192,9 @@ function skin(geo, night, fine, extra, see = false) {
       if(aWheel>.5){float a=aSpin.x;mat2 r=mat2(cos(a),sin(a),-sin(a),cos(a));vec2 ax=vec2(uAxle.z,aWheel<1.5?uAxle.x:uAxle.y);${c ? 'pp.yz=ax+r*(pp.yz-ax);objectNormal.yz=r*objectNormal.yz;if(aWheel<1.5){float b=aSpin.y;mat2 t=mat2(cos(b),sin(b),-sin(b),cos(b));vec2 o=vec2(sign(pp.x)*.75,uAxle.x);pp.xz=o+t*(pp.xz-o);objectNormal.xz=t*objectNormal.xz;}' : ''}}`)
       .replace('#include <begin_vertex>', `vec3 transformed=pp;vP=position;vQ=aQ;vK=aKind;vCar=vec4(1.);
       #ifdef USE_INSTANCING_COLOR
-        vCar.rgb=instanceColor.rgb;vId=instanceColor.rg+(aSpin.z>0.?vec2(aSpin.z):fract(instanceMatrix[3].xz*.137));
+        vCar.rgb=instanceColor.rgb;vId=instanceColor.rg+(aSpin.z!=0.?vec2(abs(aSpin.z)):fract(instanceMatrix[3].xz*.137));
       #endif
-      vN=color;vCar.w=0.;`);
+      vN=color;vCar.w=aSpin.z<0.?1.:0.;`);
     s.fragmentShader = HEAD + '\n' + s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG)
       .replace('#include <color_fragment>', `{float kk=floor(vK+.05);diffuseColor.rgb=${c ? 'kk==9.?vColor.rgb:vN' : 'vN'};vehicle(diffuseColor.rgb);${see ? 'diffuseColor=vec4(diffuseColor.rgb*A_,A_);' : ''}}`).replace('#include <premultiplied_alpha_fragment>', '')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=R_;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=M_;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=E_;')

@@ -20,22 +20,28 @@ const jobs = {
       const lines = new Set(Object.values(SAY).flat().map(w => w.ar));
       const valid = voices.every(([, ar, start, duration]) => lines.has(ar) && start >= 0 && start + duration <= s.buffers.voices.duration + .01);
       const car = { d: 9, kind: 'taxi', pan: -.5, v: 9, close: 10 }, moped = { ...car, kind: 'scooter' };
-      const w = { cars: [car, moped], v: 0, crowd: 0 };
+      const bus = { ...car, kind: 'bus', x: 9, z: 0 };
+      const w = { cars: [car, moped, bus], v: 0, crowd: 0, yaw: 0, rider: { x: 0, z: 0 }, city: { roof: x => x >= 4 ? 8 : 0 } };
+      Object.assign(car, { x: -9, z: 0 });
+      Object.assign(moped, { x: 0, z: -9 });
       s.update(w, 1, 0, 0);
       const loop = s.traffic.get(car);
       w.cars.reverse();
       s.update(w, 1, 0, 0);
       const stable = loop && loop === s.traffic.get(car) && loop.source.buffer !== s.traffic.get(moped).source.buffer;
+      const wall = s.traffic.get(bus).blocked && !loop.blocked && s.traffic.get(bus).source.buffer === s.buffers.bus;
       w.cars.length = 0;
       s.update(w, 1, 0, 0);
       for (const bed of Object.values(s.beds)) bed.source.stop(0);
       s.speak('سلام خويا!', { f: false }, -.8, .12);
+      s.update(w, 1, 0, 0); // A stationary greeting may have no world coordinates.
       const mix = await c.startRendering();
       const energy = ch => mix.getChannelData(ch).slice(14400, 43000).reduce((sum, v) => sum + v * v, 0);
-      return { valid, stable, released: !s.traffic.size, count: Object.keys(s.buffers).length, left: energy(0), right: energy(1) };
+      return { valid, stable, wall, released: !s.traffic.size, count: Object.keys(s.buffers).length, left: energy(0), right: energy(1) };
     });
-    ok('all sound files decode and voice cues match captions', r.count === 12 && r.valid, JSON.stringify(r));
+    ok('all sound files decode and voice cues match captions', r.count === 15 && r.valid, JSON.stringify(r));
     ok('vehicle audio follows identity and releases distant sources', r.stable && r.released);
+    ok('a building blocks the bus but leaves the taxi audible', r.wall);
     ok('a left-hand greeting reaches the speakers', r.left > 1 && r.left > r.right * 2);
     await p.close();
   },
