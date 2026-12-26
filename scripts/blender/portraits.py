@@ -185,7 +185,111 @@ def cap(name,height):
     bpy.data.meshes.remove(mesh)
     return xyz,normal,tri
 
-def pack_accessory(raw,h,start,data,geometry,code):
+def accessory(label,points,faces):
+    """Sculpt in mm, then share Blender's smoothed normals and triangle winding."""
+    geo = bpy.data.meshes.new(label)
+    geo.from_pydata((np.array(points)*.001).tolist(),[],faces)
+    geo.update()
+    geo.calc_loop_triangles()
+    geo.polygons.foreach_set('use_smooth',np.ones(len(geo.polygons),dtype=bool))
+    obj=bpy.data.objects.new(label,geo)
+    obj.location=(index*.67,0,0)
+    bpy.context.collection.objects.link(obj)
+    mat=bpy.data.materials.new(label)
+    mat.diffuse_color=(.026,.018,.012,1) if label.startswith('Curls') else (.36,.29,.26,1)
+    geo.materials.append(mat)
+    xyz=np.array([v.co[:] for v in geo.vertices])[:,[0,2,1]]*[1,1,-1]
+    normal=np.array([v.normal[:] for v in geo.vertices])[:,[0,2,1]]*[1,1,-1]
+    tri=np.array([t.vertices[:] for t in geo.loop_triangles],'<u2')
+    return xyz,normal,tri
+
+def drape(name,eye,depth):
+    """Fold back the scarf below the jaw, closing the view through its sides."""
+    points=[]; faces=[]; n=22
+    # From inside the jaw to the collar. Alternate the raised and tucked
+    # bias folds. An offset hem descends over the left shoulder.
+    sections=[(4,77,-28),(29,85,-20),(55,86,-20),(74,81,-22),
+              (87,78,-23),(99,80,-19),
+              (104,83,-14),(109,87,-10),(114,92,-9),(120,98,-16),
+              (124,101,-13),(132,106,-10),(141,110,-9),(151,115,-20),(170,108,-41)]
+    for j,(down,rx,front) in enumerate(sections):
+        for k in range(n):
+            angle=math.tau*k/n
+            s,c=math.sin(angle),math.cos(angle)
+            hem=max(0,c)*(15*s+6*math.sin(3*angle+j*.23))
+            fold=math.sin(j*.77+2*angle)*2+math.cos(4*angle+j*.45)*2
+            y=(depth-87)+(front+87+fold)*c
+            points.append(((rx+fold)*s,y,eye-down-hem))
+            if j:
+                a=(j-1)*n+k; b=(j-1)*n+(k+1)%n
+                faces.append((a,b,b+n,a+n))
+    return accessory('Wrapped collar '+name,points,faces)
+
+CURL_SIDES=32
+CURL_ROWS=12
+
+def curls(eye):
+    """A fitted cap of tight curls in place of the old intersecting hair cards."""
+    rng=np.random.default_rng(413)
+    points=[]; faces=[]
+    def shell(u,a):
+        # A scalloped hairline, higher in the middle of the forehead,
+        # tapering around the ears and behind them at the nape.
+        s,c=math.sin(a),math.cos(a)
+        end=1.62-.58*max(c,0)**3+.56*max(-c,0)**1.4
+        end+=.048*math.sin(5*a)+.019*math.cos(9*a)+.055*math.cos(3*a)
+        v=u*end
+        r=math.sin(v)
+        thick=1+.016*math.sin(7*a+4*v)+.009*math.cos(13*a-6*v)
+        rx=82+7*math.sin(v*2)
+        return np.array([s*rx*r*thick,47+115*c*r*thick,eye+4+128*math.cos(v)])
+    N=CURL_SIDES
+    # Reverse the lower ring into the scalp for a clean edge.
+    for j in range(CURL_ROWS+1):
+        for k in range(N):
+            a=math.tau*k/N
+            point=shell(.001+min(j,CURL_ROWS-1)/(CURL_ROWS-1),a)
+            if j==CURL_ROWS: point=(point-[0,47,eye])*.81+[0,47,eye]
+            points.append(point)
+            if j:
+                i=(j-1)*N+k; l=(j-1)*N+(k+1)%N
+                faces.append((i,l,l+N,i+N))
+    # Individual asymmetric lobes sit partly in the base, with no alpha
+    # overdraw. Keep the silhouette even at oblique camera angles.
+    for idx in range(72):
+        a=idx*2.39996323+rng.uniform(-.135,.135)
+        u=.94*math.sqrt((idx+.5)/72)+rng.uniform(-.04,.04)
+        pos=shell(u,a)
+        normal=(pos-[0,47,eye])/[82**2,115**2,128**2]
+        normal/=np.linalg.norm(normal)
+        axis=np.cross(normal,[1,0,.2]); axis/=np.linalg.norm(axis)
+        other=np.cross(normal,axis)
+        n=6
+        start=len(points)
+        width=rng.uniform(9,18)
+        for level,(r,h) in enumerate([(1,-3),(.71,rng.uniform(1,4))]):
+            for k in range(n):
+                b=math.tau*k/n+level*.24
+                points.append(pos+normal*h+
+                    axis*(math.cos(b)*width*r+3*level)+other*(math.sin(b)*width*.9*r))
+        points.append(pos+normal*(h+1.5)+axis*3)
+        for k in range(n):
+            i=start+k; l=start+(k+1)%n
+            faces.extend([(i,l,l+n,i+n),(i+n,l+n,start+2*n)])
+    return accessory('Curls at the temples',points,faces)
+
+def lip_backing(name,eye,depth):
+    # The simplified head has a seam through the lip edges. Give the
+    # opening a dark back surface, well behind the moving lips.
+    points=[]; faces=[]
+    for i in range(9):
+        x=(i-4)*8
+        for y in [49,88]:
+            points.append((x,depth-5-.014*x*x,eye-y))
+        if i: faces.append((2*i-2,2*i,2*i+1,2*i-1))
+    return accessory('Mouth '+name,points,faces)
+
+def pack_accessory(raw,h,start,data,geometry,code,replace=None):
     xyz,norm,tri=geometry
     n=len(xyz)
     parts={}
@@ -195,15 +299,26 @@ def pack_accessory(raw,h,start,data,geometry,code):
         if key=='idx':
             lo,mid=h['lods'][:2]
             extra=tri.ravel()+len(data)
-            a=np.concatenate((a[:lo],extra,a[lo:lo+mid],extra,a[lo+mid:])).astype(dtype)
-            h['lods'][:2]=[lo+extra.size,mid+extra.size]
+            high,medium=a[:lo],a[lo:lo+mid]
+            if replace is not None:
+                # The far meshes retain the original one-piece silhouette.
+                def trim(level):
+                    tri=level.reshape(-1,3)
+                    return tri[~replace[tri].all(1)].ravel()
+                high,medium=trim(high),trim(medium)
+            # From several metres away the hair shell retains its edge.
+            # Only draw individual locks at the closest distance.
+            mid_extra=extra[:CURL_SIDES*CURL_ROWS*6] if code==251 else extra
+            a=np.concatenate((high,extra,medium,mid_extra,a[lo+mid:])).astype(dtype)
+            h['lods'][:2]=[high.size+extra.size,medium.size+mid_extra.size]
         elif key!='anim':
             new=np.zeros((n,2 if key=='uv' else 4),dtype)
             if key=='pos':
                 new[:,:3]=np.rint(xyz*8192)
                 new[:,3]=code
             if key=='nrm': new[:,:3]=np.rint(norm*127)
-            if key=='bone': new[:,0]=h['bones'].index('head')
+            if key=='bone':
+                new[:,0]=h['bones'].index('head')
             if key=='wgt': new[:,0]=255
             a=np.concatenate((a,new.ravel()))
         parts[key]=a
@@ -291,6 +406,19 @@ for index,(name,cx,cy,eye,depth,width,chin) in enumerate(CAST):
         start=4+struct.unpack_from('<I',raw)[0]
     if name in ('karim','nadia','driss','hassan','youssef'):
         raw,data=pack_accessory(raw,h,start,data,cap(name,h['height']),252)
+    pieces=[]
+    if name=='youssef':
+        # No cap geometry lives in the hair texture cell.
+        hair=np.zeros(len(data),dtype=bool)
+        hair[:len(P)]=(P[:,3]==0)&(T[:,0]>.6667)&(T[:,1]<.5)
+        pieces.append((curls(eye),251))
+    if name in ('khadija','salma','imane'):
+        pieces.append((drape(name,eye,depth),161))
+
+    pieces.append((lip_backing(name,eye,depth),249))
+    for geo,code in pieces:
+        start=4+struct.unpack_from('<I',raw)[0]
+        raw,data=pack_accessory(raw,h,start,data,geo,code,hair if code==251 else None)
     cloth=unpack(name+'-cloth')
     blob=struct.pack('<III',len(raw),data.nbytes,len(cloth))+raw+data.tobytes()+cloth
     (ROOT/(name+'.bin')).write_bytes(gzip.compress(blob,compresslevel=7,mtime=0))

@@ -90,14 +90,24 @@ export function startReaction(b,e) {
   if(!power || (b.impact?.age<.22 && power<=b.impact.power)) return false;
   const side=Math.max(-1,Math.min(1,e.side??-(e.pan||0)));
   const fore=Math.max(-1,Math.min(1,e.fore??-Math.sqrt(1-side*side)));
-  b.impact={age:0,power,side,fore,kind:e.kind,vehicle:b.vehicle,
+  // A hard sideways shove tips the frame away from the bumper. Commit
+  // to a support leg once, so steering can never swap feet halfway down.
+  const twoWheels=b.vehicle==='bicycle'||b.vehicle==='motorbike';
+  const force=twoWheels ? ease((Math.abs(side)*power-.21)/.47) : 0;
+  const from=b.supportFoot||-1;
+  const support=force>.48 ? Math.sign(side) : from;
+  b.impact={age:0,power,side,fore,kind:e.kind,vehicle:b.vehicle,force,
+    support,from,wasDown:b.plant||0,stagger:0,bank:0,recover:0,
     brace:0,sway:0,pitch:0,catch:0,roll:0,nod:0};
   return true;
 }
 
 export function advanceReaction(b,dt) {
   const h=b.impact;
-  if(!h) return;
+  if(!h) {
+    if(b.supportFoot && !(b.plant>.01)) b.supportFoot=0;
+    return;
+  }
   const t=h.age+=dt;
   if(t>=1.4 || b.vehicle!==h.vehicle) { b.impact=null; return; }
   const board=b.vehicle==='skateboard', cart=b.vehicle==='carrossa', moto=b.vehicle==='motorbike';
@@ -114,6 +124,18 @@ export function advanceReaction(b,dt) {
   // on the machine. A rider on a board has more room to step out.
   h.catch=ease((t-.075)/.2)*(1-ease((t-.57)/.54))*
     ease((h.power-.19)/.48)*(1-ease((Math.abs(b.v)-.7)/(board?3.7:1.55)));
+  if(h.force>0) {
+    // The frame tips, the outside shoe catches the weight and the rider
+    // straightens before drawing that leg back in. This is a visual lean
+    // only: steering remains responsive and the camera keeps its horizon.
+    const slow=1-ease((Math.abs(b.v)-.9)/1.55);
+    const fall=ease((t-.046)/.21)*(1-ease((t-.33)/.44));
+    h.stagger=h.force*fall;
+    h.bank=Math.sign(h.side)*h.stagger*(moto?.135:.19)*(.56+.44*slow);
+    h.recover=ease((t-.435)/.23);
+    h.catch=Math.max(h.catch,ease(h.force*2)*slow*ease((t-.045)/.205)*(1-ease((t-.48)/.42)));
+    if(h.catch>.93) b.supportFoot=h.support;
+  }
   h.roll=-h.side*scale*(.64*recoil+.36*follow-.18*settle);
   h.nod=scale*(h.fore*(.78*follow-.24*settle)-.22*load);
 }

@@ -334,6 +334,7 @@ function framePlace(p) {
 function resetReaction(b) {
   clearImpact(b);
   b.impact=null;
+  b.supportFoot=0;
   b.hit=b.bump=b.scrape=0;
 }
 function changeVehicle(b,kind) {

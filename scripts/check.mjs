@@ -1622,11 +1622,11 @@ if(only.includes('impacts')) jobs.impacts=async()=>{
         const e=events[0], hitSpeed=b.v;
         const carTravel=Math.hypot(c.X-start.x,c.Z-start.z);
         let valid=true;
-        for(let i=0;i<Math.round(.16*hz);i++)advance();
+        for(let i=0;i<Math.round(.29*hz);i++)advance();
         b.group.updateMatrixWorld(true);
         b.group.traverseVisible(o=>{if(!o.matrixWorld.elements.every(Number.isFinite))valid=false});
         const visible=life.fleet.taxi.some(m=>m.visible && m.count);
-        const reaction=b.impact && {power:b.impact.power,side:b.impact.side,fore:b.impact.fore,brace:b.impact.brace};
+        const reaction=b.impact && {power:b.impact.power,side:b.impact.side,fore:b.impact.fore,brace:b.impact.brace,bank:b.impact.bank,support:b.impact.support};
         // The taxi follows the same one-way lane while the rider turns 180°.
         // Resolve displacement against the rider's original right axis.
         const lateral=(b.x-x)*Math.cos(yaw)+(b.z-z)*Math.sin(yaw);
@@ -1674,6 +1674,11 @@ if(only.includes('impacts')) jobs.impacts=async()=>{
         left.event?.side>0 && right.event?.side<0 && left.lateral>.025 && right.lateral<-.025 &&
         Math.abs(left.lateral+right.lateral)<.3*left.lateral &&
         left.reaction?.side>0 && right.reaction?.side<0 && fast.event?.fore<0);
+      if(mode==='bicycle'||mode==='motorbike') {
+        ok(mode+' catches the fall on the correct side',
+          left.reaction?.bank>.06 && right.reaction?.bank<-.06 &&
+          left.reaction?.support===1 && right.reaction?.support===-1);
+      }
       if(mode==='bicycle'){
         const slow=await trial(mode,0,3.8,60);
         ok('a faster bicycle impact produces a stronger reaction',

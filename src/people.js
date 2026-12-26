@@ -128,6 +128,15 @@ float bands(float x,float duty){float f=min(fwidth(x)*1.5,1.);return mix(smooths
 vec3 fabric(){
   vec3 k=vCloth.rgb,p=vRest;float h=fract(dot(k,vec3(17.3,31.7,53.1))+.13),g=h1(h+.37),code=vCloth.a,a=atan(p.x,-p.z),lu=dot(k,vec3(.3,.5,.2));
   float near=1.-smoothstep(.0012,.0035,fwidth(p.y)+fwidth(p.x)),wv=(sin(p.y*2600.)*sin((p.x+p.z)*2600.))*.05*near;
+  if(code==249.)return vec3(.025,.0045,.003);
+  if(code==251.) {
+    // Broad waves break into finer coils as the camera approaches.
+    vec2 knot=vec2(p.x+p.z*.48,p.y-.73*p.z);
+    knot+=.0016*vec2(sin(knot.y*411.),cos(knot.x*494.));
+    float clump=sin(knot.x*490.)*sin(knot.y*440.);
+    float fibres=sin(knot.x*1900.)*cos(knot.y*1610.);
+    return vec3(.012,.008,.006)*(.98+.37*clump+near*.59*fibres);
+  }
   if(code==252.) {
     vec3 dye=h<.32?vec3(.022,.032,.066):h<.59?vec3(.48,.37,.22):h<.76?vec3(.27,.025,.02):vec3(.045,.085,.064);
     float stitch=line(abs(p.x)-.038,.0012);
@@ -146,7 +155,11 @@ vec3 fabric(){
   }else if(code<180.){ // scarves
     k=h<.2?vec3(.62,.60,.56):h<.36?vec3(.020,.020,.024):h<.5?vec3(.42,.32,.22):h<.62?vec3(.34,.16,.16):h<.74?vec3(.10,.16,.24):h<.86?mix(k,vec3(.6),.45):vec3(.17,.20,.13);
     if(g<.40) k=mix(k,k*.48+.074,bands((p.y+.6*p.x+.13*sin(p.z*8.))*39.,.2));
-    k*=.95+.09*sin((p.y+.6*p.x+.13*sin(p.z*8.))*96.);
+    float folds=p.y+.33*p.x+.17*sin(p.z*6.)+.012*cos(p.x*48.+p.y*23.);
+    float silk=sin(folds*132.)+.28*sin(folds*262.);
+    k*=.84+.13*silk+.08*cos((p.x+p.z)*84.);
+    float hem=(p.y-.39*p.x+.85*p.z)*16.;
+    if(g>.68) k*=1.-.52*bands(hem,.07)-.20*bands(hem+.12,.025);
   }else if(g<.5){vec2 q=vec2(a*2.2+floor(p.y*16.)*.5,p.y*16.),c=fract(q)-.5;float r=length(c),t=atan(c.y,c.x);k=mix(k,lu>.3?vec3(.30,.05,.07):vec3(.60,.52,.40),smoothstep(.02,-.02,r-.20-.07*cos(t*5.))*.75);k=mix(k,vec3(.55,.40,.08),smoothstep(.02,-.02,r-.06));}
   return k*(1.+wv)*(.94+.10*sin(p.y*7.+p.x*5.+g*20.)*.5);
 }
@@ -156,7 +169,16 @@ vec3 fabric(){
 const portraitFragment = `
 float skinMask=0.;
 float eyeCoat=0.;
+float knitMask=0.;
 float hairMask=0.;
+if(vCloth.a==251.){
+  hairMask=1.;
+  diffuseColor.rgb+=vGrey*vec3(.067,.064,.061);
+}
+if(vCloth.a==161.) {
+  float shade=smoothstep(173.,247.,vFace.y);
+  diffuseColor.rgb*=.23+.72*shade;
+}
 if(vCloth.a<1. && vMapUv.x>.6667 && vMapUv.y<.5) {
   hairMask=1.;
   // Hair fibres follow the sweep of the hairline, with a warmer brown
@@ -168,13 +190,27 @@ if(vCloth.a<1. && vMapUv.x>.6667 && vMapUv.y<.5) {
   hair+=vec3(.012,.008,.006);
   hair*=.89+.14*cos(lock*3.)+.085*sin(lock*8.)+.16*cos(silk)*fibre;
   diffuseColor.rgb=hair;
-  diffuseColor.a=smoothstep(.22,.57,diffuseColor.a);
+  diffuseColor.a=smoothstep(.21,.57,diffuseColor.a);
 } else if(vCloth.a<1.) {
   if(vMapUv.x<.6667) {
     diffuseColor.rgb*=vBodyTone;
     // Soft occlusion under the jaw and beside the hairline.
     float chin=(1.-smoothstep(.035,.076,abs(vRest.x)))*(1.-smoothstep(8.,85.,abs(vFace.y-204.)));
     diffuseColor.rgb*=1.-.23*chin;
+  }
+  // Finish the cut of the shirt directly on the moving neckline, so
+  // the band stays flush under arm lifts and turns of the shoulders.
+  if(vFace.y>210. && vFace.y<520. && abs(vRest.x)<.225) {
+    vec2 offset=(vRest.xz+vec2(0.,.019))*1000.;
+    float depth=uLandmarks.x-1000.*vRest.y;
+    float seam=depth-123.-.76*max(0.,-offset.y)+.0018*offset.x*offset.x;
+    float edge=max(1.,fwidth(seam));
+    float rib=sin(atan(offset.x,-offset.y)*156.)*(1.-smoothstep(1.,3.,edge));
+    float fold=smoothstep(0.,5.,seam)*(1.-smoothstep(11.,16.,seam));
+    vec3 knit=vCloth.rgb*(.43+.31*fold+.055*rib);
+    vec3 cloth=mix(knit,fabric(),smoothstep(14.,17.,seam));
+    knitMask=smoothstep(-edge,edge,seam);
+    diffuseColor.rgb=mix(diffuseColor.rgb,cloth,knitMask);
   }
   if(vFace.z>.001) {
   vec2 rel=vFace.xy;
@@ -306,7 +342,7 @@ export class Crowd {
             s.uniforms.uSkin={value:tones}
             s.uniforms.uHead={value:new THREE.Vector3(...p.joints[p.bones.indexOf('head')])}
             s.uniforms.uEyes={value:new THREE.Vector2(centre[0]/1774,centre[1]/887)}
-            s.fragmentShader=varyingFace+'uniform sampler2D tPortrait,tExtras;uniform vec3 uComplexion;uniform vec2 uEyes;\n'+s.fragmentShader
+            s.fragmentShader=varyingFace+'uniform sampler2D tPortrait,tExtras;uniform vec3 uComplexion,uLandmarks;uniform vec2 uEyes;\n'+s.fragmentShader
           }
           s.vertexShader = (close?varyingFace+'attribute vec4 aPortrait,aIdentity;uniform vec4 uFit[24];uniform vec3 uShape[24];uniform vec3 uHead,uLandmarks,uSkin[25];uniform vec2 uEyes;attribute vec4 aAct;':'')+`uniform sampler2D tBones;attribute vec4 aWalk;attribute vec4 aCloth;attribute float aTint;attribute vec4 skinIndex,skinWeight;flat varying vec4 vCloth;varying vec3 vRest;${wear ? 'uniform sampler2D tCloth;uniform float uLim;attribute float aRef;' : ''}vec3 strayed,facing;
 mat4 bone(float i,int f){f+=int(aWalk.w);int x=int(i)*3;vec4 a=texelFetch(tBones,ivec2(x,f),0),b=texelFetch(tBones,ivec2(x+1,f),0),c=texelFetch(tBones,ivec2(x+2,f),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}
@@ -335,7 +371,7 @@ float vertical=uLandmarks.x-mm.y;
 float forehead=smoothstep(-91.,-43.,vertical);
 float skinSide=1.-smoothstep(39.,72.,abs(mm.x));
 float forward=smoothstep(-57.,-14.,-mm.z-uLandmarks.y);
-float blend=forehead*skinSide*forward*(1.-smoothstep(91.,126.,vertical));
+float blend=aTint<.001 && (uv.x<.6667 || uv.y>.5) ? forehead*skinSide*forward*(1.-smoothstep(91.,126.,vertical)) : 0.;
 float fx=-mm.x*uLandmarks.z;
 vFace=vec3(fx*(1.+.041*fx*fx/12100.),vertical*uLandmarks.z,blend);
 vSpeak=aAct.x;vClose=aAct.y;
@@ -364,6 +400,11 @@ if(garment>20. && garment<60.) {
 } else if(garment>140. && garment<180.) {
   strayed.z+=.006*sin((position.y+.5*position.x)*64.)*(1.-smoothstep(uHead.y-.13,uHead.y,position.y));
 }
+// Preserve hair volume over the lower-poly skull as views transition.
+if(garment<1. && uv.x>.6667 && uv.y<.5) {
+  vec3 radial=position-uHead;
+  strayed+=normalize(radial+vec3(0.,.0001,0.))*.004*smoothstep(.0,.08,radial.y);
+}
 float crown=smoothstep(.04,.135,position.y-uHead.y);
 strayed.y+=crown*(faceShape.x*.16);
 strayed.x+=crown*position.x*faceShape.x;
@@ -381,8 +422,7 @@ if(neck>.0){
   // orbit and jaw. Follow the moving head with the light response.
   vec3 plane=normalize(vec3(mm.x*.013,clamp((16.-vertical)*.006,-.88,.75),-.96));
   float features=1.-smoothstep(15.,43.,min(abs(down),abs(down-119.)));
-  float mask=aTint<.001 && (uv.x<.6667 || uv.y>.5) ? blend : 0.;
-  restNormal=mix(restNormal,plane,(.47+.48*features)*mask);
+  restNormal=mix(restNormal,plane,(.47+.48*features)*blend);
   restNormal.yz=mat2(1.,-nod,nod,1.)*restNormal.yz;
   restNormal.xz=mat2(ct,st,-st,ct)*restNormal.xz;
 }`:''
@@ -412,10 +452,10 @@ if(shoes>0. && position.y<.85){
 #include <project_vertex>`)
           }
           if (!depth) {
-            const rough=close ? 'mix(mix(.69,.86,hairMask),.86+.07*eyeCoat,skinMask)' : '.76';
+            const rough=close ? 'mix(mix(mix(.69,.86,hairMask),.86+.07*eyeCoat,skinMask),.93,knitMask)' : '.76';
             s.fragmentShader = FABRIC + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nif(vCloth.a>20.)diffuseColor=vec4(fabric(),1.);'+(close?portraitFragment:'')).replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vCloth.a>20.?.93:'+rough+';')
             if(close) s.fragmentShader=s.fragmentShader.replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
-              material.specularColorBlended*=1.-.64*skinMask-.62*hairMask;`).replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
+              material.specularColorBlended*=1.-.64*skinMask-.76*hairMask;`).replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
               if (!gl_FrontFacing && skinMask>.7) normal=-normal;`)
           }
         }

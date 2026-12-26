@@ -13,6 +13,7 @@ export class Rider {
     // how each hand is built: knuckles, across the palm, palm side
     this.hand = [-1, 1].map(s => { const L = s < 0 ? 'L' : 'R', j = n => this.J[this.ix[n + L]], H = j('hand'), d = new V().subVectors(j('f31'), H), len = d.length(); d.normalize(); const a = new V().subVectors(j('f21'), j('f51')); a.addScaledVector(d, -a.dot(d)).normalize(); const n = new V().crossVectors(a, d), curl = new V().subVectors(j('f33'), j('f31')).normalize().sub(d), sg = Math.sign(n.dot(curl)); n.multiplyScalar(sg); return { L, s, sg, d, a, n, len, m: new Q().setFromRotationMatrix(new M4().makeBasis(a, d, new V().crossVectors(a, d))).invert() }; });
     this.look = 0;
+    this.frame = bike.body;
   }
   /** Swaps the painted-on shirt and trousers for the simulated ones. */
   dress(c, body, p) {
@@ -78,6 +79,34 @@ export class Rider {
       for(let f=1;f<=5;f++)for(let j=1;j<=3;j++)this.set('f'+f+j+L,lower);
     }
   }
+  // Solve the planted ankle in ground space. The tyre contact line is the
+  // frame's roll pivot, so a fixed local ankle would sink below the road.
+  support(b,s,down,an,tilt,r) {
+    const h=b.impact;
+    const wide=h?.support===s && h.force>0;
+    const step=wide ? h.force*(1-h.recover) : 0;
+    let x=s*(.285+.146*step), z=.096-.103*step;
+    const frame=this.frame.parent;
+    if(wide && frame && h.age<.67) {
+      // Hold the shoe through the first weight transfer. A short shuffle
+      // brings it back under the rider as the machine comes upright.
+      const yaw=-frame.rotation.y, c=Math.cos(yaw), k=Math.sin(yaw);
+      if(!h.anchor && down>.98) h.anchor={
+        x:frame.position.x+c*x-k*z,z:frame.position.z+k*x+c*z
+      };
+      if(h.anchor) {
+        const a=h.anchor.x-frame.position.x, d=h.anchor.z-frame.position.z;
+        const hold=(1-h.recover)*down;
+        x+=Math.max(-.085,Math.min(.085,a*c+d*k-x))*hold;
+        z+=Math.max(-.116,Math.min(.116,d*c-a*k-z))*hold;
+      }
+    }
+    const lift=wide ? .05*4*h.recover*(1-h.recover)*h.force : 0;
+    const level=q1.copy(this.frame.quaternion).invert();
+    const ankle=v3.set(x,.093+lift-(b.h||0),z).applyQuaternion(level);
+    an.lerp(ankle,down);
+    tilt.slerp(level.multiply(r(-4,-10*s,3*s)),down);
+  }
   pose(b, dt) {
     if (this.wind) { this.flap += dt * (.22 + Math.min(1.5, Math.abs(b.v) * .17)); this.wind.value.set(b.crank / 6.28318530718, this.flap, b.vehicle==='skateboard'?.25:1); }
     // Rise out of the saddle on hard efforts, then settle back while braking.
@@ -86,15 +115,30 @@ export class Rider {
     const hit=b.impact, brace=hit?.brace||0, shift=hit?.sway||0;
     // The heels and bars limit backward travel more than a forward fold.
     const pitch=hit?.pitch>0 ? hit.pitch*.54*(1-.75*Math.abs(b.steer)) : hit?.pitch||0;
-    const plant = Math.max(b.plant || 0, hit?.catch||0), first = b.first, sway = Math.sin(b.crank) * .02 * (b.effort || 0) + push * .026, breath = Math.sin(b.clock * 1.7) * .4, sit = b.brake * 5 + breath - effort * 9, st = -b.steer * 1.15, r = (x, y = 0, z = 0) => new Q().setFromEuler(e1.set(x * rad, y * rad, z * rad, 'YXZ'));
+    const first = b.first, sway = Math.sin(b.crank) * .02 * (b.effort || 0) + push * .026, breath = Math.sin(b.clock * 1.7) * .4, sit = b.brake * 5 + breath - effort * 9, st = -b.steer * 1.15, r = (x, y = 0, z = 0) => new Q().setFromEuler(e1.set(x * rad, y * rad, z * rad, 'YXZ'));
     if(b.vehicle==='skateboard')this.skate(b,r);
     else {
     const moto=b.vehicle==='motorbike';
+    const foot=b.supportFoot||-1;
+    let left=foot<0 ? b.plant||0 : 0, right=foot>0 ? b.plant||0 : 0;
+    if(hit) {
+      if(hit.support!==hit.from) {
+        // The leg that was already down carries the bike until the other
+        // foot has reached the road. Never pop to the default leg at rest.
+        const prev=hit.wasDown*(1-THREE.MathUtils.smoothstep(hit.age,.23,.42));
+        const rest=(b.plant||0)*hit.recover;
+        left=hit.from<0 ? prev+left*hit.recover : foot<0 ? rest : 0;
+        right=hit.from>0 ? prev+right*hit.recover : foot>0 ? rest : 0;
+      }
+      if(hit.support<0) left=Math.max(left,hit.catch);
+      else right=Math.max(right,hit.catch);
+    }
+    const plant=Math.max(left,right), stagger=hit?.stagger||0;
     // The saddle limits hip travel on the motorcycle. The spine and
     // elbows take up the motion while both grips remain in bike space.
     this.set('hips',r(-14+pitch*6,shift*6,sway*80-shift*8),
-      v3.set(sway*.4-plant*.055+shift*(moto?.02:.047),
-        (moto?.975:1.085)-plant*(moto?.021:.128)+effort*.048-Math.abs(push)*.012-brace*(moto?.009:.029),
+      v3.set(sway*.4+(right-left)*.055+shift*(moto?.02:.047),
+        (moto?.975:1.085)-plant*(moto?.021:.128)+effort*.048-Math.abs(push)*.012-brace*(moto?.009:.029)-stagger*(moto?.009:.034),
         (moto?.27:.235)-plant*(moto?.045:.20)-effort*.065+b.brake*.032+pitch*(moto?.028:.061)));
     this.set('spine',r(-20+sit*.3+pitch*14-brace*5,shift*7,sway*40-shift*15));
     this.set('chest',r(-24+sit*.6+pitch*18-brace*6,st*19+shift*12,-shift*19));
@@ -107,10 +151,8 @@ export class Rider {
         an.set(.195*s,.41,.122);
         tilt.copy(r(-7,-s*6));
       }
-      if (s < 0 && plant > 0) {
-        an.lerp(v3.set(-.285-.068*(hit?.catch||0), .093, .096), plant);
-        tilt.slerp(r(-4, 10, -3), plant);
-      }
+      const down=s<0 ? left : right;
+      if(down>0) this.support(b,s,down,an,tilt,r);
       const kn = this.joint(hip, an, this.len('uleg' + L, 'lleg' + L), this.len('lleg' + L, 'foot' + L), v5.set(.12 * s, .5, -1)); this.set('uleg' + L, this.aim('uleg' + L, 'lleg' + L, hip, kn)); this.set('lleg' + L, this.aim('lleg' + L, 'foot' + L, kn, an)); this.set('foot' + L, tilt); this.set('toe' + L, tilt);
       // hand: palm on the grip, fingers wrapped round it, two of them ready on the brake
       const T = p => p.applyAxisAngle(Y, st).add(O), c = T(grip(s, .56)), g = T(grip(s, 1)).sub(T(grip(s, 0))).normalize(), ac = new V().copy(g).negate(), d = new V(g.z * s, 0, -g.x * s).normalize(); d.addScaledVector(ac, -d.dot(ac)).normalize(); d.applyAxisAngle(ac, .34 * s);

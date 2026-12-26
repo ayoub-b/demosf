@@ -152,14 +152,17 @@ export class Bike {
     this.group.position.set(this.x + Math.sin(this.yaw) * .5 - Math.sin(this.yaw + this.slide) * .5, this.h, this.z - Math.cos(this.yaw) * .5 + Math.cos(this.yaw + this.slide) * .5); this.group.rotation.y = -this.yaw - this.slide; this.beam.position.copy(this.group.position); this.beam.rotation.y = -this.yaw - this.steer * 1.15; this.pitch = (this.pitch || 0) * Math.exp(-dt * 19);
     if(this.model) {
       this.body.rotation.x=this.pitch-(this.vehicle==='motorbike'?this.dive*.044:0);
-      this.body.rotation.z=-this.lean;
+      this.body.rotation.z=-this.lean-(this.impact?.bank||0);
       if(this.vehicle!=='carrossa')this.rider.pose(this,dt);
       this.model.pose(this,dt,this.first);
       return;
     }
     this.body.rotation.x = this.pitch;
     const rock = Math.sin(this.crank) * (this.effort || 0) * (this.sprinting ? .035 : .014);
-    this.body.rotation.z = rock - this.lean - this.wob * .7 + (this.plant || 0) * .055; this.front.rotation.y = -(this.steer - this.slide * .7 + this.wob) * 1.15; this.rear.rotation.x = this.rearSpin; this.wheelF.rotation.x = this.spin; this.cranks.rotation.x = this.crank; for (const p of this.pedals) p.rotation.x = -this.crank;
+    const support=this.supportFoot||-1, h=this.impact;
+    // Transfer the normal stationary lean to the leg that caught the bike.
+    const side=h?.force ? support+(h.from-support)*(1-h.recover) : support;
+    this.body.rotation.z = rock - this.lean - this.wob * .7 - (h?.bank||0) - side*(this.plant || 0)*.055; this.front.rotation.y = -(this.steer - this.slide * .7 + this.wob) * 1.15; this.rear.rotation.x = this.rearSpin; this.wheelF.rotation.x = this.spin; this.cranks.rotation.x = this.crank; for (const p of this.pedals) p.rotation.x = -this.crank;
     this.levers.forEach((l, i) => { l.rotation.y = (i ? 1 : -1) * -.3 * this.brake; }); this.rider?.pose(this, dt);
   }
 }
