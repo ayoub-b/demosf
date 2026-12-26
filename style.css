@@ -113,3 +113,19 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--blue)}.hr{d
 .p-brake.on:after{content:'';position:absolute;inset:8px 5px 8px auto;width:5px;border-radius:4px;background:var(--red);transform-origin:bottom;transform:scaleY(var(--pressure))}
 @media(max-width:550px) and (orientation:portrait){.touch #race{top:calc(var(--top) + 108px);max-width:calc(100vw - 2 * var(--pad));grid-template-columns:auto 1fr auto;gap:8px;align-items:center}.touch #race span{grid-column:2}.touch #race small{grid-column:3}.touch #race b{font-size:17px}}
 @media(max-height:500px){#street{display:none}}
+
+.cup{display:flex;flex-direction:column;gap:15px}
+.cup>*{flex-shrink:0}
+.cup header{margin:0}.cup header h2{line-height:1}
+.cupScore{display:flex;gap:14px;align-items:center;color:#fff;background:var(--blue);border-radius:11px;padding:14px;font-size:14px}
+.cupScore strong{color:#ffdc81;white-space:nowrap;font-size:19px}
+.courses{display:grid;gap:9px}
+.courses button{border:2px solid transparent;text-align:start;padding:13px 10px;background:white;display:grid;grid-template-columns:32px 1fr auto;align-items:center;gap:10px;border-radius:12px}
+.courses [aria-pressed=true]{border-color:var(--blue);background:#e8f2ff}
+.courses small{display:block;font:400 12px/1.5 Alexandria,sans-serif;margin-top:3px;color:var(--soft)}
+.courses em{font-style:normal;color:#a56308;letter-spacing:1px}
+.raceNo{color:var(--blue);font:400 24px/1 Lalezar,sans-serif}
+.podium{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;font-size:13px;text-align:center}
+.podium div{border-top:4px solid #d59a28;padding-top:7px}.podium div:nth-child(2){border-color:#9cabb9}.podium div:last-child{border-color:#b67850}
+.podium b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+.cup .lead{font-size:14px;color:var(--soft);line-height:1.55}

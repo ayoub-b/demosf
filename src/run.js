@@ -1,11 +1,17 @@
 // Take the same two gates in order. The clock starts on the first pedal stroke.
-export const course = ['clock', 'globe', 'market'];
+export const courses = [
+  { id: 'market', gates: ['clock','globe','market'], goals: [128,155,205] },
+  { id: 'harbour', gates: ['marina','port','clock'], goals: [210,250,325] },
+  { id: 'gardens', gates: ['square','coeur','twins'], goals: [245,300,390] }
+];
+export const medal = (course, ms) => ms ? course.goals.filter(t => ms <= t * 1000).length : 0;
 export function clock(ms) {
   const ticks = Math.floor(ms / 100);
   return Math.floor(ticks / 600) + ':' + String(Math.floor(ticks / 10) % 60).padStart(2, '0') + '.' + ticks % 10;
 }
 export class MarketRun {
-  constructor(best) {
+  constructor(best, course = courses[0]) {
+    this.course = course;
     this.best = best;
     this.stage = 1;
     this.elapsed = this.penalty = 0;
@@ -25,7 +31,9 @@ export class MarketRun {
     while (this.cursor + 6 < path.length && this.time > path[this.cursor + 3]) this.cursor += 3;
     const i = this.cursor;
     const mix = Math.max(0, (this.time - path[i]) / Math.max(1, path[i + 3] - path[i]));
-    return { x: (path[i+1] + mix * (path[i+4] - path[i+1])) / 10,
+    const dx = path[i+4] - path[i+1], dz = path[i+5] - path[i+2];
+    return { yaw: Math.atan2(dx, -dz), speed: Math.hypot(dx, dz) * 100 / Math.max(1, path[i+3] - path[i]),
+      x: (path[i+1] + mix * (path[i+4] - path[i+1])) / 10,
       z: (path[i+2] + mix * (path[i+5] - path[i+2])) / 10 };
   }
   get time() { return Math.round(this.elapsed) + this.penalty; }
@@ -41,7 +49,7 @@ export class MarketRun {
   }
   pass() {
     if (this.stage === 1) this.split = this.time;
-    return ++this.stage === course.length;
+    return ++this.stage === this.course.gates.length;
   }
 }
 

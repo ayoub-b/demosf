@@ -1,4 +1,4 @@
-import { clock } from './run.js';
+import { clock, courses, medal } from './run.js';
 // Screens and signs. It draws what it is told and calls back; it knows nothing about the city.
 import { W, F, LANGS, PLACES } from './words.js';
 import { STATIONS } from './radio.js';
@@ -36,6 +36,27 @@ export class UI {
       { outline: '2px solid rgba(255,255,255,.95)', outlineOffset: '1px' },
       { outline: '2px solid rgba(255,255,255,0)', outlineOffset: '15px' }
     ], { duration: 410, easing: 'ease-out' });
+  }
+  cup(selected, score, results, choose) {
+    const t = this.t, lang = this.set.lang;
+    const v = this.veil(`<div class="sheet cup"><header><h2>${t.cup}</h2><button class="x">${t.close}</button></header>
+      <div class="cupScore"><strong dir="ltr">${score} / 9 ★</strong><span>${score >= 6 ? '✓ ' : ''}${t.reward}</span></div>
+      <div class="courses">${courses.map((c,i) => {
+        const rank = medal(c, results[i].time);
+        return `<button data-course="${c.id}"><span class="raceNo">0${i+1}</span><span><b>${t.races[c.id]}</b><small>${c.gates.map(id => PLACES.find(p => p.id === id)[lang]).join(' · ')}</small></span><span dir="ltr"><em aria-label="${rank}/3">${'★'.repeat(rank)}${'☆'.repeat(3-rank)}</em><small>${results[i].time ? clock(results[i].time) : '—'}</small></span></button>`;
+      }).join('')}</div>
+      <div class="podium"></div><button class="go big" data-a="startRun">${t.startRun}</button>
+      <p class="lead">${t.cupInfo}</p></div>`);
+    this.act.pause();
+    const pick = c => {
+      choose(c);
+      for (const b of v.querySelectorAll('[data-course]')) b.setAttribute('aria-pressed', b.dataset.course === c.id);
+      v.querySelector('.podium').innerHTML = c.goals.map((goal,i) => `<div>${t.ranks[i]}<b dir="ltr">${clock(goal*1000)}</b></div>`).join('');
+    };
+    pick(selected);
+    v.querySelectorAll('[data-course]').forEach((b,i) => b.onclick = () => pick(courses[i]));
+    v.querySelector('.go').onclick = () => this.act.startRun();
+    v.querySelector('[aria-pressed=true]').focus({ preventScroll: true });
   }
   race(run, name, metres) {
     const box = $('race');
@@ -99,7 +120,7 @@ export class UI {
   card(c) { const t = this.t, v = this.veil(`<div class="card"><div class="plaque"><p>${esc(c.over)}</p><h2>${esc(c.head)}</h2></div>${c.text ? `<p class="lead">${esc(c.text)}</p>` : ''}<dl>${c.lines.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd dir="ltr">${esc(b)}</dd></div>`).join('')}</dl><div class="row"><button class="go" data-a="${c.on}">${c.go}</button>${c.alt ? `<button class="alt" data-a="${c.onAlt}">${c.alt}</button>` : ''}${c.on === 'close' ? '' : `<button class="alt" data-a="close">${t.rideOn}</button>`}</div></div>`); v.classList.add('mid'); this.act.pause(); v.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) this.act[b.dataset.a](); }); v.querySelector('.go').focus(); }
   /** What the bike wears, and where the rest is to be found. */
   garage(save, has, wear) {
-    const t = this.t, L = this.set.lang, v = this.veil(`<div class="sheet"><header><h2>${t.garage}</h2><button class="x">${t.close}</button></header><div id="wares"></div></div>`), box = $('wares'), from = by => by === 'cats' ? `${t.cat} ${save.cats.length}/30` : PLACES.find(p => p.id === by)[L];
+    const t = this.t, L = this.set.lang, v = this.veil(`<div class="sheet"><header><h2>${t.garage}</h2><button class="x">${t.close}</button></header><div id="wares"></div></div>`), box = $('wares'), from = by => by === 'cup' ? t.cup + ' · 6 ★' : by === 'cats' ? `${t.cat} ${save.cats.length}/30` : PLACES.find(p => p.id === by)[L];
     const draw = f => { box.innerHTML = Object.entries(GOODS).map(([k, l]) => `<h3>${t.kinds[k]}</h3><div class="wares">${l.map(([id, by, c]) => { const ok = has(by), on = save.wear[k] === id; return `<button data-k="${k}" data-id="${id}" aria-pressed="${on}" ${ok ? '' : 'disabled'}>${c ? `<i style="background:${c}"></i>` : ''}<b>${t.goods[id]}</b><span>${on ? t.worn : ok ? t.use : `${t.lock} ${from(by)}`}</span></button>`; }).join('')}</div>`).join('') + `<h3>${t.album} <small dir="ltr">${save.cats.length}/30</small></h3><ul class="cats">${CATS.map((n, i) => save.cats.includes(i) ? `<li><i style="background:${fur(i)}"></i>${n[L === 'ar' ? 1 : 0]}</li>` : `<li class="no" title="${t.unknown}"><i></i>· · ·</li>`).join('')}</ul>`; if (f) box.querySelector(`[data-id=${f}]`).focus(); }; draw();
     box.onclick = e => { const b = e.target.closest('button'); if (b && wear(b.dataset.k, b.dataset.id)) draw(b.dataset.id); }; v.querySelector('.x').focus();
   }
@@ -109,7 +130,7 @@ export class UI {
     const t = this.t, f = this.f, s = this.set, seg = (k, o) => `<div class="seg" data-k="${k}">${o.map(([v, n]) => `<button data-v="${v}" aria-pressed="${String(s[k]) === String(v)}">${n}</button>`).join('')}</div>`, sw = (k, n) => `<label class="sw"><span>${n}</span><input type="checkbox" role="switch" data-sw="${k}" ${s[k] ? 'checked' : ''}><i></i></label>`, hh = h => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor(h % 1 * 60)).padStart(2, '0')}`, tile = (a, g, n, p = '') => `<button class="tile" data-a="${a}">${G(g)}<b>${n}</b>${p ? `<small dir="ltr">${p}</small>` : ''}</button>`, more = this.more;
     const v = this.veil(`<div class="sheet menu"><header><h2>${t.paused}</h2><div class="seg small" role="group" aria-label="${t.lang}">${this.langs()}</div><button class="x round" aria-label="${t.close}">${G('x')}</button></header>
       <button class="go big" data-a="close">${t.resume}</button>
-      <div class="row"><button class="ask" data-a="${st.racing ? 'startRun' : 'brief'}">${G('tour')}<b>${st.racing ? t.retryRun : t.run}</b></button>${st.racing ? `<button class="alt" data-a="quitRun">${t.quitRun}</button>` : ''}</div>
+      <div class="row"><button class="ask" data-a="${st.racing ? 'startRun' : 'brief'}">${G('tour')}<b>${st.racing ? t.retryRun : t.cup}</b></button>${st.racing ? `<button class="alt" data-a="quitRun">${t.quitRun}</button>` : ''}</div>
       <button class="ask" data-a="search">${G('find')}<span><b>${f.goto}</b>${f.ask}</span></button>
       <div class="tiles">${tile('map', 'point', t.map, `${st.reached}/${PLACES.length} ★`)}${tile('garage', 'bike', t.garage, `${st.cats}/30`)}${tile('photo', 'photo', t.photo)}${tile('tour', 'tour', t.tour)}${tile('street', 'road', f.stuck)}${tile('home', 'home', t.home)}</div>
       <section><h3>${f.time}<output dir="ltr">${hh(hour)}</output></h3><div class="four">${TIMES.map(([g, h], i) => `<button data-h="${h}" aria-pressed="${Math.abs(h - hour) < .6}">${G(g)}<span>${f.when[i]}</span></button>`).join('')}</div><input id="hour" type="range" min="0" max="23.75" step=".25" value="${hour}" aria-label="${t.hour}">${sw('flow', t.flow)}</section>

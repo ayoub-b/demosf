@@ -1,4 +1,5 @@
-import { MarketRun, clock, course, plaza } from './run.js';
+import { PaceRider } from './ghost.js';
+import { MarketRun, clock, courses, medal, plaza } from './run.js';
 import { FrameStats, pressure } from './perf.js';
 import { Feedback } from './feedback.js';
 import * as THREE from 'three';
@@ -41,15 +42,21 @@ const keep = () => { store.set('casa.settings', { ...set, hour }); store.set('ca
 const stats = new FrameStats();
 const feedback = new Feedback(set);
 let run = null;
-const bestRun = () => store.get('casa.market', {});
+let selected = courses[0], ghost;
+const bestRun = c => store.get('casa.' + c.id, {});
+function cup() {
+  const results = courses.map(c => bestRun(c));
+  const score = courses.reduce((n,c,i) => n + medal(c, results[i].time), 0);
+  return { results, score };
+}
 const act = {
   brief() {
-    const t = T(), best = bestRun();
-    ui.card({ over: t.city, head: t.run, text: t.runInfo, lines: [[t.bestRun, best.time ? clock(best.time) : '—']],
-      go: t.startRun, on: 'startRun' });
+    const { score, results } = cup();
+    ui.cup(selected, score, results, c => { selected = c; });
   },
-  startRun() {
-    act.jump(course[0]);
+  startRun(id) {
+    if (id) selected = courses.find(c => c.id === id) || courses[0];
+    act.jump(selected.gates[0]);
     play.stam = 1;
     stops.boost = 0;
     const b = G.bike;
@@ -60,8 +67,9 @@ const act = {
       if (Math.hypot(q.X - b.x, q.Z - b.z) < 32) q.off = true;
     }
     G.life.beat = 0;
-    run = new MarketRun(bestRun());
-    const line = aim(PLACES.find(p => p.id === course[1]));
+    run = new MarketRun(bestRun(selected), selected);
+    if (run.best.trace?.length) ghost ||= new PaceRider(G.scene, G.riderData);
+    const line = aim(PLACES.find(p => p.id === selected.gates[1]));
     if (line) {
       const q = line.at(9);
       b.yaw = Math.atan2(q.x - b.x, b.z - q.z);
@@ -107,7 +115,7 @@ const T = () => W[set.lang];
 function setRoute(r) { route = r; if (!G) return; guide.visible = !!r; if (r) { guide.geometry.dispose(); const f = new Flat(9e9); f.ribbon(r.pts, .75); guide.geometry = f.geos()[0][0]; } }
 const open2 = (x, z, X, Z) => { const l = Math.hypot(X - x, Z - z); for (let s = 0; s <= l; s += 1) if (G.city.clearance(x + (X - x) * s / l, z + (Z - z) * s / l, 1.2) < 1) return false; return l > 0; };
 function aim(p) { target = p; const b = G.bike; let r = null;
-  if (run?.stage === 1 && Math.hypot(b.x - 240, b.z + 190) < 12) {
+  if (run?.course.id === 'market' && run.stage === 1 && Math.hypot(b.x - 240, b.z + 190) < 12) {
     const points = plaza(b, p, open2);
     if (points) { r = new Path(points); setRoute(r); return r; }
   }
@@ -116,15 +124,18 @@ function finishRun() {
   const t = T(), { time, split, penalty, best } = run;
   const record = !best.time || time < best.time;
   run.track(G.bike, true);
-  if (record) store.set('casa.market', { time, split, trace: run.trace });
-  const lines = [[t.split, clock(split)], [t.penalty, '+' + penalty / 1000 + ' s'], [t.bestRun, clock(record ? time : best.time)]];
+  if (record) store.set('casa.' + selected.id, { time, split, trace: run.trace });
+  const rank = medal(selected, time), score = cup().score;
+  const lines = [[t.cup, score + ' / 9 ★'], [t.split, clock(split)], [t.penalty, '+' + penalty / 1000 + ' s'], [t.bestRun, clock(record ? time : best.time)]];
   stopJobs();
   audio.fanfare();
-  ui.card({ over: t.run, head: clock(time), text: record ? t.record : t.finished,
-    lines, go: t.retryRun, on: 'startRun' });
+  ui.card({ over: t.races[selected.id], head: clock(time),
+    text: [rank ? t.ranks[3-rank] : '', record ? t.record : t.finished].filter(Boolean).join(' · '),
+    lines, go: t.retryRun, on: 'startRun', alt: t.cup, onAlt: 'brief' });
   feedback.pulse('reward');
 }
 function stopJobs() {
+  if (ghost) ghost.body.visible = false;
   if (run) { run = target = null; setRoute(null); ui.race(null); }
   auto = false; mode = 'ride'; ui.job(null); }
 const placeName = p => p[set.lang];
@@ -145,7 +156,7 @@ function arrive(dt) {
     if (run.pass()) { finishRun(); return; }
     audio.chime();
     feedback.pulse('reward');
-    aim(PLACES.find(p => p.id === course[run.stage]));
+    aim(PLACES.find(p => p.id === run.course.gates[run.stage]));
   }
   if (run && slowTick <= dt) {
     const distance = route ? route.length - route.project(b.x, b.z).s : Math.hypot(target.x - b.x, target.z - b.z);
@@ -295,6 +306,7 @@ function step(dt, now, catchUp = false) {
   if (trimming) trimming = G.trim(b.x, b.z);
   if ((slowTick -= dt) <= 0) { slowTick = .15; if (mode !== 'title' && !trimming) trimming = G.trim(b.x, b.z); if (Math.abs(hour - sky.hour) > .004) { sky.setHour(hour); lights(); } G.hours(life.hour = hour); if (mode !== 'title') { const s = G.city.nearestStreet(b.x, b.z, e => G.city.names[e.name].some(Boolean), 60); { const q = G.city.nearestStreet(b.x, b.z, e => e.kind <= 6, 30); const u0 = under; under = !q || q.d > q.edge.w / 2 + (q.edge.side || 0) + .4 ? (Math.hypot(b.x + 1150, b.z + 1300) < 260 || Math.hypot(b.x - 95, b.z - 385) < 90 ? 'paving' : 'dirt') : q.d > q.edge.w / 2 || q.edge.kind === 6 ? 'paving' : q.edge.kind === 5 || q.edge.w < 4.6 ? 'setts' : 'asphalt'; if (live && under !== u0 && (under === 'paving' || u0 === 'paving') && Math.abs(b.v) > 2.5 && mode !== 'title') { b.bump = Math.max(b.bump, .3); b.vh = Math.min(5.5, 1.8 + Math.abs(b.v) * .4); audio.kerb(); feedback.pulse('kerb'); } b.surface = under; b.rough = { asphalt: .12, paving: .4, setts: 1, dirt: .8 }[under] * (calm ? .3 : 1); } { const n0 = name; name = s && s.d < s.edge.w / 2 + 14 ? G.city.names[s.edge.name] : null; const f = name?.[0], told = save.told ||= []; onStreet = n0 && f === n0[0] ? onStreet + .15 : 0; if (!run && Math.abs(b.v) < 3 && onStreet > 2.5 && LORE[f] && !told.includes(f) && ui.quiet && !here && live) { told.push(f); ui.note(set.lang === 'ar' && name[1] || f, LORE[f][set.lang], 10000); } } G.props.wires(b.x, b.z, G.half); coast = 999; G.coast.near(b.x, b.z, 400, p => { coast = Math.min(coast, Math.hypot(p[0] - b.x, p[1] - b.z)); }); ui.tick(Math.abs(b.v) * 3.6, name); const c = document.getElementById('mini'); if (c && !open) G.maps.mini(c, b, route, target, reached, run ? null : play.cat || play.tip, run?.ghost()); } }
   camera(dt, now); if (mode !== 'title' && level > 1) G.probe.update(b.x, b.z, sky.hour); if (mode !== 'title') b.lamp.intensity = sky.night.value * 60; const f = mode === 'title' ? { x: cam.position.x, z: cam.position.z } : b; { const y = gazeAt(); const L = G.scatters; let n = 0, i = nextUp; do { i = (i + 1) % L.length; if (L[i].update(f.x, f.z, false, y, G.half)) n++; } while (n < 8 && i !== nextUp); nextUp = i; if (Math.hypot(f.x - tidy[0], f.z - tidy[1]) > 15) { if (Math.hypot(f.x - tidy[0], f.z - tidy[1]) > 60) trimming = G.trim(f.x, f.z); tidy[0] = f.x; tidy[1] = f.z; near(f.x, f.z); } } sky.update(dt, cam, mode === 'title' ? { x: -1100, z: -1300 } : b);
+  if (ghost && run && !open) ghost.update(run.ghost(), b, dt);
   beacon.visible = !!target && mode !== 'title'; if (target) { beacon.position.set(target.x, 0, target.z);
     G.gate.visible = !!run;
     if (run) G.gate.material.color.setHex(run.stage === 1 ? 0x28daff : 0xffc64a);
@@ -327,10 +339,10 @@ async function boot() {
   const signs = buildSigns(scene, city, detail.blind, sky.night); const coastG = new Grid(120); for (const p of city.ground.sea) for (const r of p) for (let i = 0; i < r.length; i += 2) coastG.addSegment(r[i], r[i + 1], r[i], r[i + 1], [r[i], r[i + 1]]);
   const [me, ...cast] = await folk, bike = new Bike(scene, city); bike.rider = new Rider(me, bike, await cloth);
   await rest(); detail.hours(hour); const life = new Life(scene, city, sky.time, sky.night, marks, cast, detail.cafes, props.guards, props.carts); life.hour = hour; await rest();
-  city.roofs = null; G = { renderer, scene, cam, sky, city, signs, trim: detail.trim, hours: detail.hours, marks, props, scatters: [...detail, ...props.scatters, ...signs.scatters], bike, life, maps: new Maps(city), coast: coastG, post: new Post(renderer, PHONE), probe: new Probe(renderer, scene, sky.pm) };
+  city.roofs = null; G = { riderData: me, renderer, scene, cam, sky, city, signs, trim: detail.trim, hours: detail.hours, marks, props, scatters: [...detail, ...props.scatters, ...signs.scatters], bike, life, maps: new Maps(city), coast: coastG, post: new Post(renderer, PHONE), probe: new Probe(renderer, scene, sky.pm) };
   // on small machines only the big shapes throw shadows: not every capital and window grille, nor cars far down the street
   G.casts = []; scene.traverse(o => { if (!o.isMesh || !o.castShadow) return; const g = o.geometry, n = (g.index || g.attributes.position)?.count / 3, all = n * (o.isInstancedMesh ? o.count : 1); if (o.isInstancedMesh && o.count > 3 && n > 200 && all > 20000) G.casts.push([o, all > 60000 && o.count > 100 ? 2 : 1]); }); for (const k in G.life.fleet) G.life.fleet[k].forEach((m, i) => { if (i) G.casts.push([m, i]); });
-  sky.setHour(hour, true); play = new Play({ G, save, set, ui, audio, feedback, impact: () => run?.hit(), reached, T, keep, coast: () => coast }); play.setup(); stops = play.stops = new Stops({ G, save, set, ui, audio, T, play, gaze, keep, calm, cafes: detail.cafes });
+  sky.setHour(hour, true); play = new Play({ G, save, set, ui, cup, audio, feedback, impact: () => run?.hit(), reached, T, keep, coast: () => coast }); play.setup(); stops = play.stops = new Stops({ G, save, set, ui, audio, T, play, gaze, keep, calm, cafes: detail.cafes });
   G.probe.use(sky.env.texture, ...G.life.shiny, ...props.shiny, ...bike.shiny);
   { const g = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000, 80, 80).rotateX(-Math.PI / 2).translate((city.bounds[0] + city.bounds[2]) / 2, 0, (city.bounds[1] + city.bounds[3]) / 2), new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 40 })); g.position.y = -.05; g.renderOrder = 90; scene.add(g); } // the ground is painted without depth; this gives it one
   guide = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: sky.time }, vertexShader: 'attribute vec2 aS;varying vec2 v;varying float d;void main(){v=aS;vec4 m=modelViewMatrix*vec4(position,1.);d=-m.z;gl_Position=projectionMatrix*m;}', fragmentShader: 'varying vec2 v;varying float d;uniform float uT;void main(){float k=abs(v.y*2.-1.),c=fract((v.x+k*.75)/2.6-uT*.55);float a=smoothstep(.42,.5,c)*(1.-smoothstep(.92,1.,c))*(1.-smoothstep(.86,1.,k));gl_FragColor=vec4(.07,.33,.80,(.25+.65*a)*(1.-smoothstep(90.,170.,d)));\n#include <colorspace_fragment>\n}' })); guide.position.y = .045; guide.frustumCulled = false; guide.renderOrder = 80; guide.visible = false; scene.add(guide);

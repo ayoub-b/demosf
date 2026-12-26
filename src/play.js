@@ -7,13 +7,13 @@ import { line, CATS } from './talk.js';
 export const FUR = ['#c47a34', '#3a3633', '#8d8378', '#d8cfc0', '#5e5146', '#1d1b1b', '#b98f5a'], fur = i => FUR[(i * 5) % 7];
 /** What the bike can wear: [id, what earns it, value]. A place gives its gift when it is reached; `cats` is the thirtieth cat. */
 export const GOODS = {
-  frame: [['blue', '', '#2b62a8'], ['mint', 'mosque', '#5fae93'], ['taxi', 'globe', '#a80f10'], ['saffron', 'park', '#e0a21c'], ['rose', 'coeur', '#c96a86'], ['black', 'twins', '#17191c'], ['gold', 'cats', '#d9a93a']],
+  frame: [['blue', '', '#2b62a8'], ['mint', 'mosque', '#5fae93'], ['taxi', 'globe', '#a80f10'], ['saffron', 'park', '#e0a21c'], ['rose', 'coeur', '#c96a86'], ['black', 'twins', '#17191c'], ['gold', 'cats', '#d9a93a'], ['lagoon','cup','#04c4bd']],
   load: [['oranges', ''], ['bread', 'clock'], ['flowers', 'market'], ['radio', 'square']], bell: [['classic', ''], ['double', 'port'], ['horn', 'marina']] };
 
 export class Play {
   /** h: what the game lends: G, save, set, ui, audio, reached, T(), keep() */
   constructor(h) { this.h = h; this.stam = 1; this.chat = 4; this.near = 0; this.bubbles = []; this.spill = []; this.mem = { recent: [] }; const s = h.save; s.cats ||= []; s.wear = { frame: 'blue', load: 'oranges', bell: 'classic', ...s.wear }; for (const k in GOODS) if (!GOODS[k].some(q => q[0] === s.wear[k] && this.has(q[1]))) s.wear[k] = GOODS[k][0][0]; }
-  has(by) { return !by || (by === 'cats' ? this.h.save.cats.length >= 30 : this.h.reached.has(by)); }
+  has(by) { if (by === 'cup') return this.h.cup().score >= 6; return !by || (by === 'cats' ? this.h.save.cats.length >= 30 : this.h.reached.has(by)); }
   setup() {
     const { G } = this.h, r = seeded(77), c = G.city, spots = this.cats = []; // cats sit by the walls of thirty streets, never two in the same quarter
     const seat = (e, at, k, gap) => { const p = e.path.at(at), o = (e.w / 2 + Math.min(e.side || .3, 1.6)) * k, x = p.x - p.dz * o, z = p.z + p.dx * o; if (c.clearance(x, z, .5) < .32 || c.inSea(x, z) || spots.some(q => Math.hypot(q.x - x, q.z - z) < gap)) return null; return { x, z, yaw: Math.atan2(p.x - x, -(p.z - z)) }; };

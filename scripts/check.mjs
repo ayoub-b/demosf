@@ -113,6 +113,13 @@ const jobs = {
       const { run } = ride.state();
       return run.time === 0 && run.best.time >= 3000;
     }));
+    ok('pace rider is articulated and visible in the street', await p.evaluate(() => {
+      const { run, route } = ride.state(), a = route.at(7), b = route.at(11);
+      run.best.trace = [0,a.x*10,a.z*10,500,b.x*10,b.z*10];
+      ride.step(.02,0);
+      const ghost = ride.G.scene.getObjectByName('Personal best');
+      return ghost?.visible && Math.hypot(ghost.position.x - a.x, ghost.position.z - a.z) < .02;
+    }));
     if (out) await shot(p, 'market-run');
     const pad = await p.evaluate(() => {
       const controller = { connected: true, axes: [], buttons: Array.from({ length: 10 }, () => ({ pressed: false, value: 0 })) };
@@ -211,19 +218,24 @@ const view = async names => { const p = await page(); await p.click('[data-mode=
 // Live traffic can block the way. Report position and progress on a failed attempt.
 if (only.includes('course')) jobs.course = async () => {
     const p = await fast();
+    await p.evaluate(() => { ride.act.start('ride'); ride.act.menu(); });
+    await p.click('[data-a=brief]');
+    if (out) await p.screenshot({path:out+'/cup.png'});
+    for (const id of ['market','harbour','gardens']) {
+    await p.click('[data-course='+id+']');
+    await p.click('[data-a=startRun]');
     const drive = await p.evaluate(() => {
       const { state, act, G, step } = ride, b = G.bike;
-      act.start('ride');
-      act.startRun();
+
       const pad = { connected: true, axes: [0], buttons: Array.from({length: 10}, () => ({ value: 0 })) };
       Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad] });
       const log = [];
       let stage = 0, blocked = 0;
-      for(let t = 0; t < 8000 && state().run; t++) {
+      for(let t = 0; t < 10500 && state().run; t++) {
         const { run, route } = state(), q = route.project(b.x, b.z);
         if(stage !== run.stage) {
           stage=run.stage;
-          log.push({ stage, metres: Math.round(route.length) });
+          log.push({ stage, metres: Math.round(route.length), start: [b.x,b.z], end:[state().target.x,state().target.z] });
         }
         const ahead = route.at(q.s+2.6+b.v*.55);
         const turn = Math.atan2(ahead.x - b.x, b.z - ahead.z)-b.yaw;
@@ -239,7 +251,9 @@ if (only.includes('course')) jobs.course = async () => {
       delete navigator.getGamepads;
       return {log, finished:!state().run, last:[b.x,b.z],dist:b.dist};
     });
-    ok('ride the full course with steering and pedals', drive.finished && drive.log.length === 2, JSON.stringify(drive));
+    ok('ride the full course with steering and pedals '+id, drive.finished && drive.log.length === 2, JSON.stringify(drive));
+    await p.evaluate(() => ride.act.brief());
+    }
     await p.close();
 };
 

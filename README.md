@@ -53,9 +53,17 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 
 To rebuild the map: `pip install pyarrow shapely`, run `fetch_layer.py <theme> <type> <folder>/<type>.parquet` for `buildings building`, `transportation segment`, `base water`, `base land`, `base land_use`, `base infrastructure`, then `build_city.py <folder>`.
 
-## Market run and controls
+## Casablanca Cup and controls
 
-Open **Menu → Market run** while riding. Start at the Clock Tower, ride through the blue ring at United Nations Square and finish inside the gold ring at Marché Central. The clock follows simulated riding time, starting on the first forward pedal stroke. Stopping along the way counts, opening a menu pauses the run, and a hard impact adds three seconds. The green dot on the minimap replays your personal best. Times, splits and up to 20 minutes of route samples stay in this browser’s local storage.
+Open **Menu → Casablanca Cup** while riding. Pick a course and ride through the blue ring before finishing in the gold ring. Each course has three time targets. Earn six stars across the series to unlock the lagoon frame in the garage.
+
+| Event | Start | Split | Finish |
+|---|---|---|---|
+| Market run | Clock Tower | United Nations Square | Marché Central |
+| Harbour sprint | Marina | Casa-Port | Clock Tower |
+| Garden crossing | Mohammed V Square | Sacré-Cœur | Twin Center |
+
+The clock follows simulated riding time, starting on the first forward pedal stroke. Stopping along the way counts, opening a menu pauses the run, and a hard impact adds three seconds. A translucent green cyclist and a matching marker on the minimap replay your personal best for that course. Times, splits and up to 20 minutes of route samples stay in this browser’s local storage.
 
 On touchscreens, slide farther from the middle of the steering arrows for a sharper turn. Touch high on the brake for light pressure and slide down for full braking. Hold to stay stopped, then release and press again to back up. Dirt and setts offer less grip than asphalt.
 
