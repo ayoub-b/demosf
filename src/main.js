@@ -13,6 +13,7 @@ import { City, Grid, Path } from './city.js';
 import { Sky } from './sky.js';
 import { buildGround } from './ground.js';
 import { buildBuildings } from './buildings.js';
+import { exposure } from './air.js';
 import { buildLandmarks } from './landmarks.js';
 import { buildProps } from './props.js';
 import { Life } from './life.js';
@@ -312,7 +313,7 @@ function putBike(x, z, yaw = 0) {
   const b = G.bike;
   if (play) { play.bubbles.length = 0; ui.bubbles([], G.cam, 0); }
   rung = 0;
-   if (stops?.at) stops.leave(); Object.assign(b, { x, z, yaw, v: 0, steer: 0, lean: 0, effort: 0, dive: 0, transfer: 0, brake: 0, skid: 0, slide: 0, pedal: false }); for (let i = 0; i < 12; i++) b.collide(); b.pose(); snap = true; here = null; }
+   if (stops?.at) stops.leave(); Object.assign(b, { x, z, yaw, v: 0, steer: 0, lean: 0, effort: 0, gear: 1, cadence: 0, exposure: 0, breeze: 0, dive: 0, transfer: 0, brake: 0, skid: 0, slide: 0, pedal: false }); for (let i = 0; i < 12; i++) b.collide(); b.pose(); snap = true; here = null; }
 const toStart = () => putBike(-1082, -1212, Math.atan2(-104, 228));
 
 // ---- input -----------------------------------------------------------------
@@ -388,7 +389,7 @@ function adapt(ms) {
   if (heavy) { calmFor = 0; let i = other(-1); if (i < 0) return; if (tried) patience = Math.min(120, patience * 3); else down1 = { at: stepAt, m }; tried = false; stepAt = i; if (m > 42 && (i = other(-1)) >= 0) stepAt = i; if (m > 120 && (i = other(-1)) >= 0) stepAt = i; useStep(); }
   else { if (calmFor > 6 && tried) tried = false; const i = other(1); if (calmFor > patience && i >= 0) { stepAt = i; tried = true; calmFor = 0; useStep(); } }
 }
-let trimming = false; const gd = new THREE.Vector3(), gazeAt = () => { G.cam.getWorldDirection(gd); return Math.atan2(gd.x, -gd.z); };
+let visibility = null, trimming = false; const gd = new THREE.Vector3(), gazeAt = () => { G.cam.getWorldDirection(gd); return Math.atan2(gd.x, -gd.z); };
 function fit() { const { renderer, cam } = G; renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; lens(0); still = 1; } // a new size wipes the picture: draw at once
 /** The lens: wide through the rider's own eyes, 35 mm over the shoulder. */
 function lens(z) { const { cam } = G, tall = cam.aspect < 1, own = mode === 'title' || set.cam === 'first' || stops?.seated; cam.fov = (own ? tall ? 82 : 66 : tall ? 62 : 42) + z; cam.updateProjectionMatrix(); G.half = Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect); G.lens = own + '' + z; }
@@ -449,16 +450,30 @@ function step(dt, now, catchUp = false) {
     return;
   }
   if (open && mode !== 'title' && !still) return;
-  if (trimming) trimming = G.trim(b.x, b.z);
-  if ((slowTick -= dt) <= 0) { slowTick = .15; if (mode !== 'title' && !trimming) trimming = G.trim(b.x, b.z); if (Math.abs(hour - sky.hour) > .004) { sky.setHour(hour); lights(); } G.hours(life.hour = hour); if (mode !== 'title') { const s = G.city.nearestStreet(b.x, b.z, e => G.city.names[e.name].some(Boolean), 60); { const q = G.city.nearestStreet(b.x, b.z, e => e.kind <= 6, 30); const u0 = under; under = !q || q.d > q.edge.w / 2 + (q.edge.side || 0) + .4 ? (Math.hypot(b.x + 1150, b.z + 1300) < 260 || Math.hypot(b.x - 95, b.z - 385) < 90 ? 'paving' : 'dirt') : q.d > q.edge.w / 2 || q.edge.kind === 6 ? 'paving' : q.edge.kind === 5 || q.edge.w < 4.6 ? 'setts' : 'asphalt'; if (live && under !== u0 && (under === 'paving' || u0 === 'paving') && Math.abs(b.v) > 2.5 && mode !== 'title') { b.bump = Math.max(b.bump, .3); b.vh = Math.min(5.5, 1.8 + Math.abs(b.v) * .4); audio.kerb(); feedback.pulse('kerb'); } b.surface = under; b.rough = { asphalt: .12, paving: .4, setts: 1, dirt: .8 }[under] * (calm ? .3 : 1); } { const n0 = name; name = s && s.d < s.edge.w / 2 + 14 ? G.city.names[s.edge.name] : null; const f = name?.[0], told = save.told ||= []; onStreet = n0 && f === n0[0] ? onStreet + .15 : 0; if (!ui.clear && !run && Math.abs(b.v) < 3 && onStreet > 2.5 && LORE[f] && !told.includes(f) && ui.quiet && !here && live) { told.push(f); ui.note(set.lang === 'ar' && name[1] || f, LORE[f][set.lang], 10000); } } G.props.wires(b.x, b.z, G.half); coast = 999; G.coast.near(b.x, b.z, 400, p => { coast = Math.min(coast, Math.hypot(p[0] - b.x, p[1] - b.z)); }); if (!ui.clear) ui.tick(Math.abs(b.v) * 3.6, name); const c = document.getElementById('mini'); if (c && !open && !ui.clear) G.maps.mini(c, b, route, target, reached, !set.game || run ? null : play.cat || play.tip, run?.ghost()); } }
+  if ((slowTick -= dt) <= 0) { slowTick = .15; if (mode !== 'title') trimming = true; if (Math.abs(hour - sky.hour) > .004) { sky.setHour(hour); lights(); } G.hours(life.hour = hour); if (mode !== 'title') { const s = G.city.nearestStreet(b.x, b.z, e => G.city.names[e.name].some(Boolean), 60); { const q = G.city.nearestStreet(b.x, b.z, e => e.kind <= 6, 30); const u0 = under; under = !q || q.d > q.edge.w / 2 + (q.edge.side || 0) + .4 ? (Math.hypot(b.x + 1150, b.z + 1300) < 260 || Math.hypot(b.x - 95, b.z - 385) < 90 ? 'paving' : 'dirt') : q.d > q.edge.w / 2 || q.edge.kind === 6 ? 'paving' : q.edge.kind === 5 || q.edge.w < 4.6 ? 'setts' : 'asphalt'; if (live && under !== u0 && (under === 'paving' || u0 === 'paving') && Math.abs(b.v) > 2.5 && mode !== 'title') { b.bump = Math.max(b.bump, .3); b.vh = Math.min(5.5, 1.8 + Math.abs(b.v) * .4); audio.kerb(); feedback.pulse('kerb'); } b.surface = under; b.rough = { asphalt: .12, paving: .4, setts: 1, dirt: .8 }[under] * (calm ? .3 : 1); } { const n0 = name; name = s && s.d < s.edge.w / 2 + 14 ? G.city.names[s.edge.name] : null; const f = name?.[0], told = save.told ||= []; onStreet = n0 && f === n0[0] ? onStreet + .15 : 0; if (!ui.clear && !run && Math.abs(b.v) < 3 && onStreet > 2.5 && LORE[f] && !told.includes(f) && ui.quiet && !here && live) { told.push(f); ui.note(set.lang === 'ar' && name[1] || f, LORE[f][set.lang], 10000); } } G.props.wires(b.x, b.z, G.half); coast = 999; G.coast.near(b.x, b.z, 400, p => { coast = Math.min(coast, Math.hypot(p[0] - b.x, p[1] - b.z)); }); b.exposure = exposure(G.city,b.x,b.z,coast); if (!ui.clear) ui.tick(Math.abs(b.v) * 3.6, name); const c = document.getElementById('mini'); if (c && !open && !ui.clear) G.maps.mini(c, b, route, target, reached, !set.game || run ? null : play.cat || play.tip, run?.ghost()); } }
   camera(dt, now); if (!open && mode !== 'title' && level > 1) G.probe.update(b.x, b.z, sky.hour); if (mode !== 'title') b.lamp.intensity = Math.max(b.wet ? .4 : 0,sky.night.value) * 60; const f = mode === 'title' ? { x: cam.position.x, z: cam.position.z } : b; { const y = gazeAt(); const L = G.scatters, begin = performance.now();
+    // A single deadline covers façade construction, culling and instance uploads.
+    // Always advance at least one group to avoid starving a slow device.
+    const deadline = begin+2;
+    const distance = Math.hypot(f.x-tidy[0], f.z-tidy[1]);
+    if (distance>15) {
+      tidy[0]=f.x; tidy[1]=f.z;
+      visibility={batch:0,item:0};
+      if (distance>60) trimming = true;
+    }
+    if (visibility) visibility = near(tidy[0],tidy[1],begin+.48,visibility);
+    if (trimming && performance.now()<begin+1.12)
+      trimming = G.trim(b.x,b.z,false,begin+1.12,y);
     let n=0, i=nextUp;
     do {
+      if (n===7 && L[(i+1)%L.length].paired) break;
       i=(i+1)%L.length;
-      if (L[i].update(f.x,f.z,false,y,G.half)) {
+      if (!L[i].follows && L[i].update(f.x,f.z,false,y,G.half)) {
         n++;
-        if (performance.now()-begin >= 2) break;
+        if (L[i].paired?.update(f.x,f.z,false,y,G.half)) n++;
+        if (performance.now()>=deadline) break;
       }
+      if (!(i%16) && n && performance.now()>=deadline) break;
     } while (n<8 && i!==nextUp);
     nextUp=i;
     if (live && Math.abs(b.v)>1.5) {
@@ -468,7 +483,7 @@ function step(dt, now, catchUp = false) {
       scenery.peakMs=Math.max(scenery.peakMs,ms);
       scenery.peakBatches=Math.max(scenery.peakBatches,n);
     }
-     if (Math.hypot(f.x - tidy[0], f.z - tidy[1]) > 15) { if (Math.hypot(f.x - tidy[0], f.z - tidy[1]) > 60) trimming = G.trim(f.x, f.z); tidy[0] = f.x; tidy[1] = f.z; near(f.x, f.z); } } sky.update(dt, cam, mode === 'title' ? { x: -1100, z: -1300 } : b);
+  } sky.update(dt, cam, mode === 'title' ? { x: -1100, z: -1300 } : b);
   if (ghost && run && !open) ghost.update(run.ghost(), b, dt, cam);
   beacon.visible = !!target && mode !== 'title'; if (target) { beacon.position.set(target.x, 0, target.z);
     G.gate.visible = !!run;

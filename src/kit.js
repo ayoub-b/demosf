@@ -48,7 +48,20 @@ export function gather(root, reach) {
   for (const o of gone) o.removeFromParent(); for (const { mat, o, list } of sets.values()) { const b = batch(list, mat); b.castShadow = o.castShadow; b.receiveShadow = o.receiveShadow; b.renderOrder = o.renderOrder; if (o.userData.fine) b.userData.reach = reach; root.add(b); }
 }
 /** Leaves out the tiles of small things that are too far off to be seen. */
-export function near(x, z) { for (const b of Batches) { const r = b.userData.reach || Infinity, R = r * Scatter.reach, tiny = .004 / Scatter.reach; for (let i = 0; i < b.at.length; i++) { const [X, Z, q] = b.at[i], d = Math.hypot(X - x, Z - z), on = d - q < R && d * tiny < q; if (b.getVisibleAt(i) !== on) b.setVisibleAt(i, on); } } }
+export function near(x, z, deadline = Infinity, cursor = { batch:0, item:0 }) {
+  const tiny = .004/Scatter.reach;
+  for (;cursor.batch<Batches.length;cursor.batch++) {
+    const b = Batches[cursor.batch], R = (b.userData.reach || Infinity)*Scatter.reach;
+    while (cursor.item < b.at.length) {
+      const i = cursor.item++, [X,Z,q] = b.at[i], d2 = (X-x)**2+(Z-z)**2;
+      const on = d2 < (R+q)**2 && d2*tiny*tiny < q*q;
+      if (b.getVisibleAt(i) !== on) b.setVisibleAt(i,on);
+      if (!(cursor.item%128) && performance.now()>=deadline) return cursor;
+    }
+    cursor.item = 0;
+  }
+  return null;
+}
 
 /** fetch() that does not give up at the first hiccup. */
 export async function grab(url, tries = 3) { for (let i = 1; ; i++) { try { const r = await fetch(url); if (r.ok) return r; throw new Error(url + ': ' + r.status); } catch (e) { if (i >= tries) throw e; await new Promise(f => setTimeout(f, 350 * i * i)); } } }

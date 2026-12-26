@@ -1,5 +1,6 @@
 // The bicycle, its rider, and how they move.
 import * as THREE from 'three';
+import { drivetrain } from './air.js';
 import { Shape } from './kit.js';
 import { closest } from './city.js';
 const PI = Math.PI, FRAME = '#123f86';
@@ -90,13 +91,20 @@ export class Bike {
     // above walking speed so starting at top dead centre stays responsive.
     const stroke = -Math.cos(2 * this.crank);
     const load = Math.min(1, Math.max(0, v / 2));
-    const drive = go > 0 && v < top ? go * load : 0;
+    const { push, drag, air } = drivetrain(this, dt, go, grip);
+    const drive = push * load;
     this.pressure = drive * (.5 + .5 * stroke);
     this.effort = (this.effort || 0) + (drive - (this.effort || 0)) * (1 - Math.exp(-dt * 10));
-    const drag = .35 + (1 - grip) * 1.6 + .012 * v * v;
+
     // Once stopped, holding the brake keeps the wheel still. Press again to back up.
     if (go >= 0) this.holdBrake = false;
-    if (go > 0) v += ((v < top ? (3.4 * (1 - v / (top * 1.12)) + .5) * (1 + stroke * load * (this.sprinting ? .32 : .2)) : -1.2) * go - (1 - grip) * 1.6 * Math.min(1, Math.max(0, v / 3))) * dt;
+    if (go > 0) {
+      const torque = Math.max(0,3.4 * (1 - v / (top * 1.12)) + .5);
+      const power = torque * (1 + stroke * load * (this.sprinting ? .32 : .2));
+      const stillAir = .012 * v * v;
+      const loss = (1-grip)*1.6*Math.min(1, Math.max(0,v/3)) + air - stillAir;
+      v += (push * (power-loss) - (1-push) * drag * load) * dt;
+    }
     else if (go < 0 && v > 0) {
       this.holdBrake = true;
       v = Math.max(0, v + 9 * grip * go * dt);
@@ -117,7 +125,7 @@ export class Bike {
     for (let i = 0; i < n; i++) { this.x += Math.sin(travel) * v * dt / n; this.z -= Math.cos(travel) * v * dt / n; hit = Math.max(hit, this.collide()); }
     if (hit) { const loss = hit * Math.min(1, 6 * dt + (hit > .75 ? .7 : .05)); if (hit > .7 && v > 2.5) { this.bump = .5; this.hit = v; } else if (hit > .08 && v > 1.5) this.scrape = Math.min(1, v / 6); v *= 1 - loss; }
     const [x0, z0, x1, z1] = this.city.bounds; this.x = Math.max(x0 + 40, Math.min(x1 - 40, this.x)); this.z = Math.max(z0 + 40, Math.min(z1 - 40, this.z));
-    this.dist += Math.abs(v) * dt; this.v = v; this.spin -= v * dt / .335; this.rearSpin -= v * (1 - this.skid) * dt / .335; this.pedal = go > 0 && v > -.1; if (this.pedal) this.crank -= Math.max(1.5, v * 1.05) * dt; this.bump *= Math.exp(-dt * 6);
+    this.dist += Math.abs(v) * dt; this.v = v; this.spin -= v * dt / .335; this.rearSpin -= v * (1 - this.skid) * dt / .335; this.pedal = push > .02 && v > -.1; if (this.pedal) this.crank -= this.cadence * dt; this.bump *= Math.exp(-dt * 6);
     { // what the road does to the rider: stones shake the frame, a kerb throws it up, hard braking lets the back wheel step out, and slow pedalling wobbles
       const a = Math.abs(v), q = this.dist; this.vh += ((Math.sin(q * 17.3) + Math.sin(q * 29.1 + 1.7) * .7) * this.rough * Math.min(1, a / 5) * 5.2 - this.h * 900 - this.vh * 26) * Math.min(dt, .03); this.h = Math.max(-.02, Math.min(.09, this.h + this.vh * Math.min(dt, .03))); if (a < .1) this.vh *= .8;
       if (go < -.78 && a > 6.5 * grip && !this.skid) { this.skid = .01; this.way = this.steer < -.02 ? -1 : this.steer > .02 ? 1 : Math.sin(this.clock * 7) < 0 ? -1 : 1; } if (this.skid) { if (go > -.5 || a < 1.5) this.skid = 0; else this.skid = Math.min(1, this.skid + dt * 5); } this.slide += ((this.skid ? this.way * .24 * this.skid * Math.min(1, a / 6) : 0) - this.slide) * (1 - Math.exp(-dt * 9)); this.wob = Math.sin(this.clock * 4.7) * .055 * Math.max(0, 1 - Math.abs(a - 1) / 1.6) * (this.pedal ? 1 : .3);

@@ -1,5 +1,5 @@
 import { obstructed } from './soundscape.js';
-import { signalSpeed, bendSpeed } from './traffic.js';
+import { signalSpeed, bendSpeed, crossingSpeed, pullAway } from './traffic.js';
 // Everything that moves on its own: traffic, trams, people, pigeons, gulls and the fountain.
 import * as THREE from 'three';
 import { Shape, paint, place } from './kit.js';
@@ -196,7 +196,7 @@ export class Life {
       if (first && k < 4 && D > 85 && this.r() < .82) continue;
       if (o.car && this.cars.some(c => c !== o && !c.off && c.X !== undefined && Math.hypot(c.X - s.x, c.Z - s.z) < 9.5)) continue; o.edge = e; o.dir = e.one || this.r() < .5 ? 1 : -1; o.s = o.dir > 0 ? s.s : e.len - s.s; o.off = false; o.X = undefined;
       o.dodge = o.dg = o.ghost = o.wait = o.stuck = o.long = o.hc = o.tooted = o.braking = 0;
-      o.plan = null; o.py = undefined; return true; } return false;
+      o.plan = null; o.reaction = 0; o.py = undefined; return true; } return false;
   }
   approach(o, ok, free) {
     const e = o.edge, distance = e.len - o.s;
@@ -227,7 +227,13 @@ export class Life {
   }
   step(o, dt, v, off) { const e = o.edge, p = e.path.at(o.dir > 0 ? o.s : e.len - o.s, P); if (o.car && o.X !== undefined) { const lag = Math.hypot(p.x - p.dz * o.dir * off - o.X, p.z + p.dx * o.dir * off - o.Z); o.s += v * dt * Math.max(0, Math.min(1, 1.5 - lag / 5)); } else o.s += v * dt; o.dx = p.dx * o.dir; o.dz = p.dz * o.dir; const x = p.x - o.dz * off, z = p.z + o.dx * off; if (o.X === undefined) { o.X = x; o.Z = z; o.yaw = Math.atan2(o.dx, -o.dz); } const k = 1 - Math.exp(-dt * 5 * (o.car ? Math.min(1, v / 1.6) : 1)), X0 = o.X, Z0 = o.Z; { let ex = (x - o.X) * k, ez = (z - o.Z) * k; if (o.car) { const m = Math.hypot(ex, ez), M = (v * 1.35 + .05) * dt; if (m > M) { ex *= M / m; ez *= M / m; } } o.X += ex; o.Z += ez; } if (o.car && dt > .001) { o.mx = (o.X - X0) / dt; o.mz = (o.Z - Z0) / dt; } let d = Math.atan2(o.dx, -o.dz) - o.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); o.yaw += d * (1 - Math.exp(-dt * 4)); }
   /** Speed c may keep behind the cars ahead of it. */
-  behind(c, want) { const l = this.cars, x = c.X, z = c.Z, R = 14 + c.v * (this.wet ? 2.2 : 1.6); for (let i = 0; i < l.length; i++) { const o = l[i]; if (o === c || o.off || o.X === undefined) continue; const X = o.X - x, Z = o.Z - z; if (X > R || X < -R || Z > R || Z < -R || o.dx * c.dx + o.dz * c.dz <= -.3) continue; if (o.id > c.id && -(X * o.dx + Z * o.dz) > 0 && Math.abs(X * -o.dz + Z * o.dx) < 1.6) continue; /* each before the other: one of them goes first */ const w = Math.max(0, (gap(c, o.X, o.Z, 1.6) - (this.wet ? 3.2 : 2.2) - (o.half - 2.1)) * (this.wet ? .65 : .9)); if (w < want) want = w; } return want; }
+  behind(c, want) { const l = this.cars, x = c.X, z = c.Z, R = 14 + c.v * (this.wet ? 2.2 : 1.6); for (let i = 0; i < l.length; i++) { const o = l[i]; if (o === c || o.off || o.X === undefined) continue; const X = o.X - x, Z = o.Z - z; if (X > R || X < -R || Z > R || Z < -R) continue;
+    const alignment = o.dx*c.dx+o.dz*c.dz;
+    if (Math.abs(alignment)<.83) {
+      want = crossingSpeed(c,o,want,this.wet);
+      continue;
+    }
+    if (alignment < 0) continue; if (o.id > c.id && -(X * o.dx + Z * o.dz) > 0 && Math.abs(X * -o.dz + Z * o.dx) < 1.6) continue; /* each before the other: one of them goes first */ const w = Math.max(0, (gap(c, o.X, o.Z, 1.6) - (this.wet ? 3.2 : 2.2) - (o.half - 2.1)) * (this.wet ? .65 : .9)); if (w < want) want = w; } return want; }
   slip(c, want) { const l = this.cars; for (let i = 0; i < l.length; i++) { const o = l[i]; if (o.off || o.X === undefined) continue; const x = o.X - c.X, z = o.Z - c.Z; if (x > 13 || x < -13 || z > 13 || z < -13) continue; const f = x * c.dx + z * c.dz; if (f > 0 && f < 6 + o.half && Math.abs(x * -c.dz + z * c.dx) < 1.35) want = Math.min(want, Math.max(0, (f - o.half - 1.4) * 1.5)); } return want; }
   drive(c, dt, p, eye, first, fx, fz) {
       c.car = true; const way = c.model === 'bus' ? line : road; if (!c.off && this.spare(c, this.on.cars, this.want.cars, p, 95)) { c.off = true; this.on.cars--; return; } if (c.off || Math.hypot(c.X - p.x, c.Z - p.z) > 235) { if (!c.off) { c.off = true; this.on.cars--; } if (this.on.cars >= this.want.cars || way === line && (this.hour < 5.5 || this.hour > 23.2)) return; if (!this.spawn(c, p, 95, 215, way, first)) return; this.on.cars++; c.v = 7; }
@@ -245,6 +251,7 @@ export class Life {
       const limit = signalSpeed(c, this.time.value, want, this.wet);
       if (limit < want) { c.long = c.stuck = 0; c.halt = 1; want = limit; }
       if (c.tooted > 0) c.tooted -= dt; else c.tooted = 0; c.stuck = c.v < .2 ? (c.stuck || 0) + dt : 0; c.long = c.v < .2 ? (c.long || 0) + dt : Math.max(0, (c.long || 0) - dt * 2); if (c.long > 8) { const X = c.X - p.x, Z = c.Z - p.z, d = Math.hypot(X, Z); if (d > 55 || d > 16 && X * fx + Z * fz < -d * .5) { c.off = true; this.on.cars--; c.stuck = c.long = 0; return; } }
+      want = pullAway(c,want,dt);
       // Limit acceleration on pull-away and hold the brake lights through short stops.
       c.braking = want < c.v - .35 || want < .35 ? .36 : Math.max(0, (c.braking || 0) - dt);
       const accel = c.model === 'bus' ? 1.4 : 2.2 + c.id * .1;

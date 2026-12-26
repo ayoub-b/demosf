@@ -192,8 +192,8 @@ export class Soundscape {
       set(rail.pan, w.tram.pan);
     }
     if (chain) {
-      set(chain.gain, w.pedal ? moving * (.079 + .06 * (rider?.pressure || 0)) : 0, .05);
-      set(chain.rate, .62 + speed * .065);
+      set(chain.gain, w.pedal ? moving * (.069 + .085 * (rider?.pressure || 0)) : 0, .072);
+      set(chain.rate, .58 + (rider?.cadence ?? speed) * .072);
     }
     if (avenue) {
       set(avenue.gain, .24 * (1 - .8 * calm) * (1 - .68 * sea) * (.36 + .64 * day) * (w.medina ? .55 : 1), .8);

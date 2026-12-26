@@ -117,7 +117,13 @@ export class Audio {
   /** w: { dt, v, pedal, brake, coast, tram: {d, pan}, cars: [{d, pan, v, close}], ground, crowd, green, night, mosque, fountain, medina } */
   update(w) {
     if (!this.c || this.c.state !== 'running') return; const c = this.c, t = c.currentTime, s = (p, x, k = .12) => p.setTargetAtTime(x, t, k), a = Math.abs(w.v), dt = w.dt, day = 1 - w.night, samples = this.street.buffers;
-    s(this.windL.g, Math.min(.086, a * a * .00056) * (.85 + .3 * Math.sin(t * 1.3))); s(this.windR.g, Math.min(.086, a * a * .00056) * (.85 + .3 * Math.sin(t * 1.7 + 1))); s(this.windL.l.frequency, 300 + a * 60); s(this.windR.l.frequency, 330 + a * 64);
+    const wind = w.rider?.breeze || 0, yaw = w.yaw ?? 0;
+    const side = Math.max(-.48, Math.min(.48, (.6*Math.cos(yaw)+.8*Math.sin(yaw))*wind*.13));
+    const air = a>0 ? w.rider?.airSpeed ?? a : wind, rush = Math.min(.102,air*air*.00056);
+    s(this.windL.g,rush*(1+side)*(.85+.15*Math.sin(t*1.3)));
+    s(this.windR.g,rush*(1-side)*(.85+.15*Math.sin(t*1.7+1)));
+    s(this.windL.l.frequency,300+air*60);
+    s(this.windR.l.frequency,330+air*64);
     const G = { asphalt: [1500, .05, .16, 0], setts: [950, .055, .42, 7.5], paving: [1200, .045, .26, 3.3], dirt: [2600, .085, .30, 0] }[w.ground] || [1500, .05, .16, 0], k = Math.min(1, a / 7); s(this.tyre.l.frequency, G[0] + a * 60); s(this.tyre.g, k * G[1] * (samples.tread ? .4 : 1)); s(this.rumble.g, k * G[2]);
     if (G[3] && a > .6) { this.knock = (this.knock || 0) + a * dt * G[3] * .5; if (this.knock > 1) { this.knock %= 1; this.hiss(260 + R() * 260, 0, .035, .10 + .10 * R() * k, 1.4); if (R() < .16) this.tone(2600 + R() * 1500, 0, .09, .008); } }
     if (!samples.hub && !w.pedal && a > 1) { this.tick = (this.tick || 0) + a * dt * 4.6; if (this.tick > 1) { this.tick %= 1; this.hiss(4600, 0, .010, .13, 4); this.hiss(2500, .003, .012, .05, 5); } } else if (w.pedal) { this.crank = (this.crank || 0) + dt * (.6 + a * .16) * 2; if (this.crank > 1) { this.crank %= 1; this.hiss(1900, 0, .03, .014, 3); if (R() < .3) this.tone(610, .02, .07, .006, 'triangle'); } }

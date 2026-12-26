@@ -30,3 +30,28 @@ export function bendSpeed(distance, cosine, free, wet, bus) {
   const approach = Math.max(0, distance - (bus ? 5 : 2));
   return Math.min(free, Math.sqrt((wet ? .77 : 1) * (corner ** 2 + 5.2 * approach)));
 }
+
+// Compare trajectories in metres and seconds. Drivers on a smaller street
+// give way at an uncontrolled crossing. A car already entering clears first.
+export function crossingSpeed(c, other, free, wet) {
+  const det = c.dx*other.dz-c.dz*other.dx;
+  if (Math.abs(det)<.55 || other.v<1 || c.edge.signals?.length || other.edge.signals?.length) return free;
+  const x = other.X-c.X, z = other.Z-c.Z;
+  const a = (x*other.dz-z*other.dx)/det;
+  const b = (x*c.dz-z*c.dx)/det;
+  const gap = a-c.half-2.2;
+  if (gap<-.75 || gap>32 || b < -other.half-1 || b>35) return free;
+  const t = b/other.v;
+  if (t>3.1 || t-(other.half+1)/other.v > (a+c.half+2)/Math.max(2,c.v)) return free;
+  if (t+(other.half+2)/other.v+.7 < gap/Math.max(4,c.v)) return free;
+  if (b>other.half+2 && (c.edge.kind < other.edge.kind ||
+      c.edge.kind===other.edge.kind && (a<b-1 || Math.abs(a-b)<=1 && c.id<other.id))) return free;
+  return Math.min(free,Math.sqrt(Math.max(0,gap)*(wet?5:7)),Math.max(0,gap*1.25));
+}
+
+// Queue releases propagate backwards as drivers notice the car ahead moving.
+export function pullAway(c, want, dt) {
+  if (c.v < .2 && want < .2) c.reaction = .17+.028*c.id+(c.model==='bus'?.26:0);
+  else if (c.reaction>0) { c.reaction = Math.max(0,c.reaction-dt); return 0; }
+  return want;
+}
