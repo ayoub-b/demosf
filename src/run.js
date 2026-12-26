@@ -32,7 +32,9 @@ export class MarketRun {
     const i = this.cursor;
     const mix = Math.max(0, (this.time - path[i]) / Math.max(1, path[i + 3] - path[i]));
     const dx = path[i+4] - path[i+1], dz = path[i+5] - path[i+2];
-    return { yaw: Math.atan2(dx, -dz), speed: Math.hypot(dx, dz) * 100 / Math.max(1, path[i+3] - path[i]),
+    // A stationary sample has no new heading. Preserve the last heading across stops.
+    if (dx || dz) this.heading = Math.atan2(dx, -dz);
+    return { yaw: this.heading ?? 0, speed: Math.hypot(dx, dz) * 100 / Math.max(1, path[i+3] - path[i]),
       x: (path[i+1] + mix * (path[i+4] - path[i+1])) / 10,
       z: (path[i+2] + mix * (path[i+5] - path[i+2])) / 10 };
   }

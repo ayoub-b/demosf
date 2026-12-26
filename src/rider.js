@@ -30,8 +30,11 @@ export class Rider {
   joint(A, B, la, lb, bend) { const d = v1.subVectors(B, A), L = Math.min(d.length(), la + lb - .002), a = (la * la - lb * lb + L * L) / (2 * L), h = Math.sqrt(Math.max(0, la * la - a * a)); d.normalize(); const n = v2.copy(bend).addScaledVector(d, -bend.dot(d)).normalize(); return new V().copy(A).addScaledVector(d, a).addScaledVector(n, h); }
   pose(b, dt) {
     if (this.wind) { this.flap += dt * (.22 + Math.min(1.5, Math.abs(b.v) * .17)); this.wind.value.set(b.crank / 6.28318530718, this.flap, 1); }
-    const plant = b.plant || 0, first = b.first, sway = Math.sin(b.crank) * .02 * (b.pedal ? 1 : 0), breath = Math.sin(b.clock * 1.7) * .4, sit = -b.brake * 3 + breath, st = -b.steer * 1.15, r = (x, y = 0, z = 0) => new Q().setFromEuler(e1.set(x * rad, y * rad, z * rad, 'YXZ'));
-    this.set('hips', r(-14, 0, sway * 80), v3.set(sway * .4 - plant * .055, 1.085 - plant * .128, .235 - plant * .20)); this.set('spine', r(-20 + sit * .3, 0, sway * 40)); this.set('chest', r(-24 + sit * .6, st * 8, 0)); this.set('neck', r(-14, st * 14, 0)); this.set('head', r(-3, st * 26, b.lean * 30));
+    // Rise out of the saddle on hard efforts, then settle back while braking.
+    this.attack = (this.attack || 0) + ((b.sprinting ? 1 : 0) - (this.attack || 0)) * (1 - Math.exp(-dt * 6));
+    const effort = this.attack, push = effort * Math.sin(b.crank);
+    const plant = b.plant || 0, first = b.first, sway = Math.sin(b.crank) * .02 * (b.pedal ? 1 : 0) + push * .026, breath = Math.sin(b.clock * 1.7) * .4, sit = b.brake * 5 + breath - effort * 9, st = -b.steer * 1.15, r = (x, y = 0, z = 0) => new Q().setFromEuler(e1.set(x * rad, y * rad, z * rad, 'YXZ'));
+    this.set('hips', r(-14, 0, sway * 80), v3.set(sway * .4 - plant * .055, 1.085 - plant * .128 + effort * .048 - Math.abs(push) * .012, .235 - plant * .20 - effort * .065 + b.brake * .032)); this.set('spine', r(-20 + sit * .3, 0, sway * 40)); this.set('chest', r(-24 + sit * .6, st * 8, 0)); this.set('neck', r(-14, st * 14, 0)); this.set('head', r(-3 + b.brake * 2 - effort * 3, st * 26 + b.lean * 17, b.lean * 30));
     for (const h of this.hand) {
       const { L, s } = h; // legs: heel over the pedal
       const hip = this.set('uleg' + L, r(0)), a = b.crank, ped = v4.set(.137 * s, .3 + .17 * s * Math.cos(a), .02 + .17 * s * Math.sin(a)), tilt = r(-10 - 14 * s * Math.sin(a) * 1), an = new V().subVectors(this.J[this.ix['foot' + L]], this.J[this.ix['toe' + L]]).applyQuaternion(tilt).add(ped).add(v3.set(0, .052, 0)); an.x = .125 * s;

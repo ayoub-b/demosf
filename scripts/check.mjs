@@ -45,14 +45,18 @@ const jobs = {
       const replay = new MarketRun(run);
       replay.update(true, .75);
       const ghost = replay.ghost();
+      run.update(false, .5); run.track({ x: 15, z: 0 });
+      replay.update(false, .5);
+      const stopped = replay.ghost();
       return { pulses, unavailable, pad, m, stable, hitch, red, green, opposite,
-        bothRed: light(15.5, true) === 3 && light(15.5, false) === 3, ghost };
+        stopped, bothRed: light(15.5, true) === 3 && light(15.5, false) === 3, ghost };
     });
     ok('haptic priority, cancellation, light and off', JSON.stringify(r.pulses) === '[[10,47,8],[66,54,25],0,[6,47,5],0]', JSON.stringify(r.pulses));
     ok('missing vibration and gamepad fallback', r.unavailable && r.pad[0][0] === 'dual-rumble' && r.pad[1] === 'reset');
     ok('pause excluded from frame stats', r.m.frames === 101 && r.m.p95 === 16 && r.m.over50 === 1);
     ok('quality accounts for tail latency', r.stable.spare && r.hitch.heavy && !r.hitch.spare);
     ok('signals stop only their lane and allow clearance', r.red === 0 && r.green === 8 && r.opposite === 8 && r.bothRed);
+    ok('stopped replay keeps its heading', r.stopped.yaw === r.ghost.yaw && r.stopped.speed === 0);
     ok('personal best marker interpolates the saved line', r.ghost.x === 12.5 && r.ghost.z === 2.5);
     await p.close();
   },
@@ -120,6 +124,19 @@ const jobs = {
       const ghost = ride.G.scene.getObjectByName('Personal best');
       return ghost?.visible && Math.hypot(ghost.position.x - a.x, ghost.position.z - a.z) < .02;
     }));
+    const contacts = await p.evaluate(() => {
+      const road = ride.G.road, mark = [...road.cells.cells.values()].flat().find(q => q.iron);
+      const b = { v: 5, yaw: Math.atan2(mark.dx, -mark.dz), vh: 0 };
+      const sound = [], buzz = [];
+      for (let n = -20; n <= 20; n++) {
+        b.x = mark.x + n * mark.dx * .1;
+        b.z = mark.z + n * mark.dz * .1;
+        road.update(b, { seam: (k, iron, rear) => sound.push([iron,rear]) }, { pulse: c => buzz.push(c) }, false);
+      }
+      return { count:road.count, sound, buzz, impulse:b.vh };
+    });
+    ok('both tyres contact the same stamped cover', contacts.count > 100 && contacts.sound.length === 2 &&
+      !contacts.sound[0][1] && contacts.sound[1][1] && contacts.buzz[0] === 'iron' && contacts.impulse > 0, JSON.stringify(contacts));
     if (out) await shot(p, 'market-run');
     const pad = await p.evaluate(() => {
       const controller = { connected: true, axes: [], buttons: Array.from({ length: 10 }, () => ({ pressed: false, value: 0 })) };

@@ -47,6 +47,16 @@ export class Audio {
   }
   ting() { for (const t of [0, .11, .24]) for (const [f, v] of [[2093, .11], [2131, .06], [4190, .05], [5630, .03], [7900, .012]]) this.tone(f * (1 + (R() - .5) * .002), t, 1.3 - t, v * (t ? .8 : 1), 'sine', this.world); this.tone(2093, .02, 1.2, .05, 'sine', this.echo); }
   thud(v) { this.hiss(120, 0, .25, Math.min(.9, v * .12), .8); this.tone(74, 0, .2, Math.min(.5, v * .06), 'sine', this.world, .6); for (const f of [1870, 2440, 3310]) this.tone(f, .015, .35, .018); this.hiss(3000, .03, .12, .08, 2); }
+  seam(strength, iron, rear) {
+    if (!this.c || !this.on) return;
+    const k = strength * (rear ? .84 : 1);
+    this.hiss(260, 0, .068, .18 * k, .84);
+    this.tone(rear ? 83 : 108, 0, .082, .14 * k, 'sine', this.world, .68);
+    if (iron) {
+      this.tone(470, .004, .092, .042 * k, 'sine', this.world, .94);
+      this.hiss(2550, .003, .075, .047 * k, 1.8);
+    }
+  }
   kerb() { this.hiss(210, 0, .09, .34, 1); this.tone(92, 0, .1, .2, 'sine', this.world, .6); this.tone(2730, .01, .12, .012); }
   /** A locked back wheel: rubber singing on the road, falling as it slows. */
   skid(x) { const t = this.c?.currentTime; if (!t || t < (this.skd || 0)) return; this.skd = t + .07; this.hiss(620 + x * 520 + R() * 160, 0, .13, .13 * x + .02, 7); this.hiss(2300, 0, .1, .05 * x, 1.2); }

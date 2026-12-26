@@ -69,8 +69,12 @@ export class UI {
     goal.textContent = (run.stage === 2 ? '⚑ ' : '1/2 · ') + name + ' · ' + Math.round(metres || 0) + ' m';
     const diff = run.split - run.best.split;
     const comparison = run.split && run.best.split ? (diff > 0 ? '+' : '−') + (Math.abs(diff) / 1000).toFixed(1) + ' s' : run.split ? '✓ ' + clock(run.split) : '';
-    delta.textContent = run.elapsed < run.nextHit ? '+3 s' : comparison || (run.best.time ? '★ ' + clock(run.best.time) : '');
-    delta.classList.toggle('late', run.elapsed < run.nextHit || diff > 0);
+    const podium = run.course.goals.findIndex(s => s * 1000 >= run.time);
+    const remaining = podium < 0 ? '—' : '★'.repeat(3-podium) + ' ' + clock(run.course.goals[podium] * 1000 - run.time);
+    const showSplit = run.split && run.time - run.split < 4200;
+    delta.textContent = run.elapsed < run.nextHit ? '+3 s' : showSplit ? comparison :
+      run.best.time && !run.started ? '★ ' + clock(run.best.time) : remaining;
+    delta.classList.toggle('late', run.elapsed < run.nextHit || (showSplit && diff > 0));
   }
   job(j) { const b = $('job'); if (!b) return; if (!j) { b.hidden = true; this.jobKey = null; return; } const k = j.head + j.sub + j.link; if (k !== this.jobKey) { this.jobKey = k; b.hidden = false; b.innerHTML = `<div class="row"><div id="clock" hidden></div><div style="flex:1"><h2>${esc(j.head)}</h2><p>${esc(j.sub)}</p></div></div><button>${esc(j.link)}</button>`; b.querySelector('button').onclick = j.off; } const c = $('clock'); c.hidden = j.time === undefined; if (j.time !== undefined) { const s = Math.max(0, Math.ceil(j.time)); c.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); c.className = s < 15 ? 'hot' : ''; } }
   toast(h, p = '', ms = 4000) { const b = $('toast'); if (!b) return; b.innerHTML = `<h2>${esc(h)}</h2>${p ? `<p>${esc(p)}</p>` : ''}`; b.className = 'plaque on' + (p ? '' : ' small'); clearTimeout(this.tt); this.tt = setTimeout(() => b.classList.remove('on'), ms); }

@@ -10,6 +10,19 @@ float joint(vec2 p,float w){vec2 f=abs(fract(p)-.5),a=fwidth(p);float fade=1.-sm
 const LOOK = {
   land: ['cement', 6, 'c*=.80+.34*gn(w*.07);c=mix(c,c*vec3(1.08,.96,.80),smoothstep(.55,.85,gn(w*.045+9.))*.6);c*=1.-.3*smoothstep(.62,.7,gn(w*.21+40.));'], bed: ['sand', 2.2, 'c=(mix(vec3(dot(c,vec3(.33))),c,.35)*.45+.30)*(.9+.14*gn(w*.3)+.12*gn(w*23.));'], dirt: ['sand', 5.3, 'vec3 c2=texture2D(tC,q.yx*.37+.31).rgb;c=mix(c,c2,.5);c=mix(vec3(dot(c,vec3(.33))),c,.42)*(.50+.50*gn(w*.045)+.28*gn(w*.5));c=mix(c,c*vec3(1.25,1.2,1.12),smoothstep(.60,.72,gn(w*.11+60.))*.8);float dry=gn(w*.055+11.)*.62+gn(w*.8)*.26+gn(w*5.)*.16,v=smoothstep(.50,.66,dry);c=mix(c,mix(vec3(.30,.26,.13),vec3(.13,.16,.06),gn(w*.21+3.))*(.55+.9*gn(w*9.)),v*.85);float st=smoothstep(.80,.86,gn(w*3.1+9.))*(1.-smoothstep(.1,.5,fwidth(w.x)*3.));c=mix(c,vec3(.46,.44,.40)*(.7+.5*gn(w*17.)),st);'],
   asphalt: ['asphalt', 4, 'c=mix(vec3(.05),c,.72)*2.1*(.84+.32*gn(w*.07));c*=1.-.22*smoothstep(.62,.66,gn(w*.19+40.));c*=1.-.35*smoothstep(.70,.9,gn(w*vec2(.9,.9)+7.))*smoothstep(.5,.7,gn(w*.05));'],
+  street: ['asphalt', 4, `
+    // Polished wheel tracks follow each road edge. Dust builds up along its shoulders.
+    float across=abs(vS.y-.5)*2.;
+    float track=1.-smoothstep(.038,.145,abs(abs(across-.49)-.225));
+    float edge=smoothstep(.76,1.,across);
+    float wear=gn(w*.21);
+    float nearRoad=1.-smoothstep(25.,105.,length(cameraPosition-vW));
+    c=mix(vec3(.05),c,.72)*2.1*(.78+.38*gn(w*.07));
+    c*=1.-.24*smoothstep(.62,.68,wear);
+    c*=1.-.16*track*(.6+wear)*nearRoad;
+    c=mix(c,c*vec3(1.34,1.16,.94),edge*nearRoad);
+    gRough-=track*.14*nearRoad;
+    `],
   paving: ['slabs', 2.4, 'c=mix(vec3(dot(c,vec3(.34,.40,.26))),c,.5);c*=.84+.3*gn(w*.16);c*=1.-.25*smoothstep(.66,.8,gn(w*1.3+20.));'], setts: ['setts', 2.4, 'c*=.85+.28*gn(w*.12);'],
   plaza: ['esplanade', 12, 'c*=.88+.2*gn(w*.09);c*=.93+.12*gn(w*.9);'], green: ['grass', 2, 'c*=.75+.5*gn(w*.16);c=mix(c,c*vec3(1.5,1.15,.8),smoothstep(.55,.85,gn(w*.05+3.))*.6);'], pitch: ['grass', 2, 'c*=.95+.2*step(.5,fract(w.x/11.));'],
   kerb: ['plaster', 3, 'c*=vec3(.62,.59,.54)*(.85+.3*gn(w*.8));c*=1.-.35*smoothstep(.95,.98,fract(vS.x));'], line: ['asphalt', 4, 'float wear=smoothstep(.30,.62,gn(w*2.3)*.55+gn(w*9.)*.35+gn(w*.3)*.2);c=mix(c*2.,vec3(.62,.60,.55)*(.8+c*2.4),wear);'], plain: ['asphalt', 4, ''] };
@@ -79,7 +92,7 @@ export function buildGround(scene, city, time, dark) {
   for (const t of city.trams) { L.edge.ribbon(t.pts, 2.0); L.bed.ribbon(t.pts, 1.72); for (const o of [-.75, .75]) { L.slot.ribbon(t.pts, .06 - o, .06 + o); L.rail.ribbon(t.pts, .028 - o, .028 + o); } }
   const steel = new Flat(); for (const t of city.rails) { L.bed.ribbon(t.pts, 1.9); for (const o of [-.75, .75]) steel.ribbon(t.pts, .06 - o, .06 + o); }
   /* pavements and lawns further off than this lie edge-on to the eye */ put(L.lawn, groundMat('#e8eed8', 'green'), 0, 800); put(L.side, groundMat('#fff8ee', 'paving'), 0, 800); put(L.foot, groundMat('#fff4e4', 'paving'), 0, 800); put(L.ped, groundMat('#fff0dc', 'setts'), 0, 1100); put(L.kerb, groundMat('#ffffff', 'kerb'), 0, 400);
-  put(L.lane, groundMat('#f4ece0', 'setts')); put(L.road, groundMat('#ffffff', 'asphalt')); put(L.line, groundMat('#ffffff', 'line'), 0, 330); put(L.zebra, groundMat('#ffffff', 'line'), 0, 260);
+  put(L.lane, groundMat('#f4ece0', 'setts')); put(L.road, groundMat('#ffffff', 'street')); put(L.line, groundMat('#ffffff', 'line'), 0, 330); put(L.zebra, groundMat('#ffffff', 'line'), 0, 260);
   put(L.edge, groundMat('#c9c8c6', 'kerb')); put(L.bed, groundMat('#d2c6b6', 'bed')); put(L.slot, groundMat('#2c2a29', 'plain')); put(L.rail, groundMat('#c9c9cc', 'plain', { metalness: .9 })); put(steel, groundMat('#c9c9cc', 'plain', { metalness: .9 }));
 
   // a soft dark hem where walls meet the ground
