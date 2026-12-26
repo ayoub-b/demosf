@@ -26,14 +26,30 @@ const LOOK = {
   paving: ['slabs', 2.4, 'c=mix(vec3(dot(c,vec3(.34,.40,.26))),c,.5);c*=.84+.3*gn(w*.16);c*=1.-.25*smoothstep(.66,.8,gn(w*1.3+20.));'], setts: ['setts', 2.4, 'c*=.85+.28*gn(w*.12);'],
   plaza: ['esplanade', 12, 'c*=.88+.2*gn(w*.09);c*=.93+.12*gn(w*.9);'], green: ['grass', 2, 'c*=.75+.5*gn(w*.16);c=mix(c,c*vec3(1.5,1.15,.8),smoothstep(.55,.85,gn(w*.05+3.))*.6);'], pitch: ['grass', 2, 'c*=.95+.2*step(.5,fract(w.x/11.));'],
   kerb: ['plaster', 3, 'c*=vec3(.62,.59,.54)*(.85+.3*gn(w*.8));c*=1.-.35*smoothstep(.95,.98,fract(vS.x));'], line: ['asphalt', 4, 'float wear=smoothstep(.30,.62,gn(w*2.3)*.55+gn(w*9.)*.35+gn(w*.3)*.2);c=mix(c*2.,vec3(.62,.60,.55)*(.8+c*2.4),wear);'], plain: ['asphalt', 4, ''] };
-let night = { value: 0 }; const flat = { depthWrite: false };
+const water = `if(uRain>.5){
+  float pool=smoothstep(.57,.72,gn(w*.53)*.69+gn(w*1.95)*.23+gn(w*8.)*.08);
+  c*=.53-.22*pool;
+  gRough=mix(.41*gRough+.085,.2,pool);
+  gBump*=.81-.72*pool;
+  if(pool>.02 && distance(cameraPosition,vW)<16.){
+    vec2 cell=w*1.6;
+    float seed=gh(floor(cell));
+    vec2 delta=fract(cell)-.32-.35*vec2(seed,fract(seed*17.));
+    float age=fract(seconds*1.75+seed*3.);
+    float ring=length(delta)-age*.34;
+    float wave=sin(ring*99.)*(1.-smoothstep(.0,.08,abs(ring)));
+    gBump+=delta*wave*pool*(1.-age)*1.6;
+    c+=.08*pool*abs(wave)*(1.-age);
+  }
+}`;
+let rain, seconds, night = { value: 0 }; const flat = { depthWrite: false };
 
 export function groundMat(color, detail, extra = {}) {
-  const [pic, size, code] = LOOK[detail], m = new THREE.MeshStandardMaterial({ color, roughness: 1, envMapIntensity: .35, ...flat, ...extra }), u = { tC: { value: picture(pic + '_c.webp', true) }, tN: { value: picture(pic + '_n.webp') }, uNight: night };
+  const [pic, size, code] = LOOK[detail], m = new THREE.MeshStandardMaterial({ color, roughness: 1, envMapIntensity: .35, ...flat, ...extra }), u = { tC: { value: picture(pic + '_c.webp', true) }, tN: { value: picture(pic + '_n.webp') }, uNight: night, uRain: rain, seconds };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u); s.vertexShader = 'varying vec3 vW;attribute vec2 aS;varying vec2 vS;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_BATCHING\nvW=(modelMatrix*batchingMatrix*vec4(transformed,1.)).xyz;\n#else\nvW=(modelMatrix*vec4(transformed,1.)).xyz;\n#endif\nvS=aS;');
-    s.fragmentShader = 'varying vec3 vW;varying vec2 vS;uniform sampler2D tC,tN;uniform float uNight;float gRough,gGlow;vec2 gBump;' + NOISE + '\n' + s.fragmentShader
-      .replace('#include <color_fragment>', `{vec2 w=vW.xz,q=vec2(w.x,-w.y)/${size.toFixed(1)};vec4 t=texture2D(tC,q);vec3 c=t.rgb;gRough=t.a;gBump=(texture2D(tN,q).xy*2.-1.)*exp(-length(cameraPosition-vW)*.012);${code}diffuseColor.rgb*=c;gGlow=.05+.22*pow(gn(w*.045+5.),2.);}`)
+    s.fragmentShader = 'varying vec3 vW;varying vec2 vS;uniform sampler2D tC,tN;uniform float uNight,uRain,seconds;float gRough,gGlow;vec2 gBump;' + NOISE + '\n' + s.fragmentShader
+      .replace('#include <color_fragment>', `{vec2 w=vW.xz,q=vec2(w.x,-w.y)/${size.toFixed(1)};vec4 t=texture2D(tC,q);vec3 c=t.rgb;gRough=t.a;gBump=(texture2D(tN,q).xy*2.-1.)*exp(-length(cameraPosition-vW)*.012);${code}${['street','asphalt','paving','line','setts','plaza'].includes(detail) ? water : 'c*=1.-.23*uRain;'}diffuseColor.rgb*=c;gGlow=.05+.22*pow(gn(w*.045+5.),2.);}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(gRough,.2,1.);')
       .replace('#include <normal_fragment_maps>', 'normal=normalize((viewMatrix*vec4(gBump.x,1.,-gBump.y,0.)).xyz);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.66,.36)*uNight*gGlow*3.;');
@@ -56,7 +72,8 @@ function seaMat(time) {
   return m;
 }
 
-export function buildGround(scene, city, time, dark) {
+export function buildGround(scene, city, time, dark, wet) {
+  seconds = time; rain = wet;
   night = dark; const g = new THREE.Group(), L = {}; let order = 50; const next = () => (order += .3); scene.add(g);
   const put = (f, mat, y, reach) => g.add(f.meshes(mat, next(), y, true, reach));
   // the land runs far past the edge of the data and fades into the haze

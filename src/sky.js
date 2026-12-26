@@ -14,11 +14,11 @@ const KEYS = [
 export class Sky {
   constructor(scene, renderer) {
     Object.assign(this, { scene, renderer }); this.hour = 17; this.night = { value: 0 }; this.time = { value: 0 };
-    this.sunDir = new V(0, 1, 0); this.horizon = new THREE.Color(); this.u = { uZen: { value: new THREE.Color() }, uHor: { value: this.horizon }, uSun: { value: new THREE.Color() }, uDir: { value: new V() }, uTime: this.time, uNight: this.night, uDisc: { value: 1 } };
+    this.sunDir = new V(0, 1, 0); this.horizon = new THREE.Color(); this.rain = { value: 0 }; this.u = { uRain: this.rain, uZen: { value: new THREE.Color() }, uHor: { value: this.horizon }, uSun: { value: new THREE.Color() }, uDir: { value: new V() }, uTime: this.time, uNight: this.night, uDisc: { value: 1 } };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u, side: THREE.BackSide, depthWrite: false, fog: false,
       vertexShader: 'varying vec3 vD;void main(){vD=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}', // behind everything
-      fragmentShader: `varying vec3 vD;uniform vec3 uZen,uHor,uSun,uDir;uniform float uTime,uNight,uDisc;
+      fragmentShader: `varying vec3 vD;uniform vec3 uZen,uHor,uSun,uDir;uniform float uTime,uNight,uDisc,uRain;
         float h(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);}
         float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
         float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*n(p);p=mat2(1.6,1.2,-1.2,1.6)*p;a*=.5;}return s;}
@@ -31,6 +31,7 @@ export class Sky {
           c=mix(c,lit,cov*.86);
           float st=h(floor(d.xz/(y+.35)*190.));c+=uNight*(1.-cov)*step(.9982,st)*y*1.6*(.6+.4*sin(uTime*2.+st*9e3));
           c+=uSun*uDisc*smoothstep(.99965,.9999,dot(d,uDir))*(1.-cov)*6.;
+          if(uRain>.5)c=mix(uHor,uZen*(.61+.82*b+.24*(b-f)),smoothstep(0.,.26,y)) + uSun*pow(sd,12.)*.095*(1.-uNight);
           if(uDisc<.5&&d.y<0.)c=mix(c,uHor*.15+uSun*vec3(.50,.43,.34)*clamp(uDir.y*1.7,0.,1.)*(1.-uNight*.85),smoothstep(0.,-.12,d.y)); // for reflections and fill: the ground
           gl_FragColor=vec4(c,1.);
           #include <tonemapping_fragment>
@@ -53,6 +54,15 @@ export class Sky {
     // after sunset the moon takes over, high in the south-west; the change is hidden at the horizon, where light is weakest
     if (el < -.02) { this.sunDir.set(-.45, .7, .5).normalize(); this.sun.intensity *= THREE.MathUtils.smoothstep(-el, .02, .16); } else { this.sunDir.copy(up); this.sunDir.y = Math.max(.07, this.sunDir.y); this.sunDir.normalize(); this.sun.intensity *= THREE.MathUtils.smoothstep(el, -.02, .06); }
     this.u.uDir.value.copy(this.sunDir); this.u.uSun.value.copy(this.sun.color).multiplyScalar(this.night.value > .5 ? .5 : 1);
+    const wet = this.rain.value;
+    if (wet) {
+      this.horizon.lerp(C('#a4b7c3').multiplyScalar(1 - this.night.value*.95), .78);
+      this.u.uZen.value.copy(this.horizon).multiplyScalar(.69);
+      this.sun.intensity *= .19;
+      this.fill.intensity *= 1.17;
+    }
+    this.scene.fog.near = wet ? 42 : 250;
+    this.scene.fog.far = wet ? 590 : 3600;
     this.scene.fog.color.copy(this.horizon);
     if (force || this.envHour === undefined || Math.abs(this.hour - this.envHour) > .25) { this.envHour = this.hour; this.u.uDisc.value = 0; const old = this.env, tm = this.renderer.toneMapping; this.renderer.toneMapping = THREE.NoToneMapping; this.env = this.pm.fromScene(this.envScene, 0, 1, 100); this.renderer.toneMapping = tm; this.scene.environment = this.env.texture; this.scene.environmentIntensity = .5; old?.dispose(); this.u.uDisc.value = 1; }
   }

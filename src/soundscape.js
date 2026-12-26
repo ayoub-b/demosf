@@ -1,6 +1,6 @@
 import { voices } from './voices.js';
 
-const fades = { bus: .5, rail: .52, chain: .24, avenue: 2, terrace: 1.4, surf: 2, motor: .32, scooter: .24, hub: .16, tread: .4 };
+const fades = { showers: 1.6, bus: .5, rail: .52, chain: .24, avenue: 2, terrace: 1.4, surf: 2, motor: .32, scooter: .24, hub: .16, tread: .4 };
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
 // Join the tail to the head after decoding so encoder padding never sits on the seam.
@@ -61,6 +61,7 @@ export class Soundscape {
         console.warn('Street audio unavailable:', name, error);
       }
     };
+    this.loadRain = () => this.rainReady ??= this.ready.then(() => loadOne('showers'));
     const worker = async () => { while (queue.length) await loadOne(queue.shift()); };
     return this.ready = Promise.all([worker(), worker()]);
   }
@@ -150,6 +151,12 @@ export class Soundscape {
     const set = (p, value, time = .09) => p.setTargetAtTime(value, now, time);
     const { avenue, terrace, surf, tread, hub, rail, chain } = this.beds;
     const { city, rider, yaw = rider?.yaw ?? 0 } = w;
+    if (rider?.wet && this.audio.on) this.loadRain?.();
+    const rain = this.beds.showers;
+    if (rain) {
+      set(rain.gain, rider?.wet ? .56 + .13 * moving : 0, .35);
+      set(rain.cutoff, 8200 + 5000 * moving, .25);
+    }
     // The convolver is shared by the street effects and vehicle reflections.
     if (city && rider && now >= (this.probeAt || 0)) {
       this.probeAt = now + .32;

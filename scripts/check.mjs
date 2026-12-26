@@ -131,13 +131,27 @@ const jobs = {
       for (let n = -20; n <= 20; n++) {
         b.x = mark.x + n * mark.dx * .1;
         b.z = mark.z + n * mark.dz * .1;
-        road.update(b, { seam: (k, iron, rear) => sound.push([iron,rear]) }, { pulse: c => buzz.push(c) }, false);
+        road.update(b, { seam: (k, iron, rear) => sound.push([iron,rear]) }, { pulse: c => buzz.push([c,n,b.pitch]) }, false);
       }
       return { count:road.count, sound, buzz, impulse:b.vh };
     });
     ok('both tyres contact the same stamped cover', contacts.count > 100 && contacts.sound.length === 2 &&
-      !contacts.sound[0][1] && contacts.sound[1][1] && contacts.buzz[0] === 'iron' && contacts.impulse > 0, JSON.stringify(contacts));
+      !contacts.sound[0][1] && contacts.sound[1][1] && contacts.buzz[0][0] === 'iron' && contacts.buzz[1][0] === 'ironRear' &&
+      contacts.buzz[1][1] - contacts.buzz[0][1] === 10 && contacts.buzz[1][2] < 0 && contacts.buzz[0][2] > 0 && contacts.impulse > 0, JSON.stringify(contacts));
     if (out) await shot(p, 'market-run');
+    const brake = await p.evaluate(() => {
+      const b = ride.G.bike;
+      const stop = wet => {
+        ride.act.set('rain', wet);
+        const test = { ...b, dist: 0, v: 10, surface: 'asphalt', collide: () => 0, pose() {} };
+        for (let i=0; test.v>0 && i<300; i++) b.update.call(test, 1/120, { go:-1, turn:0 });
+        return test.dist;
+      };
+      return { dry:stop(false), wet:stop(true), visible:ride.G.drops.visible };
+    });
+    ok('showers lengthen stopping distance', brake.visible && brake.wet > brake.dry*1.25, JSON.stringify(brake));
+    if (out) await shot(p, 'wet');
+    await p.evaluate(() => ride.act.set('rain', false));
     const pad = await p.evaluate(() => {
       const controller = { connected: true, axes: [], buttons: Array.from({ length: 10 }, () => ({ pressed: false, value: 0 })) };
       Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [controller] });
@@ -180,14 +194,20 @@ const jobs = {
       const wall = s.traffic.get(bus).blocked && !loop.blocked && s.traffic.get(bus).source.buffer === s.buffers.bus;
       w.cars.length = 0;
       s.update(w, 1, 0, 0);
+      const dry = Object.keys(s.buffers).length;
+      w.rider.wet = true;
+      s.update(w, 1, 0, 0);
+      await s.rainReady;
+      s.update(w, 1, 0, 0);
+      const rain = s.beds.showers.source.loopEnd;
       for (const bed of Object.values(s.beds)) bed.source.stop(0);
       s.speak('سلام خويا!', { f: false }, -.8, .12);
       s.update(w, 1, 0, 0); // A stationary greeting may have no world coordinates.
       const mix = await c.startRendering();
       const energy = ch => mix.getChannelData(ch).slice(14400, 43000).reduce((sum, v) => sum + v * v, 0);
-      return { valid, stable, wall, bytes: s.pcmBytes, released: !s.traffic.size, count: Object.keys(s.buffers).length, left: energy(0), right: energy(1) };
+      return { dry, rain, valid, stable, wall, bytes: s.pcmBytes, released: !s.traffic.size, count: Object.keys(s.buffers).length, left: energy(0), right: energy(1) };
     });
-    ok('all sound files decode and voice cues match captions', r.count === 15 && r.valid, JSON.stringify(r));
+    ok('all sound files decode and voice cues match captions', r.count === 16 && r.dry === 15 && r.rain > 12 && r.valid, JSON.stringify(r));
     ok('decoded street audio stays under 45 MiB', r.bytes > 0 && r.bytes < 45 * 1048576);
     ok('vehicle audio follows identity and releases distant sources', r.stable && r.released);
     ok('a building blocks the bus but leaves the taxi audible', r.wall);

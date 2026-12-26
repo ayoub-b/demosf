@@ -1,7 +1,7 @@
 // Pulses are deliberately sparse. A kerb or a crash can interrupt road texture.
 const cues = {
   touch: [1, 7, .12], sprint: [2, [10, 32, 13], .27],
-  iron: [2, [12, 51, 9], .28], seam: [1, 10, .19],
+  iron: [2, 12, .28], ironRear: [2, 9, .22], seam: [1, 10, .19],
   gravel: [1, 8, .14], stone: [1, [7, 24, 6], .17],
   brake: [2, 15, .31], skid: [3, [19, 26, 13], .42],
   kerb: [3, [18, 68, 11], .45], bell: [3, [10, 47, 8], .25],
@@ -36,7 +36,7 @@ export class Feedback {
     const parts = [pattern].flat().map((n, i) => mode === 'light' && !(i % 2) ? Math.ceil(n * .55) : n);
     const length = parts.reduce((s, n) => s + n, 0);
     this.priority = priority;
-    this.until = now + Math.max(priority >= 5 ? 420 : 85, length + 40);
+    this.until = now + Math.max(priority >= 5 ? 420 : name === 'iron' || name === 'seam' ? 63 : 85, length + 40);
     try {
       if (this.pad?.playEffect) {
         const force = strength * (mode === 'light' ? .5 : 1);

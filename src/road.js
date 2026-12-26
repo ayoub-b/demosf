@@ -41,7 +41,7 @@ export class RoadDetails {
       }
       repair.add(new THREE.ShapeGeometry(poly), { at:[0,y,0], rot:[-Math.PI/2,0,0], color:col });
     }
-    const material = new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.74, metalness:.18 });
+    const material = this.material = new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.74, metalness:.18 });
     this.scatters = [new Scatter(scene, irons, lid.build(), material, { max:84, step:6, cap:64 }),
       new Scatter(scene, patches, repair.build(), material, { max:120, step:8, cap:96 })];
     this.count = irons.length + patches.length;
@@ -65,9 +65,12 @@ export class RoadDetails {
       if (now === before || (!now && before?.iron)) return;
       const iron = (now || before).iron;
       const strength = Math.min(1, speed / 8) * (iron ? 1 : .53);
-      if (!calm) b.vh += strength * (back ? .68 : .9);
+      if (!calm) {
+        b.vh += strength * (back ? .68 : .9);
+        b.pitch = strength * (back ? -.021 : .021);
+      }
       audio.seam(strength, iron, back);
-      if (!back) feedback?.pulse(iron ? 'iron' : 'seam');
+      feedback?.pulse(iron ? (back ? 'ironRear' : 'iron') : 'seam');
     };
     pass(front, this.front, false);
     pass(rear, this.rear, true);

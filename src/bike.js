@@ -85,7 +85,7 @@ export class Bike {
   /** input: {go: -1..1, turn: -1..1, sprint} */
   update(dt, input) {
     this.sprinting = input.sprint && !this.tired && input.go > 0 && this.v > 2; const top = this.sprinting ? 12.5 : 8, go = input.go; let v = this.v;
-    const grip = this.surface === 'dirt' ? .61 : this.surface === 'setts' ? .78 : this.surface === 'paving' ? .9 : 1;
+    const grip = (this.wet ? .76 : 1) * (this.surface === 'dirt' ? .61 : this.surface === 'setts' ? .78 : this.surface === 'paving' ? .9 : 1);
     const drag = .35 + (1 - grip) * 1.6 + .012 * v * v;
     // Once stopped, holding the brake keeps the wheel still. Press again to back up.
     if (go >= 0) this.holdBrake = false;
@@ -115,7 +115,9 @@ export class Bike {
     let hit = 0; for (let k = 0; k < 2; k++) { let best = null, D = 0; this.city.solid.near(this.x, this.z, 1.6, s => { const c = closest(this.x, this.z, s[0], s[1], s[2], s[3]), p = R + s[4] - c.d; if (p > D) { D = p; best = c; } }); if (!best) break; const nx = (this.x - best.x) / (best.d || 1), nz = (this.z - best.z) / (best.d || 1); this.x += nx * D; this.z += nz * D; hit = Math.max(hit, Math.abs(nx * Math.sin(this.yaw) - nz * Math.cos(this.yaw))); } return hit;
   }
   pose(dt = 0) {
-    this.group.position.set(this.x + Math.sin(this.yaw) * .5 - Math.sin(this.yaw + this.slide) * .5, this.h, this.z - Math.cos(this.yaw) * .5 + Math.cos(this.yaw + this.slide) * .5); this.group.rotation.y = -this.yaw - this.slide; this.beam.position.copy(this.group.position); this.beam.rotation.y = -this.yaw - this.steer * 1.15; this.body.rotation.z = -this.lean - this.wob * .7 + (this.plant || 0) * .055; this.front.rotation.y = -(this.steer - this.slide * .7 + this.wob) * 1.15; this.rear.rotation.x = this.rearSpin; this.wheelF.rotation.x = this.spin; this.cranks.rotation.x = this.crank; for (const p of this.pedals) p.rotation.x = -this.crank;
+    this.group.position.set(this.x + Math.sin(this.yaw) * .5 - Math.sin(this.yaw + this.slide) * .5, this.h, this.z - Math.cos(this.yaw) * .5 + Math.cos(this.yaw + this.slide) * .5); this.group.rotation.y = -this.yaw - this.slide; this.beam.position.copy(this.group.position); this.beam.rotation.y = -this.yaw - this.steer * 1.15; this.pitch = (this.pitch || 0) * Math.exp(-dt * 19);
+    this.body.rotation.x = this.pitch;
+    this.body.rotation.z = -this.lean - this.wob * .7 + (this.plant || 0) * .055; this.front.rotation.y = -(this.steer - this.slide * .7 + this.wob) * 1.15; this.rear.rotation.x = this.rearSpin; this.wheelF.rotation.x = this.spin; this.cranks.rotation.x = this.crank; for (const p of this.pedals) p.rotation.x = -this.crank;
     this.levers.forEach((l, i) => { l.rotation.y = (i ? 1 : -1) * -.3 * this.brake; }); this.rider?.pose(this, dt);
   }
 }
