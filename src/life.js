@@ -66,10 +66,41 @@ export class Life {
   join(p) { const c = new Crowd(p, 90); this.cast.push(c); for (const m of c.meshes) this.scene.add(m); }
   /** People who stay where they are: at the café tables, chatting on the pavement, looking at a phone; and a football game in the park. */
   settle(cafes, cloth, guards, carts) { // where people sit, stand and wait
-    const r = seeded(41), c = this.city, cell = this.cell = new Map(), N = this.N, put = o => { const k = Math.floor(o.x / 60) * 4096 + Math.floor(o.z / 60); o.who ??= Math.floor(r() * N); o.f = WOMEN.includes(o.who); o.color = cloth[Math.floor(r() * cloth.length)]; o.size = .95 + r() * .09; o.ph = r(); o.wake = r(); o.X = o.x; o.Z = o.z; o.ox = o.oz = o.wave = o.hop = 0; if (!cell.has(k)) cell.set(k, []); cell.get(k).push(o); };
-    for (const t of cafes) for (const s of [-1, 1]) if (r() < .72) { const ux = Math.cos(t.yaw), uz = Math.sin(t.yaw); put({ x: t.x + ux * s * .70, z: t.z + uz * s * .70, yaw: Math.atan2(-ux * s, uz * s), sits: true }); }
+    const r = seeded(41), c = this.city, cell = this.cell = new Map(), N = this.N, put = o => { const k = Math.floor(o.x / 60) * 4096 + Math.floor(o.z / 60); o.who ??= Math.floor(r() * N); o.f = WOMEN.includes(o.who); o.color = cloth[Math.floor(r() * cloth.length)]; o.size = .95 + r() * .09; o.ph = r(); o.wake = r(); o.X = o.x; o.Z = o.z; o.ox = o.oz = o.wave = o.hop = 0; if (!cell.has(k)) cell.set(k, []); cell.get(k).push(o); return o; };
+    this.pairs = [];
+    for (const t of cafes) {
+      const pair = [], ux = Math.cos(t.yaw), uz = Math.sin(t.yaw);
+      for (const s of [-1,1]) if (r() < .72) pair.push(put({
+        x: t.x + ux*s*.70, z: t.z + uz*s*.70, yaw: Math.atan2(-ux*s,uz*s), sits: true
+      }));
+      if (pair.length === 2) pair[0].pair = pair;
+    }
     for (const g of guards) put({ ...g, who: [0, 3, 7][Math.floor(r() * 3)] % N, sits: true, guard: true }); // a guard before a villa
-    const W = c.walks.spots; for (let i = 0; i < W.length; i += 2) { const x = W[i], z = W[i + 1], n = r() < .3 ? 1 : r() < .7 ? 2 : 3, a = r() * 6.28; if (n < 2) put({ x, z, yaw: a, phone: true }); else for (let k = 0; k < n; k++) { const b = a + k / n * 6.28, R = n > 2 ? .62 : .48; put({ x: x + Math.cos(b) * R, z: z + Math.sin(b) * R, yaw: Math.atan2(-Math.cos(b), Math.sin(b)) }); } }
+    const W = c.walks.spots;
+    for (let i = 0; i < W.length; i += 2) {
+      const x = W[i], z = W[i+1], n = r() < .3 ? 1 : r() < .7 ? 2 : 3, a = r()*6.28, pair = [];
+      if (n < 2) put({ x, z, yaw: a, phone: true });
+      else for (let k = 0; k < n; k++) {
+        const b = a + k/n*6.28, R = n > 2 ? .62 : .48;
+        const person = put({ x: x+Math.cos(b)*R, z: z+Math.sin(b)*R, yaw: Math.atan2(-Math.cos(b),Math.sin(b)) });
+        if (k < 2) pair.push(person);
+      }
+      if (pair.length) pair[0].pair = pair;
+    }
+    // Shoppers by the two stalls flanking the clock, clear of the tramway.
+    for (const side of [-1,1]) {
+      const x = 757.4 + side * 16.4, z = -17.5 + side * 3.8;
+      if (c.clearance(x,z,2) < 1.5) continue;
+      const pair = [-1,1].map(s => put({ x: x+s*.61, z: z+s*.14, yaw: s>0 ? -1.35 : 1.79,
+        who: s>0 ? 3 : side>0 ? 1 : 7, market: true }));
+      pair[0].pair = pair;
+    }
+    // A couple checking the time outside Cinéma Rialto.
+    if (c.clearance(506,65,2) > 1.4) {
+      const pair = [-1,1].map(s => put({ x: 506+s*.46, z: 65-s*.46, yaw: s>0 ? -2.35 : .79,
+        who: s>0 ? 0 : 4, cinema: true }));
+      pair[0].pair = pair;
+    }
     // Keep vendors at the counter and leave space on the pavement for the rider.
     for (const cart of carts) {
       const fx = Math.sin(cart.yaw), fz = -Math.cos(cart.yaw);
@@ -103,10 +134,15 @@ export class Life {
     if (d < 1.9 && Math.abs(p.v) > 4.2 && !q.hop && !q.sits) { q.hop = .45; if (!(this.scared > 0)) { this.scared = 3.5; this.news.push({ k: 'scare', person: q, X: q.X, Z: q.Z, f: q.f, who: q.who }); } } if (q.hop > 0) q.hop = Math.max(0, q.hop - dt); if (q.wave > 0) { q.wave = Math.max(0, q.wave - dt); const u = Math.min(1, (2.6 - q.wave) * 4, q.wave * 4); return u < 1 ? u : 1.5 + .5 * Math.sin(this.time.value * 11); } return -1;
   }
   stay(p, dt, bell, eye) {
+    this.pairs.length = 0;
     const T = this.time.value, I = Math.floor(eye.x / 60), J = Math.floor(eye.z / 60); this.waved = Math.max(0, (this.waved || 0) - dt); this.scared = (this.scared || 0) - dt; this.around = 0; this.groupX = this.groupZ = 0;
-    for (let i = I - 1; i <= I + 1; i++) for (let j = J - 1; j <= J + 1; j++) for (const q of this.cell.get(i * 4096 + j) || NONE) { if (q.here === undefined || Math.hypot(q.x - eye.x, q.z - eye.z) > 34) { if (q.mood === undefined) { const s = this.city.nearestStreet(q.x, q.z, () => true, 40); q.mood = s ? s.edge.mood : 1; } q.here = q.vendor ? true : q.guard ? this.hour > 6.5 && this.hour < 23.5 : q.wake < awake(q.mood, this.hour ?? 16) * (q.sits ? q.mood ? 1.25 : .5 : q.mood ? .95 : .16); } if (!q.here) { q.X = 1e6; continue; }
+    for (let i = I - 1; i <= I + 1; i++) for (let j = J - 1; j <= J + 1; j++) for (const q of this.cell.get(i * 4096 + j) || NONE) { if (q.here === undefined || Math.hypot(q.x - eye.x, q.z - eye.z) > 34) { if (q.mood === undefined) { const s = this.city.nearestStreet(q.x, q.z, () => true, 40); q.mood = s ? s.edge.mood : 1; } q.here = q.cinema ? this.hour > 11 && this.hour < 23 : q.market ? this.hour > 6 && this.hour < 20 : q.vendor ? true : q.guard ? this.hour > 6.5 && this.hour < 23.5 : q.wake < awake(q.mood, this.hour ?? 16) * (q.sits ? q.mood ? 1.25 : .5 : q.mood ? .95 : .16); } if (!q.here) { q.X = 1e6; continue; }
       const dx = q.X - p.x, dz = q.Z - p.z, d = Math.hypot(dx, dz); if (d < 20) {
         this.around++;
+        if (q.pair && d < 14 && !obstructed(this.city,p,dx,dz)) {
+          q.pair.distance = d;
+          this.pairs.push(q.pair);
+        }
         this.groupX += dx / Math.max(2, d);
         this.groupZ += dz / Math.max(2, d);
       } if (d < 1.5 && d > .01 && !q.sits) { const k = (1.5 - d) * Math.min(1, dt * 9); q.ox += dx / d * k; q.oz += dz / d * k; } else if (d > 6) { q.ox *= 1 - dt; q.oz *= 1 - dt; } q.X = q.x + q.ox; q.Z = q.z + q.oz;
@@ -115,6 +151,11 @@ export class Life {
         const turn = Math.atan2(Math.sin(target), Math.cos(target));
         yaw += Math.max(-1.15, Math.min(1.15, turn)) * Math.min(1, (8 - d) / 4);
         pose = 3.8 + .9 * Math.sin(T * 2.5 + q.ph * 10);
+      }
+      if (q.talking > 0) {
+        q.talking -= dt;
+        if (!q.sits) pose = 4.12 + .8 * Math.sin(T * 6 + q.ph);
+        yaw += .06 * Math.sin(T * 5);
       }
       if (w >= 0) { pose = w; yaw = Math.atan2(-dx, dz); } this.show(q, eye, yaw, pose, q.sits ? .03 : q.hop ? Math.sin(q.hop / .45 * Math.PI) * .16 : 0);
     }
@@ -292,6 +333,7 @@ export class Life {
   }
   /** What the rider can hear: nearby vehicles, the nearest tram, how many people are about. pan: -1 left, 1 right. */
   hear(p, yaw = p.yaw) {
+    this.listenerYaw = yaw;
     const rx = Math.cos(yaw), rz = Math.sin(yaw), H = this.heard ||= { cars: [], tram: { d: 999, pan: 0, v: 0 }, crowd: 0 }, n = H.cars; n.length = 0;
     for (const c of [...this.cars, ...this.mopeds]) { if (c.off || c.X === undefined) continue; const x = c.X - p.x, z = c.Z - p.z, d = Math.hypot(x, z); if (d < 48) { const h = c.ear ||= {}; h.kind = c.model || 'scooter'; h.d = d; h.pan = (x * rx + z * rz) / Math.max(4, d); h.v = c.v; h.close = -(x * (c.dx * c.v - Math.sin(p.yaw) * p.v) + z * (c.dz * c.v + Math.cos(p.yaw) * p.v)) / Math.max(1, d); h.x = x; h.z = z; n.push(h); } } n.sort((a, b) => a.d - b.d); H.tram.d = 999; for (const t of this.trams) { t.path.at(t.s, P2); const x = P2.x - p.x, z = P2.z - p.z, d = Math.hypot(x, z); if (d < H.tram.d) { H.tram.d = d; H.tram.pan = (x * rx + z * rz) / Math.max(4, d); H.tram.v = t.v; } }
     let k = this.around || 0, side = (this.groupX || 0) * rx + (this.groupZ || 0) * rz;

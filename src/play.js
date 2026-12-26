@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Shape, Scatter, paint, place } from './kit.js';
 import { seeded } from './city.js';
+import { Conversations } from './conversations.js';
 import { line, CATS } from './talk.js';
 
 export const FUR = ['#c47a34', '#3a3633', '#8d8378', '#d8cfc0', '#5e5146', '#1d1b1b', '#b98f5a'], fur = i => FUR[(i * 5) % 7];
@@ -53,7 +54,8 @@ export class Play {
       if (cd<3 && this.purring!==close) { this.purring=close; audio.purr(); }
       if (cd>6) this.purring=null;
     } else if (this.cat && live && cd < 4.2) { save.cats.push(close.i); audio.purr(); this.h.feedback.pulse('reward'); this.h.keep(); const all = save.cats.length === this.cats.length, n = close.name[L === 'ar' ? 1 : 0]; this.bubble({ x: close.x, z: close.z, y: .75 }, '♥', '', 2.4); if (all) { audio.fanfare(); ui.toast(T.allCats, `${n}. ${T.gift} ${this.gift('cats')}`, 7000); } else ui.toast(n, `${T.cat} ${save.cats.length}/${this.cats.length}`, 2600); }
-    if (this.chat < -9 && live && !this.stops?.at) { const q = life.someone(b); if (q) { if (this.h.set.game && !q.sits && Math.random() < .28 && this.hint(q)) return; this.say(q.vendor || (q.sits ? 'cafe' : 'greet'), q); } else this.chat = 0; }
+    if (live && !this.stops?.at) (this.conversations ??= new Conversations()).update(this);
+    if (!this.conversations?.scene && this.chat < -9 && live && !this.stops?.at) { const q = life.someone(b); if (q) { if (this.h.set.game && !q.sits && Math.random() < .28 && this.hint(q)) return; this.say(q.vendor || (q.sits ? 'cafe' : 'greet'), q); } else this.chat = 0; }
     this.oranges(dt); for (const q of this.bubbles) q.t -= dt; this.bubbles = this.bubbles.filter(q => q.t > 0); ui.bubbles(this.bubbles, G.cam, dt);
   }
   /** at: a person of the crowd (followed while the bubble shows) or a point. */

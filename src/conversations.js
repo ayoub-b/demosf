@@ -1,0 +1,92 @@
+// Neighbours talking to each other. Start and duration in neighbours.mp3.
+// Each exchange alternates two people, beginning with the first cast member.
+export const takes = [
+  [0,1.1187,'آش طيبتي اليوم؟','What did you cook today?','Tu as préparé quoi aujourd’hui ?'],
+  [1.1187,2.9339,'درت طاجين بالزيتون، أجي تغدّاي!','Olive tagine. Come over for lunch!','Un tajine aux olives. Viens déjeuner !'],
+  [4.0526,1.9598,'واخا، نجي عندك من بعد.','OK, I’ll come by later.','D’accord, je passe tout à l’heure.'],
+  [6.0125,1.4173,'آش من ساعة الماتش اليوم؟','What time’s the match today?','Le match est à quelle heure ?'],
+  [7.4297,1.4714,'مع الثمنية، ما تعطلش!','Eight. Don’t be late!','À huit heures, sois à l’heure !'],
+  [8.9012,1.342,'صافي، نتلاقاو هنا.','All right, see you here.','Ça marche, on se retrouve ici.'],
+  [10.2431,1.093,'واش داز الطرام؟','Has the tram gone?','Le tram est passé ?'],
+  [11.3362,1.9891,'دابا عاد داز، تسنّى معايا.','Just missed it. Wait with me.','Il vient de passer. Attends avec moi.'],
+  [13.3253,1.5517,'آشنو نشربو؟','What shall we drink?','On boit quoi ?'],
+  [14.877,1.0942,'أتاي بالنعناع.','Mint tea.','Un thé à la menthe.'],
+  [15.9712,.977,'حتى أنا بحالك.','Same for me.','Pareil pour moi.'],
+  [16.9482,1.1793,'بشحال هاد الليمون؟','How much are the oranges?','Elles sont à combien, les oranges ?'],
+  [18.1275,1.8383,'غير خمسة دراهم للكيلو.','Just five dirhams a kilo.','Cinq dirhams le kilo seulement.'],
+  [19.9658,1.5937,'عطيني جوج كيلو عافاك.','Two kilos, please.','Deux kilos, s’il te plaît.'],
+  [21.5595,1.3247,'واش باقي عندك الحوت؟','Any fish left?','Il te reste du poisson ?'],
+  [22.8842,2.1606,'آه، عاد جابوه من المرسى.','Yes, just in from the port.','Oui, ça vient d’arriver du port.'],
+  [25.0448,1.2376,'فين لقيتي هاد السردين؟','Where did you find those sardines?','Où tu as trouvé ces sardines ?'],
+  [26.2824,1.6863,'واش باقا شي بلاصة هنا؟','Is there a seat here?','Il reste une place ici ?'],
+  [27.9686,2.8729,'إيه، تفضلي، مرحبا.','Yes, go ahead. Welcome.','Oui, vas-y, bienvenue.'],
+  [30.8415,2.8915,'شوف البحر، شحال زوين اليوم!','Look how beautiful the sea is today!','Regarde comme la mer est belle aujourd’hui !'],
+  [33.7331,1.9142,'يلا نمشيو حتى للفنار.','Let’s walk to the lighthouse.','On va jusqu’au phare ?'],
+  [35.6472,1.3284,'فاش غادي يبدا الفيلم؟','When does the film start?','Le film commence quand ?'],
+  [36.9757,2.3685,'باقي ربع ساعة، ما تزربيش.','In fifteen minutes. No rush.','Dans un quart d’heure, on a le temps.']
+];
+
+const scripts = [
+  ['cinema', 'fm', [21,22]], ['sea', 'ff', [19,20]], ['seat', 'ff', [17,18]],
+  ['market', 'fm', [14,15]], ['market', 'mm', [11,12,13]], ['market', 'mm', [16,15]],
+  ['tram', 'mf', [6,7]], ['cafe', 'mm', [8,9,10]],
+  ['lunch', 'ff', [0,1,2]], ['match', 'mm', [3,4,5]]
+];
+
+export class Conversations {
+  next = 0;
+  recent = new Map();
+
+  update(play) {
+    const { audio, G, set } = play.h, { bike, life, sky } = G;
+    const sound = audio.street;
+    if (!audio.on || !sound?.buffers.neighbours) { this.scene = null; return; }
+    const now = sound.c.currentTime;
+    if (now < this.next || now < sound.nextVoice) return;
+    if (!this.scene) {
+      this.next = now + .4;
+      if (play.chat > 0) return;
+      const market = Math.hypot(bike.x - 743, bike.z) < 85 && sky.hour > 6 && sky.hour < 20;
+      const tram = life.heard?.tram.d < 75;
+      const cinema = Math.hypot(bike.x - 509, bike.z - 69) < 52;
+      const sea = play.h.coast?.() < 105;
+      let best = Infinity;
+      for (const pair of life.pairs) {
+        if (pair.until > now || pair.some(q => !q.here || q.wave || q.hop)) continue;
+        for (const [topic, cast, lines] of scripts) {
+          if (this.recent.get(topic) > now) continue;
+          if (topic === 'cinema' && !cinema || topic === 'sea' && !sea || topic === 'seat' && !pair[0].sits ||
+              topic === 'market' && !market || topic === 'tram' && (!tram || pair[0].sits) ||
+              topic === 'lunch' && (sky.hour < 10 || sky.hour > 15) ||
+              topic === 'cafe' && !pair[0].sits || topic === 'match' && sky.hour > 20) continue;
+          const people = pair[0].f === (cast[0] === 'f') ? pair : [pair[1], pair[0]];
+          if (people.some((q,i) => q.f !== (cast[i] === 'f'))) continue;
+          const score = pair.distance - (topic === 'cinema' || topic === 'market' ? 13 :
+            topic === 'match' || topic === 'lunch' ? 0 : 7);
+          if (score >= best) continue;
+          best = score;
+          this.scene = { pair, people, lines, topic, turn: 0 };
+        }
+      }
+      if (!this.scene) return;
+      this.scene.pair.until = now + 90;
+      this.recent.set(this.scene.topic, now + 55);
+    }
+
+    const { people, turn, lines } = this.scene;
+    const person = people[turn % 2];
+    const x = person.X - bike.x, z = person.Z - bike.z, d = Math.hypot(x,z);
+    if (!person.here || d > 23 || play.chat > 0) { this.scene = null; return; }
+    const [start, duration, ar, en, fr] = takes[lines[turn]];
+    const yaw = life.listenerYaw ?? bike.yaw;
+    sound.utter('neighbours', start, duration, person, (x*Math.cos(yaw)+z*Math.sin(yaw))/Math.max(3,d), d/24);
+    person.talking = duration;
+    play.bubble(person, ar, set.lang === 'ar' ? '' : set.lang === 'fr' ? fr : en, duration + .45);
+    this.next = now + duration + .16 + Math.random() * .16;
+    if (++this.scene.turn === lines.length) {
+      play.chat = duration + 3;
+      this.scene = null;
+      this.next += 5 + Math.random() * 5;
+    }
+  }
+}

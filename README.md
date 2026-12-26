@@ -93,6 +93,8 @@ The camera direction controls stereo placement. The sound engine uses the buildi
 
 Audio loads on demand after sound is enabled. The MP3s in `assets/audio` are generated with OpenAI Sound, including fictional Darija speakers performing lines from `src/talk.js`. They are not location recordings. `src/voices.js` maps each take to its Arabic caption, start and duration. Unvoiced lines remain readable in all three languages. Missing effects fall back to procedural sound where available.
 
+The ambient exchanges in `src/conversations.js` use 23 edited takes from the six saved fictional voices. Two people take turns using their own positions. For example, listen for shoppers by the market gate during the day, a couple outside the Rialto in the afternoon or friends ordering tea. Turning the camera pans the speakers. Moving out of earshot cancels the next reply. Each group has a 90-second cooldown.
+
 Run `node scripts/check.mjs screenshots audio` with Playwright for the audio checks. Set `CHROMIUM_PATH` to use a local Chromium executable.
 
 ## Credits

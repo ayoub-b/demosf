@@ -41,18 +41,18 @@ export class Soundscape {
     if (this.ready) return this.ready;
     this.pcmBytes = 0;
     const queue = ['chain', 'tread', 'hub', 'avenue', 'motor', 'voices', 'scooter', 'horns',
-      'bus', 'rail', 'terrace', 'surf', 'brass', 'birds', 'gulls', 'valve'];
+      'bus', 'rail', 'terrace', 'surf', 'brass', 'birds', 'gulls', 'valve', 'neighbours'];
     // Keep stereo ambience at its native rate. Speech doesn't need a 48/96 kHz device buffer.
     const decoder = rate => {
       try { return new OfflineAudioContext(1, 1, rate); } catch { return this.c; }
     };
-    const street = decoder(32000), speech = decoder(24000);
+    const street = decoder(32000), speech = decoder(24000), dialogue = decoder(16000);
     const loadOne = async name => {
       try {
         const response = await fetch(new URL('../assets/audio/' + name + '.mp3', import.meta.url));
         if (!response.ok) throw Error(response.status);
         const bytes = await response.arrayBuffer();
-        const buffer = await (name === 'voices' ? speech : street).decodeAudioData(bytes);
+        const buffer = await (name === 'voices' ? speech : name === 'neighbours' ? dialogue : street).decodeAudioData(bytes);
         this.pcmBytes += buffer.numberOfChannels * buffer.length * 4;
         if (fades[name]) this.ends[name] = splice(buffer, fades[name]);
         this.buffers[name] = buffer;
@@ -84,7 +84,7 @@ export class Soundscape {
     const source = this.c.createBufferSource();
     source.buffer = this.buffers[name];
     source.playbackRate.value = rate;
-    const spatial = name === 'voices' ? this.voice : null;
+    const spatial = name === 'voices' || name === 'neighbours' ? this.voice : null;
     if (spatial) source.onended = () => {
       spatial.stereo.disconnect();
       spatial.send.disconnect();
@@ -133,8 +133,13 @@ export class Soundscape {
     const [id, , start, duration] = pool[Math.floor(Math.random() * pool.length)];
     this.lastVoice = id;
     if (person) person.voice = id;
-    this.nextVoice = now + duration + .25;
-    this.audio.duck(duration + .35);
+    this.utter('voices', start, duration, person, pan, far);
+  }
+
+  utter(name, start, duration, person, pan, far) {
+    const ambient = name === 'neighbours';
+    this.nextVoice = this.c.currentTime + duration + (ambient ? .12 : .25);
+    if (!ambient) this.audio.duck(duration + .35);
     const input = this.c.createBiquadFilter(), level = this.c.createGain(), stereo = this.c.createStereoPanner();
     input.frequency.value = 14000;
     level.gain.value = .58 * (1 - far);
@@ -142,8 +147,8 @@ export class Soundscape {
     input.connect(level).connect(stereo).connect(this.audio.world);
     const send = this.audio.gain(.2, this.audio.echo);
     stereo.connect(send);
-    this.voice = { input, level, stereo, send, person };
-    this.play('voices', start, duration, 1, pan, far);
+    this.voice = { input, level, stereo, send, person, ambient };
+    this.play(name, start, duration, 1, pan, far);
   }
 
   update(w, calm, sea, day) {
@@ -174,7 +179,8 @@ export class Soundscape {
       const x = sx - rider.x, z = sz - rider.z;
       const d = Math.hypot(x, z);
       const blocked = d < 44 && obstructed(city, rider, x, z);
-      set(voice.level.gain, .62 * Math.max(0, 1 - d / 38) * (blocked ? .28 : 1));
+      const level = voice.ambient ? .51 * Math.max(0, 1-d/24) / (1+d*.055) : .62 * Math.max(0,1-d/38);
+      set(voice.level.gain, level * (blocked ? .28 : 1));
       set(voice.stereo.pan, (x * Math.cos(yaw) + z * Math.sin(yaw)) / Math.max(3, d));
       set(voice.input.frequency, blocked ? 900 : 14500 / (1 + d * .09));
       set(voice.send.gain, .14 + Math.min(.38, d * .02));
