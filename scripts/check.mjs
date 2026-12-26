@@ -91,6 +91,30 @@ const jobs = {
       ride.act.start('ride');
       ride.act.menu();
     });
+    const wall = await p.evaluate(() => {
+      const life = Object.create(Object.getPrototypeOf(ride.G.life));
+      const p={ x:0,z:0,yaw:0,v:0 }, person={ X:0,Z:-8 };
+      Object.assign(life,{city:{roof:(x,z)=>z< -2 && z> -6 ? 7 : 0},cell:new Map(),people:[person],r:()=>0,news:[]});
+      life.react(person,p,.02,8,true);
+      if (life.news.length || life.someone(p)) return false;
+      life.city.roof=()=>0;
+      life.react(person,p,.02,8,true);
+      return life.news.length===1 && life.someone(p)===person;
+    });
+    ok('only pedestrians with a clear view greet the rider',wall);
+    const free = await p.evaluate(() => {
+      const noCup = !document.querySelector('[data-a=brief]') && !document.querySelector('.menu').textContent.includes('★');
+      const toggle = name => document.querySelector('[data-sw='+name+']').click();
+      toggle('clearView');
+      const clear = getComputedStyle(document.getElementById('where')).display==='none';
+      toggle('clearView');
+      const original=JSON.stringify(ride.play.h.save.wear);
+      ride.play.wear('frame','lagoon');
+      const independent = JSON.stringify(ride.play.h.save.wear)===original;
+      toggle('game');
+      return { noCup, clear, independent, enabled:ride.set.game && !!document.querySelector('[data-a=brief]') };
+    });
+    ok('free ride first, clear view, optional game and separate garage', Object.values(free).every(Boolean), JSON.stringify(free));
     await p.click('[data-a=brief]');
     if(out) await p.screenshot({path:out+'/cup.png'});
     ok('all race controls visible on short screens', await p.evaluate(() =>
@@ -266,6 +290,27 @@ const jobs = {
     });
     ok('cup counts best stars but highlights current weather time', ranks.stars==='★★★' &&
       ranks.best.includes('3:04.0') && ranks.total.includes('3 / 9'),JSON.stringify(ranks));
+    const quiet = await p.evaluate(()=>{
+      ride.act.startRun('market');
+      ride.act.menu();
+      document.querySelector('[data-sw=game]').click();
+      ride.act.close();
+      const p=ride.play, before=p.h.save.cats.length, c=p.cats[0], b=ride.G.bike;
+      Object.assign(b,{x:c.x,z:c.z,v:0});
+      ride.step(.04,1);
+      const opts=JSON.parse(localStorage.getItem('casa.settings'));
+      return !opts.game && !ride.state().run && !ride.state().target && p.h.save.cats.length===before &&
+        document.getElementById('race').hidden && !!localStorage.getItem('casa.market');
+    });
+    ok('turning off the game keeps records and removes scoring and route',quiet);
+    const same = await p.evaluate(()=>{
+      ride.act.jump('clock');
+      ride.step(.02,0);
+      ride.aim('clock');
+      ride.step(.02,1);
+      return !ride.state().target && !ride.state().auto;
+    });
+    ok('nearby landmark navigation ends on arrival',same);
     await p.close();
   },
 
@@ -319,7 +364,7 @@ const jobs = {
   async nav() { const p = await fast(); await p.click('[data-mode=ride]'); const r = await p.evaluate(() => { const { G, act, step, state, aim } = ride, o = []; for (const id of ['mosque', 'marina', 'clock', 'globe', 'port', 'market', 'square', 'coeur', 'park', 'twins', 'cil', 'cfc']) { const t0 = performance.now(); aim(id); const len = state().route?.length | 0, ms = performance.now() - t0 | 0; let n = 0; while (state().target && n++ < 60 * 700) { G.bike.update(1 / 30, { go: 0, turn: 0 }, null); if (n % 2) step(1 / 30, 0); } o.push([id, len, ms, n, state().target ? 'STUCK ' + [G.bike.x | 0, G.bike.z | 0] : 'there']); if (state().target) act.jump(id); } return o; }); for (const q of r) ok('the bike finds its own way to ' + q[0], q[4] === 'there', q.join(' ')); },
   async streets() { const p = await fast(); const r = await p.evaluate(() => { const c = ride.G.city, bad = []; let n = 0; for (const e of c.edges) { if (e.kind > 5 || !c.main[e.a]) continue; n++; for (let s = .5; s < e.len; s += 1.5) { const q = e.path.at(s); if (c.clearance(q.x, q.z, 1) < .44) { bad.push([e.kind, e.w, q.x | 0, q.z | 0]); break; } } } return { n, bad: bad.length, some: bad.slice(0, 14) }; }); ok('every street can be ridden', r.bad === 0, JSON.stringify(r)); },
   async play() {
-    const p = await fast(); await p.click('[data-mode=ride]'); const r = await p.evaluate(() => { const { G, play, step, act } = ride, b = G.bike, o = {}, c = play.cats[3]; Object.assign(b, { x: c.x + 6, z: c.z, v: 0 }); step(.03, 0); o.near = !!play.cat; b.x = c.x + 2; step(.03, 0); o.cats = play.cats.length; o.stroked = play.h.save.cats.length; act.jump('market'); for (let i = 0; i < 90; i++) step(1 / 30, i); o.around = G.life.around; act.bell(); step(.03, 0); step(.03, 0); o.said = play.bubbles.length; o.pitch = !!G.life.pitch;
+    const p = await fast(); await p.evaluate(()=>ride.act.set('game',true)); await p.click('[data-mode=ride]'); const r = await p.evaluate(() => { const { G, play, step, act } = ride, b = G.bike, o = {}, c = play.cats[3]; Object.assign(b, { x: c.x + 6, z: c.z, v: 0 }); step(.03, 0); o.near = !!play.cat; b.x = c.x + 2; step(.03, 0); o.cats = play.cats.length; o.stroked = play.h.save.cats.length; act.jump('market'); for (let i = 0; i < 90; i++) step(1 / 30, i); o.around = G.life.around; act.bell(); step(.03, 0); step(.03, 0); o.said = play.bubbles.length; o.pitch = !!G.life.pitch;
       // a car meets the rider head on and must find a way round
       ride.set.radio = 2; dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR', key: 'r' })); o.radio = ride.set.radio; const s = G.city.nearestStreet(420, -40, e => e.kind <= 3 && !e.one && e.w > 5.5 && e.len > 40, 900); const q = s.edge.path.at(20); Object.assign(b, { x: q.x, z: q.z, yaw: Math.atan2(q.dx, -q.dz), v: 0 }); const k = G.life.cars.find(c => c.model !== 'bus'); for (const c of G.life.cars) c.off = true; G.life.cars = [k]; Object.assign(k, { off: false, edge: s.edge, dir: -1, s: 0, X: undefined, v: 6 }); let t = 0; while (t < 25 && !(k.X !== undefined && (k.X - q.x) * q.dx + (k.Z - q.z) * q.dz < -5)) { step(1 / 30, 0); t += 1 / 30; if (k.off) break; } o.passed = t; act.set('cam', 'first'); for (const i of ['market', 'globe']) { act.jump(i); for (let j = 0; j < 270; j++) step(1 / 30, 0); } o.wear = play.h.save.wear; o.text = document.getElementById('toast').textContent;
       // sits down for a tea, then rides on; drinks a juice from a cart
@@ -338,7 +383,7 @@ const jobs = {
     const go = await mid('go'), right = await mid('right'), left = await mid('left'), brake = await mid('brake'); await touch('touchStart', go); const a = await run(60); ok('the pedal button rides', a[0] > 2.5, a[0].toFixed(1)); await touch('touchStart', go, right); const c = await run(20); ok('the right arrow turns right', c[2] > .05, c[2].toFixed(2)); await touch('touchMove', go, left); const d = await run(20); ok('sliding to the left arrow turns left', d[2] < -.05, d[2].toFixed(2)); await p.waitForTimeout(250); await touch('touchMove', brake, left); await p.waitForTimeout(250); const e = await run(45); ok('sliding to the brake stops', e[0] < .5, e[0].toFixed(1)); await touch('touchEnd');
     await touch('touchStart', { x: 200, y: 330 }); await touch('touchMove', { x: 330, y: 300 }); const f = await run(3); ok('a finger on the picture leaves the camera alone', Math.abs(f[3]) < .01, f[3].toFixed(2)); await touch('touchEnd'); await shot(p, 'phone-ride');
     await p.evaluate(() => ride.act.menu()); await touch('touchStart', { x: 200, y: 370 }); for (let i = 0; i < 10; i++) { await touch('touchMove', { x: 200, y: 370 - i * 12 }, { x: 200, y: 430 + i * 12 }); await p.waitForTimeout(25); } await touch('touchEnd'); await p.waitForTimeout(400); const g = await p.evaluate(() => visualViewport.scale); ok('two fingers do not zoom the page', g < 1.01, g.toFixed(2));
-    await p.evaluate(() => ride.act.startRun());
+    await p.evaluate(() => { ride.act.set('game',true); ride.act.startRun(); });
     await shot(p, 'phone-market-run');
     ok('race clock clears the speed and menu', await p.evaluate(() => {
       const r = document.querySelector('#race').getBoundingClientRect();
@@ -355,7 +400,7 @@ const view = async names => { const p = await page(); await p.click('[data-mode=
 // Live traffic can block the way. Report position and progress on a failed attempt.
 if (only.includes('course')) jobs.course = async () => {
     const p = await fast();
-    await p.evaluate(() => { ride.act.start('ride'); ride.act.menu(); });
+    await p.evaluate(() => { ride.act.set('game',true); ride.act.start('ride'); ride.act.menu(); });
     await p.click('[data-a=brief]');
     if (out) await p.screenshot({path:out+'/cup.png'});
     const repeat = Number(process.env.HARBOUR_TRIALS || 0);

@@ -8,10 +8,10 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 
 ## What you can do
 
-- **Ride** anywhere in the centre, and in CIL and Casablanca Finance City to the south-west, and find twelve places. Each has something for your bike.
+- **Ride** anywhere in the centre, and in CIL and Casablanca Finance City to the south-west, or simply follow the coast. Stop for tea, listen to the street or look around.
 - **Go to** any street, corner (“Zerktouni Anfa”), café, mosque or district: type it, tap the map, or paste a Google Maps link. Jump there, or follow the painted line. `#@33.59,-7.62` after the page's address starts the ride at that point.
 - **Stop somewhere**: mint tea at a café table, a bench in the shade, orange juice or warm bread from a cart (E).
-- **Look around**: stroke the thirty cats, knock a football back to the players, ring at people, change the radio, slip past the traffic.
+- **Look around**: watch the street cats, knock a football back to the players, ring at people, change the radio, slip past the traffic.
 - **Sit back** and let the bike visit the twelve places by itself.
 - Any hour of the day, two cameras, photos, English, French and Arabic. Keyboard, touch and gamepad.
 
@@ -53,7 +53,11 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 
 To rebuild the map: `pip install pyarrow shapely`, run `fetch_layer.py <theme> <type> <folder>/<type>.parquet` for `buildings building`, `transportation segment`, `base water`, `base land`, `base land_use`, `base infrastructure`, then `build_city.py <folder>`.
 
-## Casablanca Cup and controls
+## Free riding and optional game mode
+
+**Ride** starts a free ride. The garage is open, with separate bike choices for free riding and the game. Cats, people, cafés, weather and traffic remain in the city. **Menu → Settings → Clear view** hides the instruments, speech bubbles and notices. The riding controls and sound remain available.
+
+For races, collections and rewards, turn on **Menu → Settings → Game mode**. Turning it off returns to free riding and keeps past records and collections. Both preferences are local to the browser.
 
 Open **Menu → Casablanca Cup** while riding. Pick a course and ride through the blue ring before finishing in the gold ring. Each course has three time targets. Earn six stars across the series to unlock the lagoon frame in the garage.
 

@@ -26,7 +26,24 @@ export class UI {
   title(on) { $('title').hidden = !on; $('langs').hidden = !on; if (on) $('hud')?.remove(); else this.hud(); }
   hud() {
     if ($('hud')) return; const t = this.t; el(`<div id="hud"><div id="where"><canvas id="mini" role="button" aria-label="${t.map}"></canvas><div id="speed" dir="ltr"><span>0</span><small>km/h</small><i id="breath"><b></b></i></div><div id="street" class="plaque" style="opacity:0"><b lang="ar" dir="rtl"></b><span lang="fr" dir="ltr"></span></div></div><div id="tools">${this.touch ? `<button class="tool eye" id="bEye" aria-label="${t.camera}">${ICON('<path d="M4 9h4l2-3h6l2 3h4v11H4z"/><circle cx="13" cy="14" r="4"/>')}</button>` : ''}<button class="tool with" id="bMap">${G('find')}<span>${this.f.goto}</span></button><button class="tool" id="bMenu">${t.menu}</button></div><div id="race" hidden><b dir="ltr"></b><span></span><small dir="ltr"></small></div><div id="job" hidden></div><div id="says"></div><div id="air"></div><div id="toast" class="plaque" role="status"></div><div id="note" role="status"></div><button id="stop" hidden></button>${this.touch ? this.pads() : ''}</div>`);
+    this.hudMode();
     $('mini').onclick = () => this.act.map(); $('bMap').onclick = () => this.act.find(true); $('bMenu').onclick = () => this.act.menu(); $('stop').onclick = () => { this.act.stop(); $('view').focus(); }; this.lastPrompt = null; if (this.touch) this.grip(); this.lastName = undefined; this.jobKey = null;
+  }
+  get clear() { return !this.set.game && this.set.clearView; }
+  hudMode() {
+    const hud = $('hud');
+    if (!hud) return;
+    hud.classList.toggle('freeRide', !this.set.game);
+    hud.classList.toggle('clearView', this.clear);
+    if (this.clear) {
+      $('says').replaceChildren();
+      $('note').className='';
+      this.busy=0;
+    }
+    if (!this.set.game) {
+      clearTimeout(this.tt);
+      $('toast').className='plaque';
+    }
   }
   tick(kmh, name) { if (!$('hud')) return; $('hud').classList.toggle('moving', kmh > 12); $('speed').firstChild.textContent = Math.round(kmh); const k = name ? name.join('|') : ''; if (k !== this.lastName) { this.lastName = k; const s = $('street'); s.style.opacity = k ? 1 : 0; if (k) { s.children[0].textContent = name[1]; s.children[1].textContent = name[0]; s.children[0].hidden = !name[1]; s.children[1].hidden = !name[0]; } } }
   ring() {
@@ -124,6 +141,7 @@ export class UI {
   breath(k, tired) { const b = $('breath'); if (!b) return; const q = Math.round(k * 50); if (q === this.lastBreath && b.isConnected) return; this.lastBreath = q; b.style.opacity = k > .995 ? 0 : 1; b.firstChild.style.width = q * 2 + '%'; b.className = tired ? 'hot' : ''; }
   /** Speech above people's heads. l: [{p, a, b, t, id}] */
   bubbles(l, cam) {
+    if (this.clear) return;
     const box = $('says'); if (!box) return; for (const e of [...box.children]) if (!l.some(q => q.id === +e.dataset.id)) e.remove(); if (!l.length) return; const v = this.v3 ||= cam.position.clone();
     for (const q of l) { let e = [...box.children].find(c => +c.dataset.id === q.id); if (!e) { e = el(`<div class="say" data-id="${q.id}" dir="auto"><b>${esc(q.a)}</b>${q.b ? `<span>${esc(q.b)}</span>` : ''}</div>`, box); q.w = e.offsetWidth; } v.set(q.p.X ?? q.p.x, q.p.y ?? 2.05, q.p.Z ?? q.p.z).project(cam); const on = v.z < 1, w = innerWidth, x = Math.max(q.w / 2 + 12, Math.min(w - q.w / 2 - 12, (v.x * .5 + .5) * w)), y = Math.max(110, Math.min(innerHeight * .62, (.5 - v.y * .5) * innerHeight)); e.style.opacity = on ? Math.min(1, q.t * 3) : 0; e.style.transform = `translate(${x - q.w / 2}px,${y}px) translateY(-100%)`; }
   }
@@ -143,12 +161,12 @@ export class UI {
     const t = this.t, f = this.f, s = this.set, seg = (k, o) => `<div class="seg" data-k="${k}">${o.map(([v, n]) => `<button data-v="${v}" aria-pressed="${String(s[k]) === String(v)}">${n}</button>`).join('')}</div>`, sw = (k, n) => `<label class="sw"><span>${n}</span><input type="checkbox" role="switch" data-sw="${k}" ${s[k] ? 'checked' : ''}><i></i></label>`, hh = h => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor(h % 1 * 60)).padStart(2, '0')}`, tile = (a, g, n, p = '') => `<button class="tile" data-a="${a}">${G(g)}<b>${n}</b>${p ? `<small dir="ltr">${p}</small>` : ''}</button>`, more = this.more;
     const v = this.veil(`<div class="sheet menu"><header><h2>${t.paused}</h2><div class="seg small" role="group" aria-label="${t.lang}">${this.langs()}</div><button class="x round" aria-label="${t.close}">${G('x')}</button></header>
       <button class="go big" data-a="close">${t.resume}</button>
-      <div class="row"><button class="ask" data-a="${st.racing ? 'startRun' : 'brief'}">${G('tour')}<b>${st.racing ? t.retryRun : t.cup}</b></button>${st.racing ? `<button class="alt" data-a="quitRun">${t.quitRun}</button>` : ''}</div>
+      ${s.game ? `<div class="row"><button class="ask" data-a="${st.racing ? 'startRun' : 'brief'}">${G('tour')}<b>${st.racing ? t.retryRun : t.cup}</b></button>${st.racing ? `<button class="alt" data-a="quitRun">${t.quitRun}</button>` : ''}</div>` : ''}
       <button class="ask" data-a="search">${G('find')}<span><b>${f.goto}</b>${f.ask}</span></button>
-      <div class="tiles">${tile('map', 'point', t.map, `${st.reached}/${PLACES.length} ★`)}${tile('garage', 'bike', t.garage, `${st.cats}/30`)}${tile('photo', 'photo', t.photo)}${tile('tour', 'tour', t.tour)}${tile('street', 'road', f.stuck, st.racing ? '+3 s' : '')}${tile('home', 'home', t.home)}</div>
+      <div class="tiles">${tile('map', 'point', t.map, s.game ? `${st.reached}/${PLACES.length} ★` : '')}${tile('garage', 'bike', t.garage, s.game ? `${st.cats}/30` : '')}${tile('photo', 'photo', t.photo)}${tile('tour', 'tour', t.tour)}${tile('street', 'road', f.stuck, st.racing ? '+3 s' : '')}${tile('home', 'home', t.home)}</div>
       <section><h3>${f.time}<output dir="ltr">${hh(hour)}</output></h3><div class="four">${TIMES.map(([g, h], i) => `<button data-h="${h}" aria-pressed="${Math.abs(h - hour) < .6}">${G(g)}<span>${f.when[i]}</span></button>`).join('')}</div><input id="hour" type="range" min="0" max="23.75" step=".25" value="${hour}" aria-label="${t.hour}">${sw('flow', t.flow)}${st.racing ? '<p>🔒 ' + (s.rain ? t.rain : t.dry) + '</p>' : sw('rain', t.rain)}</section>
       <section><h3>${f.soundS}</h3>${sw('sound', t.sound)}${this.act.feedback.available ? `<h3>${t.vibration[0]}</h3>${seg('haptics', ['off','light','full'].map((k,i) => [k,t.vibration[i+1]]))}` : ''}${seg('radio', STATIONS.map((q, i) => [i, q ? (s.lang === 'ar' ? q.ar : q.fr) : t.silent]))}</section>
-      <details ${more ? 'open' : ''}><summary>${G('gear')}<b>${f.settings}</b></summary><div class="set"><span>${t.camera}</span>${seg('cam', [['third', t.third], ['first', t.first]])}</div><div class="set"><span>${t.quality}</span>${seg('quality', [['auto', t.auto], ['low', t.low], ['high', t.high]])}</div>${this.touch ? sw('look', t.look) : ''}<div class="set"><span>${t.controls}</span><p>${this.touch ? t.keysT : t.keys + '. ' + t.cam}</p></div>${st.metrics?.frames ? `<div class="set"><span>${t.performance}</span><p dir="ltr">${st.metrics.fps.toFixed(1)} fps · P95 ${st.metrics.p95} ms · P99 ${st.metrics.p99} ms</p></div>
+      <details ${more ? 'open' : ''}><summary>${G('gear')}<b>${f.settings}</b></summary>${sw('game', t.game)}${s.game?'':sw('clearView',t.clearView)}<div class="set"><span>${t.camera}</span>${seg('cam', [['third', t.third], ['first', t.first]])}</div><div class="set"><span>${t.quality}</span>${seg('quality', [['auto', t.auto], ['low', t.low], ['high', t.high]])}</div>${this.touch ? sw('look', t.look) : ''}<div class="set"><span>${t.controls}</span><p>${this.touch ? t.keysT : t.keys + '. ' + t.cam}</p></div>${st.metrics?.frames ? `<div class="set"><span>${t.performance}</span><p dir="ltr">${st.metrics.fps.toFixed(1)} fps · P95 ${st.metrics.p95} ms · P99 ${st.metrics.p99} ms</p></div>
         ${Object.values(st.scenes).map((q,i) => q.frames ?
           `<div class="set"><span>${t.motionStats[i]}</span><p dir="ltr">${q.seconds.toFixed(1)} s · ${q.fps} fps · P95 ${q.p95} ms</p></div>` : '').join('')}
         <button data-a="exportPerf" class="alt">${t.motionStats[3]}</button>` : ''}<p class="fine">${t.credits}</p></details></div>`);
@@ -161,7 +179,7 @@ export class UI {
     let l = [], chosen = null, kind = ''; const far = o => km(Math.hypot(o.x - here.x, o.z - here.z)), kindName = o => o.kind === 'cross' ? f.corner : o.kind === 'point' ? f.point : f.kinds[o.kind] || '', name = o => o[L] || o.fr || f.point;
     const row = (o, i) => `<li><button class="p ${o.off ? 'off' : ''}" data-i="${i}" ${o.id ? `data-id="${o.id}"` : ''}><i class="dot ${o.id && st.reached.has(o.id) ? 'y' : ''}">${G(o.kind)}</i><span><b dir="auto">${esc(name(o))}</b><small>${o.off ? f.off : kindName(o)}</small></span><em dir="ltr">${far(o)}</em></button></li>`;
     const show = (parts, foot = '') => { l = parts.flatMap(p => p[1]); let i = 0; box.innerHTML = this.chips(kind) + parts.filter(p => p[1].length).map(([h, m]) => `${h ? `<h3>${h}</h3>` : ''}<ul>${m.map(o => row(o, i++)).join('')}</ul>`).join('') + (foot ? `<p class="fine">${foot}</p>` : ''); box.scrollTop = box.parentNode.scrollTop = 0; };
-    const start = () => { kind = ''; show([[f.recent, st.recent.map(o => ({ ...o, off: !finder.inside(o.x, o.z) }))], [`${t.places} <small dir="ltr">${st.reached.size}/${PLACES.length}</small>`, finder.of('place', here)]], f.hint); };
+    const start = () => { kind = ''; show([[f.recent, st.recent.map(o => ({ ...o, off: !finder.inside(o.x, o.z) }))], [this.set.game ? `${t.places} <small dir="ltr">${st.reached.size}/${PLACES.length}</small>` : t.places, finder.of('place', here)]], f.hint); };
     const list = () => { const s = q.value.trim(); wipe.hidden = !s; whole.classList.toggle('typing', !!s || document.activeElement === q && this.touch); if (!s) return kind ? of(kind) : start(); kind = ''; const r = finder.search(s, here); if (!r.length) show([], finder.point(s)?.short ? f.short : f.none); else show([['', r]], /^\s*(n[°o]\s*)?\d+\s*(bis|ter)?[\s,]+[^\d\s,.]/i.test(s) && r[0].kind === 'street' ? f.no : ''); }, of = k => { kind = k; show([[f.many[k], finder.of(k, here)]]); };
     const pick = (o, fly = true) => {
       chosen = o; whole.classList.remove('typing'); q.blur(); maps.mark(o, fly); const p = o.id && PLACES.find(p => p.id === o.id), a = finder.area(o.x, o.z), twin = o.kind !== 'place' && L !== 'ar' && o.ar !== o.fr ? o.ar : '';

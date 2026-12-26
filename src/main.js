@@ -37,11 +37,11 @@ import { PHONE, THRIFT, falls, fell, mark, landed, left, retry } from './device.
 
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window: nothing is kept */ } } };
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, guess = (navigator.language || 'en').slice(0, 2);
-const set = store.get('casa.settings', { lang: W[guess] ? guess : 'en', cam: 'third', quality: 'auto', sound: true, flow: true, rain: false, hour: 16, radio: 0, look: false, haptics: calm ? 'off' : 'full' }), save = store.get('casa.ride', { reached: [] });
+const set = store.get('casa.settings', { lang: W[guess] ? guess : 'en', cam: 'third', quality: 'auto', sound: true, flow: true, rain: false, game: false, clearView: false, hour: 16, radio: 0, look: false, haptics: calm ? 'off' : 'full' }), save = store.get('casa.ride', { reached: [] });
 if (!W[set.lang]) set.lang = 'en';
 const reached = new Set(save.reached), canvas = document.getElementById('view'), audio = new Audio(); audio.on = set.sound; audio.station = set.radio;
 let mode = 'title', open = false, route = null, target = null, auto = false, play = null, stops = null, G = null, hour = set.hour, present = [], onStreet = 0;
-const keep = () => { store.set('casa.settings', { ...set, hour }); store.set('casa.ride', { reached: [...reached], cats: save.cats, recent: save.recent, wear: save.wear, joys: save.joys, told: save.told, ...(G && mode !== 'title' ? { x: G.bike.x, z: G.bike.z, yaw: G.bike.yaw } : { x: save.x, z: save.z, yaw: save.yaw }) }); };
+const keep = () => { store.set('casa.settings', { ...set, hour }); store.set('casa.ride', { reached: [...reached], cats: save.cats, recent: save.recent, wear: save.wear, rideWear:save.rideWear, joys: save.joys, told: save.told, ...(G && mode !== 'title' ? { x: G.bike.x, z: G.bike.z, yaw: G.bike.yaw } : { x: save.x, z: save.z, yaw: save.yaw }) }); };
 
 const scenery = { frames:0, overruns:0, peakMs:0, peakBatches:0 };
 const stats = new FrameStats();
@@ -79,10 +79,12 @@ function cup() {
 }
 const act = {
   brief() {
+    if (!set.game) return;
     const { score, results } = cup();
     ui.cup(selected, score, results, c => { selected = c; });
   },
   startRun(id) {
+    if (!set.game) return;
     if (id) selected = courses.find(c => c.id === id) || courses[0];
     act.jump(selected.gates[0]);
     play.stam = 1;
@@ -139,11 +141,22 @@ const act = {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href),30000);
   },
-  pause() { open = true; }, click() { audio.click(); }, garage() { open = true; ui.garage(save, by => play.has(by), (k, id) => play.wear(k, id)); }, tour() { act.close(); act.start('tour'); },
+  pause() { open = true; }, click() { audio.click(); }, garage() { open = true; ui.garage({ ...save, wear:play.gear }, by => !set.game || play.has(by), (k, id) => play.wear(k, id)); }, tour() { act.close(); act.start('tour'); },
   bell() { feedback.pulse('bell'); if (!calm) ui.ring(); audio.bell(); rung = .4; }, stop() { if (G && !open && !run && mode !== 'title') { if (!stops.at) auto = false; stops.go(); } }, lang(l) { ui.lang(l); slowTick = 0; if (G) keep(); },
   set(k, v) {
     if (k === 'rain' && run) return;
     set[k] = v;
+    if (k === 'game') {
+      if (!v && run) stopJobs();
+      if (v) here=null;
+      present.length=0;
+      party=0;
+      play.tip=null;
+      play.dress();
+      ui.hudMode();
+      if (open) act.menu();
+    }
+    if (k === 'clearView') ui.hudMode();
     if (k === 'haptics') { feedback.stop(); feedback.pulse('bell'); }
     if (k === 'rain') {
       G.sky.rain.value = +v; G.sky.setHour(hour, true);
@@ -188,7 +201,9 @@ const T = () => W[set.lang];
 let directions;
 function setRoute(r) { route = r; lost = 0; directions = r && run ? new Directions(r) : null; if (!G) return; guide.visible = !!r; if (r) { guide.geometry.dispose(); const f = new Flat(9e9); f.ribbon(r.pts, .75); guide.geometry = f.geos()[0][0]; } }
 const open2 = (x, z, X, Z) => { const l = Math.hypot(X - x, Z - z); for (let s = 0; s <= l; s += 1) if (G.city.clearance(x + (X - x) * s / l, z + (Z - z) * s / l, 1.2) < 1) return false; return l > 0; };
-function aim(p) { target = p; const b = G.bike; let r = null;
+function aim(p) {
+  if (here && here === p.id) here=null;
+  target = p; const b = G.bike; let r = null;
   if (run?.course.id === 'market' && run.stage === 1 && Math.hypot(b.x - 240, b.z + 190) < 12) {
     const points = plaza(b, p, open2);
     if (points) { r = new Path(points); setRoute(r); return r; }
@@ -236,17 +251,21 @@ function stopJobs() {
   auto = false; mode = 'ride'; ui.job(null); }
 const placeName = p => p[set.lang];
 /** The nearest place not seen yet; the marina, and the sun going down behind it, is kept for the end. */
-function nextTour() { const b = G.bike, left = PLACES.filter(p => !tourSeen.has(p.id)); if (!left.length) { auto = false; stopJobs(); setRoute(null); target = null; const t = T(); audio.fanfare(); ui.card({ over: t.tour, head: t.tourDone, text: t.tourE, lines: [[t.places, PLACES.length], [t.km, ((b.dist - tourKm) / 1000).toFixed(1) + ' km']], go: t.ride, on: 'close', alt: t.garage, onAlt: 'garage' }); return; } const p = left.filter(q => q.id !== 'marina' || left.length === 1).map(q => [Math.hypot(q.x - b.x, q.z - b.z), q]).sort((a, c) => a[0] - c[0])[0][1]; if (p.id === 'marina' && (hour < 17.6 || hour > 18.6)) hour = 17.7; auto = !!aim(p); if (!auto) { tourSeen.add(p.id); pauseTour = .5; } }
+function nextTour() { const b = G.bike, left = PLACES.filter(p => !tourSeen.has(p.id)); if (!left.length) { auto = false; stopJobs(); setRoute(null); target = null; const t = T();
+    if (!set.game) { ui.note(t.tour,t.tourE,6000); return; }
+    audio.fanfare(); ui.card({ over: t.tour, head: t.tourDone, text: t.tourE, lines: [[t.places, PLACES.length], [t.km, ((b.dist - tourKm) / 1000).toFixed(1) + ' km']], go: t.ride, on: 'close', alt: t.garage, onAlt: 'garage' }); return; } const p = left.filter(q => q.id !== 'marina' || left.length === 1).map(q => [Math.hypot(q.x - b.x, q.z - b.z), q]).sort((a, c) => a[0] - c[0])[0][1]; if (p.id === 'marina' && (hour < 17.6 || hour > 18.6)) hour = 17.7; auto = !!aim(p); if (!auto) { tourSeen.add(p.id); pauseTour = .5; } }
 let tourKm = 0, party = 0;
 const tourSeen = new Set();
 function arrive(dt) {
   const b = G.bike;
-  for (const p of PLACES) if (Math.hypot(p.x - b.x, p.z - b.z) < (run && target === p ? 10 : 26) && here !== p.id && (!run || target !== p || run.started)) { here = p.id; tourSeen.add(p.id); if (!reached.has(p.id)) { reached.add(p.id); keep(); if (!run) { audio.chime(); feedback.pulse('reward'); ui.place(placeName(p), p.t[set.lang]); } present.push([p.id, 7]); if (reached.size === PLACES.length) party = 14; } else if (!run && (mode === 'tour' || target === p)) ui.place(placeName(p), p.t[set.lang]); if (mode === 'ride' && target === p) { target = null; setRoute(null); auto = false; } if (mode === 'tour') { pauseTour = 10; } }
-  if (!run && present[0] && (present[0][1] -= dt) <= 0) { const g = play.gift(present.shift()[0]); if (g) { audio.gift(); ui.toast(g, T().gift, 4200); } }
+  for (const p of PLACES) if (Math.hypot(p.x - b.x, p.z - b.z) < (run && target === p ? 10 : 26) && here !== p.id && (!run || target !== p || run.started)) { here = p.id; tourSeen.add(p.id); if (!set.game) {
+      if (target === p || mode === 'tour') ui.place(placeName(p), p.t[set.lang]);
+    } else if (!reached.has(p.id)) { reached.add(p.id); keep(); if (!run) { audio.chime(); feedback.pulse('reward'); ui.place(placeName(p), p.t[set.lang]); } present.push([p.id, 7]); if (reached.size === PLACES.length) party = 14; } else if (!run && (mode === 'tour' || target === p)) ui.place(placeName(p), p.t[set.lang]); if (mode === 'ride' && target === p) { target = null; setRoute(null); auto = false; } if (mode === 'tour') { pauseTour = 10; } }
+  if (set.game && !run && present[0] && (present[0][1] -= dt) <= 0) { const g = play.gift(present.shift()[0]); if (g) { audio.gift(); ui.toast(g, T().gift, 4200); } }
   if (here) { const p = PLACES.find(q => q.id === here); if (Math.hypot(p.x - b.x, p.z - b.z) > 60) here = null; }
-  if (mode === 'ride' && target && !target.id && Math.hypot(target.x - b.x, target.z - b.z) < 14) { if (target.fr) ui.toast(placeName(target)); audio.chime(); target = null; setRoute(null); auto = false; }
+  if (mode === 'ride' && target && !target.id && Math.hypot(target.x - b.x, target.z - b.z) < 14) { if (target.fr) ui.toast(placeName(target)); if (set.game) audio.chime(); target = null; setRoute(null); auto = false; }
   if (mode === 'tour') { if (pauseTour > 0) { pauseTour -= dt; if (pauseTour <= 0) nextTour(); } ui.job({ head: target ? placeName(target) : '', sub: T().tourS, link: T().stopTour, off: () => { stopJobs(); setRoute(null); target = null; canvas.focus(); } }); }
-  if (!run && party > 0 && (party -= dt) <= 0) { const t = T(); audio.fanfare(); if (mode === 'tour') ui.toast(t.cityDone, t.finale, 6000); else ui.card({ over: t.cityS, head: t.cityDone, text: t.finale, lines: [[t.cat, `${save.cats.length}/30`], [t.km, (b.dist / 1000).toFixed(1) + ' km']], go: t.rideOn, on: 'close', alt: t.garage, onAlt: 'garage' }); }
+  if (set.game && !run && party > 0 && (party -= dt) <= 0) { const t = T(); audio.fanfare(); if (mode === 'tour') ui.toast(t.cityDone, t.finale, 6000); else ui.card({ over: t.cityS, head: t.cityDone, text: t.finale, lines: [[t.cat, `${save.cats.length}/30`], [t.km, (b.dist / 1000).toFixed(1) + ' km']], go: t.rideOn, on: 'close', alt: t.garage, onAlt: 'garage' }); }
   if (mode !== 'tour') ui.job(null);
   if (run?.started && !target) {
     if (run.pass()) { finishRun(); return; }
@@ -413,7 +432,7 @@ function step(dt, now, catchUp = false) {
   }
   if (open && mode !== 'title' && !still) return;
   if (trimming) trimming = G.trim(b.x, b.z);
-  if ((slowTick -= dt) <= 0) { slowTick = .15; if (mode !== 'title' && !trimming) trimming = G.trim(b.x, b.z); if (Math.abs(hour - sky.hour) > .004) { sky.setHour(hour); lights(); } G.hours(life.hour = hour); if (mode !== 'title') { const s = G.city.nearestStreet(b.x, b.z, e => G.city.names[e.name].some(Boolean), 60); { const q = G.city.nearestStreet(b.x, b.z, e => e.kind <= 6, 30); const u0 = under; under = !q || q.d > q.edge.w / 2 + (q.edge.side || 0) + .4 ? (Math.hypot(b.x + 1150, b.z + 1300) < 260 || Math.hypot(b.x - 95, b.z - 385) < 90 ? 'paving' : 'dirt') : q.d > q.edge.w / 2 || q.edge.kind === 6 ? 'paving' : q.edge.kind === 5 || q.edge.w < 4.6 ? 'setts' : 'asphalt'; if (live && under !== u0 && (under === 'paving' || u0 === 'paving') && Math.abs(b.v) > 2.5 && mode !== 'title') { b.bump = Math.max(b.bump, .3); b.vh = Math.min(5.5, 1.8 + Math.abs(b.v) * .4); audio.kerb(); feedback.pulse('kerb'); } b.surface = under; b.rough = { asphalt: .12, paving: .4, setts: 1, dirt: .8 }[under] * (calm ? .3 : 1); } { const n0 = name; name = s && s.d < s.edge.w / 2 + 14 ? G.city.names[s.edge.name] : null; const f = name?.[0], told = save.told ||= []; onStreet = n0 && f === n0[0] ? onStreet + .15 : 0; if (!run && Math.abs(b.v) < 3 && onStreet > 2.5 && LORE[f] && !told.includes(f) && ui.quiet && !here && live) { told.push(f); ui.note(set.lang === 'ar' && name[1] || f, LORE[f][set.lang], 10000); } } G.props.wires(b.x, b.z, G.half); coast = 999; G.coast.near(b.x, b.z, 400, p => { coast = Math.min(coast, Math.hypot(p[0] - b.x, p[1] - b.z)); }); ui.tick(Math.abs(b.v) * 3.6, name); const c = document.getElementById('mini'); if (c && !open) G.maps.mini(c, b, route, target, reached, run ? null : play.cat || play.tip, run?.ghost()); } }
+  if ((slowTick -= dt) <= 0) { slowTick = .15; if (mode !== 'title' && !trimming) trimming = G.trim(b.x, b.z); if (Math.abs(hour - sky.hour) > .004) { sky.setHour(hour); lights(); } G.hours(life.hour = hour); if (mode !== 'title') { const s = G.city.nearestStreet(b.x, b.z, e => G.city.names[e.name].some(Boolean), 60); { const q = G.city.nearestStreet(b.x, b.z, e => e.kind <= 6, 30); const u0 = under; under = !q || q.d > q.edge.w / 2 + (q.edge.side || 0) + .4 ? (Math.hypot(b.x + 1150, b.z + 1300) < 260 || Math.hypot(b.x - 95, b.z - 385) < 90 ? 'paving' : 'dirt') : q.d > q.edge.w / 2 || q.edge.kind === 6 ? 'paving' : q.edge.kind === 5 || q.edge.w < 4.6 ? 'setts' : 'asphalt'; if (live && under !== u0 && (under === 'paving' || u0 === 'paving') && Math.abs(b.v) > 2.5 && mode !== 'title') { b.bump = Math.max(b.bump, .3); b.vh = Math.min(5.5, 1.8 + Math.abs(b.v) * .4); audio.kerb(); feedback.pulse('kerb'); } b.surface = under; b.rough = { asphalt: .12, paving: .4, setts: 1, dirt: .8 }[under] * (calm ? .3 : 1); } { const n0 = name; name = s && s.d < s.edge.w / 2 + 14 ? G.city.names[s.edge.name] : null; const f = name?.[0], told = save.told ||= []; onStreet = n0 && f === n0[0] ? onStreet + .15 : 0; if (!ui.clear && !run && Math.abs(b.v) < 3 && onStreet > 2.5 && LORE[f] && !told.includes(f) && ui.quiet && !here && live) { told.push(f); ui.note(set.lang === 'ar' && name[1] || f, LORE[f][set.lang], 10000); } } G.props.wires(b.x, b.z, G.half); coast = 999; G.coast.near(b.x, b.z, 400, p => { coast = Math.min(coast, Math.hypot(p[0] - b.x, p[1] - b.z)); }); if (!ui.clear) ui.tick(Math.abs(b.v) * 3.6, name); const c = document.getElementById('mini'); if (c && !open && !ui.clear) G.maps.mini(c, b, route, target, reached, !set.game || run ? null : play.cat || play.tip, run?.ghost()); } }
   camera(dt, now); if (!open && mode !== 'title' && level > 1) G.probe.update(b.x, b.z, sky.hour); if (mode !== 'title') b.lamp.intensity = Math.max(b.wet ? .4 : 0,sky.night.value) * 60; const f = mode === 'title' ? { x: cam.position.x, z: cam.position.z } : b; { const y = gazeAt(); const L = G.scatters, begin = performance.now();
     let n=0, i=nextUp;
     do {

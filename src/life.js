@@ -1,3 +1,4 @@
+import { obstructed } from './soundscape.js';
 import { signalSpeed } from './traffic.js';
 // Everything that moves on its own: traffic, trams, people, pigeons, gulls and the fountain.
 import * as THREE from 'three';
@@ -98,7 +99,7 @@ export class Life {
     place(ONE, 0, q.X, y, q.Z, yaw, q.size); w.add(de < (k < 1 ? 5 : 11) * k ? 0 : de < 26 * k ? 1 : de < 50 * k ? 2 : 3, ONEM, q.ph, pose < 0 ? 0 : 1, q.color, Math.max(0, pose), covered); if (this.blobs < this.blob.instanceMatrix.count) place(this.blob.instanceMatrix.array, this.blobs++, q.X, 0, q.Z, yaw, q.sits ? 1.5 : 1); }
   /** Waving at the rider and jumping out of the way, for walkers and sitters alike. Returns the pose of the wave, or -1. */
   react(q, p, dt, d, bell) {
-    if (bell && d < 17 && !q.wave && !this.waved && !q.sits && this.r() < .5) { q.wave = 2.6; this.waved = 3; this.news.push({ k: 'greet', person: q, say: q.vendor, X: q.X, Z: q.Z, f: q.f, who: q.who }); }
+    if (bell && d < 17 && !q.wave && !this.waved && !q.sits && this.r() < .5 && !obstructed(this.city,p,q.X-p.x,q.Z-p.z)) { q.wave = 2.6; this.waved = 3; this.news.push({ k: 'greet', person: q, say: q.vendor, X: q.X, Z: q.Z, f: q.f, who: q.who }); }
     if (d < 1.9 && Math.abs(p.v) > 4.2 && !q.hop && !q.sits) { q.hop = .45; if (!(this.scared > 0)) { this.scared = 3.5; this.news.push({ k: 'scare', person: q, X: q.X, Z: q.Z, f: q.f, who: q.who }); } } if (q.hop > 0) q.hop = Math.max(0, q.hop - dt); if (q.wave > 0) { q.wave = Math.max(0, q.wave - dt); const u = Math.min(1, (2.6 - q.wave) * 4, q.wave * 4); return u < 1 ? u : 1.5 + .5 * Math.sin(this.time.value * 11); } return -1;
   }
   stay(p, dt, bell, eye) {
@@ -130,7 +131,7 @@ export class Life {
   }
   kicked(b, p) { const x = b.x - p.x, z = b.z - p.z, d = Math.hypot(x, z); if (d < 60) this.news.push({ k: 'kick', pan: (x * Math.cos(p.yaw) + z * Math.sin(p.yaw)) / Math.max(3, d), far: d / 70 }); }
   /** The nearest person ahead who could say something. */
-  someone(p) { const I = Math.floor(p.x / 60), J = Math.floor(p.z / 60), fx = Math.sin(p.yaw), fz = -Math.cos(p.yaw); let best = null, D = 11; const see = q => { const x = q.X - p.x, z = q.Z - p.z, d = Math.hypot(x, z); if (d < D && x * fx + z * fz > d * .45) { D = d; best = q; } }; for (let i = I - 1; i <= I + 1; i++) for (let j = J - 1; j <= J + 1; j++) for (const q of this.cell.get(i * 4096 + j) || NONE) if (q.here) see(q); for (const q of this.people) if (!q.off) see(q); return best; }
+  someone(p) { const I = Math.floor(p.x / 60), J = Math.floor(p.z / 60), fx = Math.sin(p.yaw), fz = -Math.cos(p.yaw); let best = null, D = 11; const see = q => { const x = q.X - p.x, z = q.Z - p.z, d = Math.hypot(x, z); if (d < D && x * fx + z * fz > d * .45 && !obstructed(this.city,p,x,z)) { D = d; best = q; } }; for (let i = I - 1; i <= I + 1; i++) for (let j = J - 1; j <= J + 1; j++) for (const q of this.cell.get(i * 4096 + j) || NONE) if (q.here) see(q); for (const q of this.people) if (!q.off) see(q); return best; }
   /** How many cars, mopeds and walkers belong here at this hour: what the streets around ask for, each by its kind. */
   pulse(p) {
     const h = this.hour ?? 16, q = this.want ||= { cars: 0, mopeds: 0, people: 0 }, tab = [0, 1, 2].map(w => [0, 1, 2, 3, 4, 5, 6, 7].map(m => much(m, w, h))), L = this.near4 ||= [[], [], []]; let a = 0, b = 0, c = 0, top = 0; for (const k in this.on) this.on[k] = this[k].reduce((n, o) => n + !o.off, 0); for (const l of L) l.length = 0;
