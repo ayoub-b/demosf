@@ -8,7 +8,7 @@ const fast = async (o = {}) => { const p = await page({ viewport: { width: 640, 
 const shot = async (p, n) => { await p.waitForFunction(() => !ride.busy(), null, { timeout: 40000, polling: 50 }); await p.evaluate(() => { ride.G.maps.finish(1e9); ride.level(2); ride.G.renderer.setPixelRatio(1); for (let i = 0; i < 7; i++) ride.step(.003, 500); ride.draw(); }); if (out) await p.screenshot({ path: `${out}/${n}.png`, timeout: 120000 }); };
 const jobs = {
   async cast() {
-    const p=await browser.newPage({viewport:{width:1152,height:648}});
+    const p=await browser.newPage({viewport:{width:1440,height:1414}});
     await p.route('**/src/main.js',r=>r.fulfill({contentType:'text/javascript',body:''}));
     p.on('console',m=>{ if (m.type()==='error') ok('no character shader errors',false,m.text().slice(-800)) });
     await p.goto(url);
@@ -20,7 +20,7 @@ const jobs = {
       const scene=new T.Scene(), camera=new T.OrthographicCamera(-.166,.166,.187,-.187,.01,8);
       camera.position.z=3;
       const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
-      renderer.setSize(1152,648);
+      renderer.setSize(1440,1414);
       document.body.append(renderer.domElement);
       renderer.setClearColor(0xe4dbce);
       scene.add(new T.HemisphereLight(0xfffaff,0xffddbe,1.66));
@@ -33,20 +33,27 @@ const jobs = {
         const a=people[i], cast=new Crowd(a,1);
         const j=a.bones.indexOf('head'), k=(a.bones.length*(a.frames+3)+j)*12;
         const h=a.joints[j].reduce((v,x,i)=>v+x*a.anim[k+4+i],a.anim[k+7]);
-        const mat=new T.Matrix4().makeRotationY(Math.PI+(i%3-1)*.2);
-        mat.setPosition(0,-h+.018,0);
-        cast.add(0,mat,.2,1,new T.Color(palette[i]),3,false,{who:i,size:1},.4);
-        cast.end();scene.add(cast.meshes[0]);
-        renderer.setScissor(i%4*288,i<4?324:0,288,324);
-        renderer.setViewport(i%4*288,i<4?324:0,288,324);
-        renderer.render(scene,camera);
-        draws+=renderer.info.render.calls;
-        scene.remove(cast.meshes[0]);
+        const {men,women}=await import('./src/faces.js');
         bytes+=a.wear.tex.image.data.byteLength;
+        for(let row=0;row<7;row++){
+          const face=row===0?0:[0,18,0,6,12,12,6,18][i]+row;
+          const build=face?([1,2,4,6].includes(i)?women:men)[face-1][6]:1;
+          const mat=new T.Matrix4().makeRotationY(Math.PI+((i+row)%3-1)*.21);
+          mat.scale(new T.Vector3(build,1,(1+build)/2));
+          mat.setPosition(0,-h+.018,0);
+          cast.begin();
+          cast.add(0,mat,.2,1,new T.Color(palette[(i+row*3)%8]),3,false,{who:i,size:1,face},.4);
+          cast.end();scene.add(cast.meshes[0]);
+          renderer.setScissor(i*180,(6-row)*202,180,202);
+          renderer.setViewport(i*180,(6-row)*202,180,202);
+          renderer.render(scene,camera);
+          draws+=renderer.info.render.calls;
+          scene.remove(cast.meshes[0]);
+        }
       }
-      return {mapped:people.filter(p=>p.atlas).length,clothBytes:bytes,draws};
+      return {mapped:people.filter(p=>p.atlas&&p.extras).length,clothBytes:bytes,draws};
     });
-    ok('eight fitted portraits and compact cloth textures',r.mapped===8 && r.clothBytes<4000000 && r.draws===8,JSON.stringify(r));
+    ok('56 fitted portraits and compact cloth textures',r.mapped===8 && r.clothBytes<4000000 && r.draws===56,JSON.stringify(r));
     if(out)await p.screenshot({path:out+'/cast.png',timeout:120000});
     await p.close();
   },
@@ -77,9 +84,13 @@ const jobs = {
         if(!q.points && Math.hypot(q.X-exit.X,q.Z-exit.Z)<.01 && Number.isFinite(q.dx+q.dz)) walked++;
         else invalid.push(shop.seed);
       }
-      return {shops:shops.length,connected,walked,waited,minClearance,rail,invalid};
+      const residents=[...ride.G.life.cell.values()].flat();
+      const portraits=new Set(residents.map(q=>q.face?(q.f?'f':'m')+q.face:'base'+q.who));
+      const overlaps=residents.filter(q=>q.pair && q.pair[1].f===q.f && (q.face || q.who===q.pair[1].who) && q.face===q.pair[1].face).length;
+      return {shops:shops.length,connected,walked,waited,minClearance,rail,invalid,portraits:portraits.size,overlaps};
     });
     ok('all staffed shops have an exit',report.shops===220 && report.connected===report.shops,JSON.stringify(report));
+    ok('56 faces and distinct conversation partners',report.portraits===56 && !report.overlaps);
     ok('surveyed paths clear walls, avoid rails and wait at kerbs',
       report.walked===94 && report.waited===3 && report.minClearance>.26 && !report.rail && !report.invalid.length);
     const r=await p.evaluate(()=>{

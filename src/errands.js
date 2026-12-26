@@ -107,8 +107,8 @@ function invite(q,life,T) {
       if(side< -staff.span || side> -2 || out<1.38 || out>2.65) continue;
       p.off=true;
       life.on.people--;
-      const {who,color,size,ph,yaw,X,Z,voice}=p;
-      Object.assign(q,{who,color,size,ph,yaw,X,Z,voice,x:X,z:Z,ox:0,oz:0,
+      const {who,color,size,ph,yaw,X,Z,voice,face,build}=p;
+      Object.assign(q,{who,color,size,ph,yaw,X,Z,voice,face,build,x:X,z:Z,ox:0,oz:0,
         vacant:false,start:T,entry:[side,out],talking:0,hop:0,wave:0});
       staff.busy=T+18/staff.pace;
       return;
@@ -163,7 +163,7 @@ export function errand(q,hour,T,dt,life) {
     leaving=Math.atan2(exit.X-x,z-exit.Z);
     if (!exit.points) { x+=(exit.X-x)*progress; z+=(exit.Z-z)*progress; }
     if (progress>=1) {
-      const walker={...exit,X:x,Z:z,leg:0,who:q.who,size:q.size,color:q.color,f:q.f,yaw:q.yaw,
+      const walker={...exit,X:x,Z:z,leg:0,who:q.who,face:q.face,build:q.build,size:q.size,color:q.color,f:q.f,yaw:q.yaw,
         carry:q.carry,ph:q.ph,pace:1.28*staff.pace,paid:true,keep:.13,wait:0,avoid:0};
       life.city.walks.aim(walker);
       life.departures.push(walker);

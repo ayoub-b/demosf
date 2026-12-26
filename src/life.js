@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Shape, paint, place } from './kit.js';
 import { FLEET, pick, mopedShape, mopedMat, helmet, MOPEDS } from './props.js';
 import { carShape, coachShape, carMat, underShade } from './cars.js';
+import { men, women } from './faces.js';
 import { Crowd } from './people.js';
 import { Grid, seeded } from './city.js';
 import { much, awake, VILLA, AVENUE, SHOPS } from './mood.js';
@@ -66,7 +67,8 @@ export class Life {
     this.cover = add(canopy(),paint({side:THREE.DoubleSide}),n.people);
     this.cover.castShadow = false;
     this.cover.setColorAt(0,fabric[0]);
-    this.people = Array.from({ length: n.people }, (_, i) => ({ umbrella:i%5 < 3 ? fabric[i%fabric.length] : null, off: true, who: i % this.N, color: cloth[Math.floor(this.r() * cloth.length)], pace: 1.05 + this.r() * .45, size: .95 + this.r() * .09, ph: this.r() })); for (const q of this.people) q.f = WOMEN.includes(q.who); this.settle(cafes, cloth, guards, carts); this.blob = add(...underShade(.12, .06), n.people + 160); this.blob.castShadow = this.blob.receiveShadow = false; this.blob.renderOrder = 9;
+    this.people = Array.from({ length: n.people }, (_, i) => ({ umbrella:i%5 < 3 ? fabric[i%fabric.length] : null, off: true, who: i % this.N, color: cloth[Math.floor(this.r() * cloth.length)], pace: 1.05 + this.r() * .45, size: .95 + this.r() * .09, ph: this.r() })); for (const q of this.people) q.f = WOMEN.includes(q.who); this.settle(cafes, cloth, guards, carts);
+    this.dress(); this.blob = add(...underShade(.12, .06), n.people + 160); this.blob.castShadow = this.blob.receiveShadow = false; this.blob.renderOrder = 9;
     // trams run to the end of the line and come back on the other track
     const L = city.trams.filter(t => t.length > 500); this.trams = []; L.forEach((path, i) => { for (let k = 0; k < Math.max(1, Math.round(path.length / 1600)); k++) this.trams.push({ path, s: (k + .5) * path.length / Math.max(1, Math.round(path.length / 1600)) * (.8 + i * .03), v: 0, wait: 0, i }); }); const T0 = this.trams.length * 4 + 1, te = i => coachShape({ L: 8.6, H: 3.35, nose: 1.15, bogies: [.6], roof: [[1.5, 3.4, .3]] }, i), tm = i => coachShape({ L: 7.6, H: 3.35, bogies: [0], roof: [[-2.2, 2, .32], [2.4, 1.8, .28]], pan: .1 }, i); this.mEnd = [0, 1].map(i => { const g = te(i); return add(g, carMat(g, night, !i, { ends: 1, front: 1 }), T0); }); this.mMid = [0, 1].map(i => { const g = tm(i); return add(g, carMat(g, night, !i), T0); }); for (const m of [...this.mEnd, ...this.mMid]) m.setColorAt(0, LEAD);
     for (const m of [...this.mEnd, ...this.mMid]) m.layers.enable(1);  this.shiny.push(...[...this.mEnd, ...this.mMid].map(m => m.material)); this.moving = Object.values(this.fleet).flat();
@@ -76,6 +78,44 @@ export class Life {
     this.jet = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: time, uNight: night }, vertexShader: `attribute float seed;uniform float uT;varying float a;void main(){float t=fract(uT*.55+seed*37.7),ring=step(.35,seed),an=seed*911.;vec3 p=ring>.5?vec3(cos(floor(seed*160.)*.3927)*(10.5-t*6.),.9+t*(1.-t)*13.,sin(floor(seed*160.)*.3927)*(10.5-t*6.)):vec3(cos(an)*t*1.6,3.4+t*(1.-t)*22.-t*t*2.5,sin(an)*t*1.6);a=(1.-t)*.7;vec4 m=modelViewMatrix*vec4(p,1.);gl_PointSize=min(26.,150./-m.z);gl_Position=projectionMatrix*m;}`, fragmentShader: 'varying float a;uniform float uNight;void main(){float d=length(gl_PointCoord-.5);if(d>.5)discard;gl_FragColor=vec4(vec3(.93,.97,1.)*(1.-.45*uNight),a*(1.-d*2.)*.8);}' })); this.jet.position.set(fx, 0, fz); this.jet.frustumCulled = false; this.jet.renderOrder = 20; scene.add(this.jet);
   }
   /** One more kind of person; the first two are here from the start, the others arrive while riding. */
+  // Spread portraits across streets before reusing them. Prefer age-matched
+  // outfits but rotate through other bodies as well, even in reduced memory mode.
+  dress() {
+    const next=new Uint16Array(8), groups=[0,3,0,1,2,3,1,2];
+    const last=new Map();
+    const assign=q=>{
+      const n=next[q.who]++, rank=groups[q.who];
+      q.face=n%7===6 ? 0 : 1+6*((rank+Math.floor(n/7))%4)+(n%7+rank*3)%6;
+      // Keep neighbouring groups distinct even at a cell boundary.
+      if(Number.isFinite(q.x)){
+        const x=Math.floor(q.x/22), z=Math.floor(q.z/22);
+        let taken=0;
+        for(let i=x-1;i<=x+1;i++) for(let j=z-1;j<=z+1;j++){
+          for(const prev of last.get(i*65536+j)||NONE) {
+            if(q.f===prev.f && (prev.x-q.x)**2+(prev.z-q.z)**2<=22**2)
+              taken|=1<<(prev.face||25+groups[prev.who]);
+          }
+        }
+        for(let i=0;i<24 && taken & (1<<(q.face||25+rank));i++) q.face=1+(q.face+4)%24;
+        const key=x*65536+z;
+        if(!last.has(key)) last.set(key,[]);
+        last.get(key).push(q);
+      }
+      q.build=q.face ? (WOMEN.includes(q.who)?women:men)[q.face-1][6] : 1;
+    };
+    for(const people of this.cell.values()) for(const q of people) assign(q);
+    for(const people of this.cell.values()) for(const q of people) {
+      const mate=q.pair?.[1];
+      if(mate && q.f===mate.f && q.face===mate.face && (q.face || q.who===mate.who)){
+        q.face=q.face%24+1;
+        q.build=(q.f?women:men)[q.face-1][6];
+      }
+    }
+    next.fill(0);
+    for(const q of this.people) assign(q);
+    for(const q of this.mopeds) assign(q);
+    for(const q of this.pitch?.team||[]) assign(q);
+  }
   join(p) { const c = new Crowd(p, 90); this.cast.push(c); for (const m of c.meshes) this.scene.add(m); }
   /** People who stay where they are: at the café tables, chatting on the pavement, looking at a phone; and a football game in the park. */
   settle(cafes, cloth, guards, carts) { // where people sit, stand and wait
@@ -140,22 +180,23 @@ export class Life {
   unseen(x, z, d, near) { return d > near && this.sc !== undefined && x * this.sx + z * this.sz < d * this.sc - 3; }
   /** Draws one person; pose < 0 walks. */
   show(q, eye, yaw, pose, y = 0) { const de = Math.hypot(q.X - eye.x, q.Z - eye.z), k = this.fine || 1; const w = this.cast[q.who] || this.cast[+!!q.f]; if (de < (this.room || .7) || de > 55 + 65 * k || this.unseen(q.X - eye.x, q.Z - eye.z, de, 13)) return; const covered = this.wet && q.umbrella && de<65;
+    const sx=q.size*(q.build||1), sz=(q.size+sx)*.5;
     if (q.carry && de<30 && this.bags.count<this.bags.instanceMatrix.count) {
       const n=w.p.frames, f=pose<0 ? q.ph%1*n : n+pose;
       const a=Math.floor(f), b=pose<0 ? (a+1)%n : Math.ceil(f);
-      const hand = axis => (w.wrist[3*a+axis]*(1-f+a)+w.wrist[3*b+axis]*(f-a))*q.size;
+      const hand = axis => (w.wrist[3*a+axis]*(1-f+a)+w.wrist[3*b+axis]*(f-a))*(axis===0?sx:axis===2?sz:q.size);
       const x=hand(0)+.028*w.handSide, z=hand(2)-.018;
       place(this.bags.instanceMatrix.array,this.bags.count++,q.X+Math.cos(yaw)*x-Math.sin(yaw)*z,
         y+hand(1),q.Z+Math.sin(yaw)*x+Math.cos(yaw)*z,yaw,q.size);
     }
     if (covered) {
       const i=this.cover.count++, side=w.handSide;
-      const x=.19*side*q.size, z=-.23*q.size;
+      const x=.19*side*sx, z=-.23*sz;
       place(this.cover.instanceMatrix.array,i,q.X+Math.cos(yaw)*x-Math.sin(yaw)*z,
         y+1.27*q.size,q.Z+Math.sin(yaw)*x+Math.cos(yaw)*z,yaw,q.size*side,q.size,q.size);
       this.cover.setColorAt(i,q.umbrella);
     }
-    place(ONE, 0, q.X, y, q.Z, yaw, q.size); w.add(de < (k < 1 ? 5 : 11) * k ? 0 : de < 26 * k ? 1 : de < 50 * k ? 2 : 3, ONEM, q.ph, pose < 0 ? 0 : 1, q.color, Math.max(0, pose), covered, q, this.time.value); if (this.blobs < this.blob.instanceMatrix.count) place(this.blob.instanceMatrix.array, this.blobs++, q.X, 0, q.Z, yaw, q.sits ? 1.5 : 1); }
+    place(ONE, 0, q.X, y, q.Z, yaw, sx, q.size, sz); w.add(de < (k < 1 ? 5 : 11) * k ? 0 : de < 26 * k ? 1 : de < 50 * k ? 2 : 3, ONEM, q.ph, pose < 0 ? 0 : 1, q.color, Math.max(0, pose), covered, q, this.time.value); if (this.blobs < this.blob.instanceMatrix.count) place(this.blob.instanceMatrix.array, this.blobs++, q.X, 0, q.Z, yaw, q.sits ? 1.5 : 1); }
   /** Waving at the rider and jumping out of the way, for walkers and sitters alike. Returns the pose of the wave, or -1. */
   react(q, p, dt, d, bell) {
     if (bell && d < 17 && !q.wave && !this.waved && !q.sits && this.r() < .5 && !obstructed(this.city,p,q.X-p.x,q.Z-p.z)) { q.wave = 2.6; this.waved = 3; this.news.push({ k: 'greet', person: q, say: q.vendor, X: q.X, Z: q.Z, f: q.f, who: q.who }); }
@@ -347,7 +388,10 @@ export class Life {
   yields(c, want) { for (const q of this.over) { const X = q.X - c.X, Z = q.Z - c.Z; if (X > 26 || X < -26 || Z > 26 || Z < -26) continue; const l = X * c.dx + Z * c.dz, h = c.half || 1; if (l < h - .3 || l > h + 3 + c.v * 1.5) continue; const s = X * -c.dz + Z * c.dx, u = (q.dx * -c.dz + q.dz * c.dx) * 1.6, t = Math.min(3, (l - h) / Math.max(1.5, c.v)); if (Math.min(Math.abs(s), Math.abs(s + u * t)) < 1.75 || s * (s + u * t) < 0) { c.halt = 1; want = Math.min(want, Math.max(0, (l - h - 2.2) * .8)); } } return want; }
   train(t, dt, p, eye) {
     const L = t.path.length, k = P2; t.path.at(t.s, k); const dx = p.x - k.x, dz = p.z - k.z, f = dx * k.dx + dz * k.dz, s = Math.abs(dx * -k.dz + dz * k.dx); this.tram = Math.min(this.tram, Math.hypot(dx, dz)); let want = 9; if (f > 0 && f < 34 && s < 2.1) { want = 0; if (!t.rang) { t.rang = 5; this.ding = true; } } if (t.wait > 0) { t.wait -= dt; want = 0; } else if (Math.floor(t.s / 520) !== Math.floor((t.s - t.v * dt) / 520) && t.v > 5) t.wait = 9; t.rang = Math.max(0, (t.rang || 0) - dt); t.hc -= dt; t.v += Math.max(-4 * dt, Math.min(1.2 * dt, want - t.v)); t.s += t.v * dt; if (t.s > L - 6) t.s = 72; if (t.s < 72) t.s = 72; const fade = Math.min(1, (t.s - 70) / 14, (L - t.s) / 14); if (fade <= .02) return;
-      for (const [o, end, flip] of SET) { const u = t.path.at(Math.max(.1, t.s + o + 4), P), x0 = u.x, z0 = u.z, w = t.path.at(Math.max(0, t.s + o - 4), P3), yaw = Math.atan2(x0 - w.x, -(z0 - w.z)), away = Math.hypot((x0 + w.x) / 2 - eye.x, (z0 + w.z) / 2 - eye.z), m = (end ? this.mEnd : this.mMid)[away > 45 ? 1 : 0]; if (away > 900) continue; m.setColorAt(m.count, o > -1 ? LEAD : REAR); place(m.instanceMatrix.array, m.count++, (x0 + w.x) / 2, 0, (z0 + w.z) / 2, yaw + flip * Math.PI, 1, Math.max(.05, fade), 1); const X = p.x - (x0 + w.x) / 2, Z = p.z - (z0 + w.z) / 2, sx = Math.sin(yaw), sz = -Math.cos(yaw), al = X * sx + Z * sz, ac = X * -sz + Z * sx; if (Math.abs(al) < 4.9 && Math.abs(ac) < 1.7) { const pu = (1.7 - Math.abs(ac)) * (Math.sign(ac) || 1); p.x += -sz * pu; p.z += sx * pu; if (p.v > 2.5 && !(t.hc > 0)) { t.hc = 2; this.news.push({ k: 'crash', v: p.v, pan: 0, X: p.x, Z: p.z }); p.v *= .3; } p.v *= .9; } }
+      for (const [o, end, flip] of SET) { const u = t.path.at(Math.max(.1, t.s + o + 4), P), x0 = u.x, z0 = u.z, w = t.path.at(Math.max(0, t.s + o - 4), P3), yaw = Math.atan2(x0 - w.x, -(z0 - w.z)), away = Math.hypot((x0 + w.x) / 2 - eye.x, (z0 + w.z) / 2 - eye.z), m = (end ? this.mEnd : this.mMid)[away > 45 ? 1 : 0]; if (away > 900) continue;
+        // Outside the camera cone retain nearby cars for shadows and keep
+        // all tram movement, warnings and collision checks in the simulation.
+        if (this.fine<1 && (away>450 || this.unseen((x0+w.x)/2-eye.x,(z0+w.z)/2-eye.z,away,48))) continue; m.setColorAt(m.count, o > -1 ? LEAD : REAR); place(m.instanceMatrix.array, m.count++, (x0 + w.x) / 2, 0, (z0 + w.z) / 2, yaw + flip * Math.PI, 1, Math.max(.05, fade), 1); const X = p.x - (x0 + w.x) / 2, Z = p.z - (z0 + w.z) / 2, sx = Math.sin(yaw), sz = -Math.cos(yaw), al = X * sx + Z * sz, ac = X * -sz + Z * sx; if (Math.abs(al) < 4.9 && Math.abs(ac) < 1.7) { const pu = (1.7 - Math.abs(ac)) * (Math.sign(ac) || 1); p.x += -sz * pu; p.z += sx * pu; if (p.v > 2.5 && !(t.hc > 0)) { t.hc = 2; this.news.push({ k: 'crash', v: p.v, pan: 0, X: p.x, Z: p.z }); p.v *= .3; } p.v *= .9; } }
   }
   update(dt, p, coast, bell, eye) {
     this.wet = !!p.wet;
