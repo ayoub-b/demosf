@@ -1,4 +1,5 @@
 import { staffShops, errand, followExit } from './errands.js';
+import { contact } from './foley.js';
 import { obstructed } from './soundscape.js';
 import { signalSpeed, bendSpeed, crossingSpeed, pullAway } from './traffic.js';
 // Everything that moves on its own: traffic, trams, people, pigeons, gulls and the fountain.
@@ -178,13 +179,27 @@ export class Life {
   /** Where the camera looks: things behind it are not drawn, unless near enough to throw a shadow into the picture. */
   sees(yaw, half) { this.sx = Math.sin(yaw); this.sz = -Math.cos(yaw); this.sc = Math.cos(Math.min(3.1, half + .2)); }
   unseen(x, z, d, near) { return d > near && this.sc !== undefined && x * this.sx + z * this.sz < d * this.sc - 3; }
+  stride(q) {
+    const p=(this.cast[q.who] || this.cast[+!!q.f]).p;
+    return p.stride*q.size*(p.variant && q.face%2===1 ? p.variant.leg : 1);
+  }
   /** Draws one person; pose < 0 walks. */
-  show(q, eye, yaw, pose, y = 0) { const de = Math.hypot(q.X - eye.x, q.Z - eye.z), k = this.fine || 1; const w = this.cast[q.who] || this.cast[+!!q.f]; if (de < (this.room || .7) || de > 55 + 65 * k || this.unseen(q.X - eye.x, q.Z - eye.z, de, 13)) return; const covered = this.wet && q.umbrella && de<65;
+  show(q, eye, yaw, pose, y = 0) { const de = Math.hypot(q.X - eye.x, q.Z - eye.z), k = this.fine || 1; const w = this.cast[q.who] || this.cast[+!!q.f]; if(de<11 && pose!==9) {
+      const id=contact(q,pose);
+      if(id>=0) {
+        const key=id<8?'stepSound':'cupSound';
+        const prev=this[key];
+        if(!prev || de<prev.d || this.time.value-prev.at>.08)
+          this[key]={x:q.X,z:q.Z,d:de,id,at:this.time.value,size:q.size};
+      }
+    }
+    if (de < (this.room || .7) || de > 55 + 65 * k || this.unseen(q.X - eye.x, q.Z - eye.z, de, 13)) return; const covered = this.wet && q.umbrella && de<65;
     const sx=q.size*(q.build||1), sz=(q.size+sx)*.5;
     if (q.carry && de<30 && this.bags.count<this.bags.instanceMatrix.count) {
       const n=w.p.frames, f=pose<0 ? q.ph%1*n : n+pose;
       const a=Math.floor(f), b=pose<0 ? (a+1)%n : Math.ceil(f);
-      const hand = axis => (w.wrist[3*a+axis]*(1-f+a)+w.wrist[3*b+axis]*(f-a))*(axis===0?sx:axis===2?sz:q.size);
+      const wrist=w.alternate(q)?w.otherWrist:w.wrist;
+      const hand = axis => (wrist[3*a+axis]*(1-f+a)+wrist[3*b+axis]*(f-a))*(axis===0?sx:axis===2?sz:q.size);
       const x=hand(0)+.028*w.handSide, z=hand(2)-.018;
       place(this.bags.instanceMatrix.array,this.bags.count++,q.X+Math.cos(yaw)*x-Math.sin(yaw)*z,
         y+hand(1),q.Z+Math.sin(yaw)*x+Math.cos(yaw)*z,yaw,q.size);
@@ -274,7 +289,17 @@ export class Life {
         this.groupX += dx / Math.max(2, d);
         this.groupZ += dz / Math.max(2, d);
       } if (d < 1.5 && d > .01 && !q.sits && (!q.shop || q.visit)) { const k = (1.5 - d) * Math.min(1, dt * 9); q.ox += dx / d * k; q.oz += dz / d * k; } else if (d > 6) { q.ox *= 1 - dt; q.oz *= 1 - dt; } q.X = q.x + q.ox; q.Z = q.z + q.oz;
-      const w = this.react(q, p, dt, d, bell); let yaw = q.yaw, pose = q.sits ? 6 + Math.max(0, Math.min(1, (Math.sin(T * .37 + q.ph * 40) - .72) * 6)) : q.phone ? 8 : 3 + Math.max(0, Math.sin(T * .31 + q.ph * 20)) * (1 + .85 * Math.sin(T * 2.3 + q.ph * 9)); if (q.vendor && d < 8) {
+      const w=this.react(q,p,dt,d,bell);
+      let yaw=q.yaw;
+      // Vary the pause between sips and the length of a gesture. A listener
+      // puts down their drink before replying and a guard stays seated.
+      const clock=T*(.83+.33*q.wake)+q.ph*38;
+      const sip=q.sits && !q.guard && !(q.listener>0 || q.talking>0)
+        ? Math.max(0,Math.min(1,(Math.sin(clock*.34)-.82)*8)) : 0;
+      if(q.sits) q.drink=(q.drink||0)+Math.max(-dt*1.95,Math.min(dt*1.95,sip-(q.drink||0)));
+      let pose=q.sits ? 6+q.drink : q.phone ? 8 :
+        3+Math.max(0,Math.sin(clock*.36))*(1+.85*Math.sin(clock*2.15));
+      if (q.vendor && d < 8) {
         const target = Math.atan2(-dx, dz) - yaw;
         const turn = Math.atan2(Math.sin(target), Math.cos(target));
         yaw += Math.max(-1.15, Math.min(1.15, turn)) * Math.min(1, (8 - d) / 4);
@@ -290,14 +315,12 @@ export class Life {
       }
       if(q.listener>0) {
         q.listener-=dt;
-        if(q.sits) pose=6;
-        else if(!q.walking) pose=3.12+.09*Math.sin(T*2.7+q.ph*5);
+        if(!q.sits && !q.walking) pose=3.12+.09*Math.sin(T*2.7+q.ph*5);
       }
       if (q.talking > 0) {
         q.talking -= dt;
-        if(q.sits) pose=6;
-        else if(!q.walking) pose=3.85+.36*Math.sin(T*3.4+q.ph*6)+.64*(q.mouth?.()||0);
-        yaw += .06 * Math.sin(T * 5);
+        if(!q.sits && !q.walking) pose=3.64+.32*Math.sin(clock*3.4)+(.5+.51*q.wake)*(q.mouth?.()||0);
+        yaw += .046 * Math.sin(clock*4.1);
       }
       if (w >= 0) {
         pose=w;
@@ -313,7 +336,7 @@ export class Life {
     let near = null, D = 1e9; for (const q of f.team) { const d = Math.hypot(b.x + b.vx * .4 - q.X, b.z + b.vz * .4 - q.Z); q.d = d; if (d < D && f.last !== q) { D = d; near = q; } }
     for (const q of f.team) { const go = q === near, a = q.a * .785 + this.time.value * .05, tx = go ? b.x + b.vx * .25 : f.x + Math.cos(a) * 6 + (b.x - f.x) * .35, tz = go ? b.z + b.vz * .25 : f.z + Math.sin(a) * 6 + (b.z - f.z) * .35, dx = tx - q.X, dz = tz - q.Z, d = Math.hypot(dx, dz), v = go ? 3.9 : d > .8 ? 1.9 : 0; q.v += (v - q.v) * Math.min(1, dt * 5); if (d > .05) { q.X += dx / d * Math.min(d, q.v * dt); q.Z += dz / d * Math.min(d, q.v * dt); } const want = v ? Math.atan2(dx, -dz) : Math.atan2(b.x - q.X, -(b.z - q.Z)); q.yaw += Math.atan2(Math.sin(want - q.yaw), Math.cos(want - q.yaw)) * Math.min(1, dt * 7);
       if (go && Math.hypot(b.x - q.X, b.z - q.Z) < .75) { const m = f.team[(q.a + 2 + Math.floor(this.r() * 5)) % 8], x = m.X - b.x, z = m.Z - b.z, l = Math.hypot(x, z) || 1, s = 4.5 + l * .55; b.vx = x / l * s; b.vz = z / l * s; b.vy = 1 + this.r() * 3; f.last = q; this.kicked(b, p); }
-      q.ph += q.v * dt / ((this.cast[q.who] || this.cast[0]).p.stride * q.size * 1.15); this.show(q, eye, q.yaw, q.v > .3 ? -1 : 3); }
+      q.ph += q.v * dt / (this.stride(q)*1.15); this.show(q, eye, q.yaw, q.v > .3 ? -1 : 3); }
     this.ball.position.set(b.x, b.h, b.z); this.ball.rotation.x -= Math.hypot(b.vx, b.vz) * dt * 4;
   }
   kicked(b, p) { const x = b.x - p.x, z = b.z - p.z, d = Math.hypot(x, z); if (d < 60) this.news.push({ k: 'kick', pan: (x * Math.cos(p.yaw) + z * Math.sin(p.yaw)) / Math.max(3, d), far: d / 70 }); }
@@ -439,23 +462,71 @@ export class Life {
         }
       }
     }
-    const hold = q.wait > 0; if (w < 0 && !hold) { const v = over ? Math.max(1.55, q.pace * 1.15) : q.pace * pace; q.s += v * dt; if (q.s >= q.len) { const s = q.s - q.len; W.next(q, () => this.r()); q.s = s; } q.ph += v * dt / ((this.cast[q.who] || this.cast[0]).p.stride * q.size); if (over) this.over.push(q); }
-    if ((hold || (!over && pace < .1)) && w < 0) pose = 3;
+    const hold=q.wait>0, moving=w<0 && !hold;
+    const advance=moving ? (over?Math.max(1.55,q.pace*1.15):q.pace*pace)*dt : 0;
+    if(moving) {
+      q.s+=advance;
+      if(q.s>=q.len) {
+        const s=q.s-q.len;
+        W.next(q,()=>this.r());
+        q.s=s;
+      }
+      if(over) this.over.push(q);
+    }
     // Scan both lanes before crossing. Yield early to the path of a moving bike.
     const ahead = dx * fx + dz * fz, lateral = -dx * fz + dz * fx;
     const pass = !over && p.v > 2 && ahead > 0 && ahead < p.v * 1.35 && Math.abs(lateral) < 1.55;
     const room=!over && q.notice>0 && q.notice<1.63 && d<11 && Math.abs(lateral)<2.1;
-    let yieldSide = room ? q.makeRoom*.70*Math.min(1,q.notice*3) : pass ? (lateral < 0 ? -1 : 1) * (fx * q.dx + fz * q.dz) * .46 : 0;
-    if(room && Math.abs(yieldSide)>.1) {
-      // Check the projected step against walls and fixed street furniture.
-      const offset=q.keep+yieldSide, along=Math.min(q.len,q.s+.26);
-      const x=g[q.from*2]+q.dx*along-q.dz*offset;
-      const z=g[q.from*2+1]+q.dz*along+q.dx*offset;
-      if(this.city.clearance(x,z,.34)<.32) yieldSide=0;
+    const yieldSide = room ? q.makeRoom*.70*Math.min(1,q.notice*3) : pass ? (lateral < 0 ? -1 : 1) * (fx * q.dx + fz * q.dz) * .46 : 0;
+    // Take a shorter step if a full one would hit a wall or a stall.
+    let desired=yieldSide+Math.max(-.4,Math.min(.4,stepAside));
+    if(!over && d<12 && Math.abs(desired)>.05) {
+      const along=Math.min(q.len,q.s+.26);
+      const x=g[q.from*2]+q.dx*along-q.dz*q.keep;
+      const z=g[q.from*2+1]+q.dz*along+q.dx*q.keep;
+      while(Math.abs(desired)>.05 &&
+            this.city.clearance(x-q.dz*desired,z+q.dx*desired,.34)<.32)
+        desired*=.5;
+      if(Math.abs(desired)<=.05) desired=0;
     }
-    q.avoid = (q.avoid || 0) + (yieldSide + Math.max(-.4, Math.min(.4, stepAside)) - (q.avoid || 0)) * Math.min(1, dt * 5);
-    { const k = 1 - Math.exp(-dt * 4), s = Math.min(q.s, q.len), o = over && !hold ? q.keep * 2.2 : q.keep + q.avoid; q.X += (g[q.from * 2] + q.dx * s - q.dz * o - q.X) * k; q.Z += (g[q.from * 2 + 1] + q.dz * s + q.dx * o - q.Z) * k; let t = Math.atan2(q.dx, -q.dz) - q.yaw + (hold ? .85 * Math.sin(q.wait * 3.6) : 0); t = Math.atan2(Math.sin(t), Math.cos(t)); q.yaw += t * (1 - Math.exp(-dt * 5)); }
-    if (d < 1.6 && d > .01) { const k = (1.6 - d) * dt * 8; q.X += dx / d * k; q.Z += dz / d * k; } this.show(q, eye, w < 0 ? q.yaw : Math.atan2(-dx, dz), pose, q.hop ? Math.sin(q.hop / .45 * Math.PI) * .16 : 0);
+    // Change lateral direction over the next planted step.
+    const contactPhase=Math.abs(Math.sin((q.ph-.16)*Math.PI*2));
+    q.avoid ??= 0;
+    q.avoid+=(desired-q.avoid)*Math.min(1,dt*(3.25+contactPhase*2.8));
+    const k=1-Math.exp(-dt*4), s=Math.min(q.s,q.len);
+    const offset=over && !hold ? q.keep*2.2 : q.keep+q.avoid;
+    const mx=(g[q.from*2]+q.dx*s-q.dz*offset-q.X)*k;
+    const mz=(g[q.from*2+1]+q.dz*s+q.dx*offset-q.Z)*k;
+    let stepX=mx, stepZ=mz;
+    if(d<1.6 && d>.01 && moving) {
+      // Limit the emergency step to a walking pace. Keep forward motion
+      // along the pavement when the extra sideways movement is blocked.
+      const push=Math.min(1.3,(1.6-d)*8)*dt/d;
+      if(this.city.clearance(q.X+mx+dx*push,q.Z+mz+dz*push,.34)>=.32) {
+        stepX+=dx*push;
+        stepZ+=dz*push;
+      }
+    }
+    if(!over && d<12 && Math.abs(q.avoid)>.001 &&
+        this.city.clearance(q.X+stepX,q.Z+stepZ,.34)<.32) {
+      const along=q.dx*mx+q.dz*mz;
+      stepX=q.dx*along;
+      stepZ=q.dz*along;
+      q.avoid=0;
+    }
+    q.X+=stepX;
+    q.Z+=stepZ;
+    const across=moving && !over ? q.dx*stepZ-q.dz*stepX : 0;
+    const forward=q.dx*stepX+q.dz*stepZ;
+    const distance=Math.hypot(stepX,stepZ);
+    if(w<0 && distance>dt*.12) {
+      q.ph+=distance/this.stride(q);
+      pose=-1;
+    } else if(w<0) pose=3;
+    const angle=Math.max(-.69,Math.min(.69,Math.atan2(across,Math.max(forward,.001))));
+    const turn=Math.atan2(q.dx,-q.dz)-q.yaw+angle+(hold?.85*Math.sin(q.wait*3.6):0);
+    q.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-dt*7));
+    this.show(q,eye,w<0?q.yaw:Math.atan2(-dx,dz),pose,q.hop?Math.sin(q.hop/.45*Math.PI)*.16:0);
   }
   /** What kind of street a piece of pavement belongs to. */
   kind(i) { const W = this.city.walks, K = this.kinds ||= new Uint8Array(W.over.length).fill(9); if (K[i] === 9) { const a = W.a[i] * 2, b = W.b[i] * 2, s = this.city.nearestStreet((W.pts[a] + W.pts[b]) / 2, (W.pts[a + 1] + W.pts[b + 1]) / 2, () => true, 40); K[i] = s ? s.edge.mood : 1; } return K[i]; }
@@ -532,6 +603,9 @@ export class Life {
     this.listenerYaw = yaw;
     const rx = Math.cos(yaw), rz = Math.sin(yaw), H = this.heard ||= { cars: [], tram: { d: 999, pan: 0, v: 0 }, crowd: 0 }, n = H.cars; n.length = 0;
     for (const c of [...this.cars, ...this.mopeds]) { if (c.off || c.X === undefined) continue; const x = c.X - p.x, z = c.Z - p.z, d = Math.hypot(x, z); if (d < 48) { const h = c.ear ||= {}; h.kind = c.model || 'scooter'; h.d = d; h.pan = (x * rx + z * rz) / Math.max(4, d); h.v = c.v; h.close = -(x * (c.dx * c.v - Math.sin(p.yaw) * p.v) + z * (c.dz * c.v + Math.cos(p.yaw) * p.v)) / Math.max(1, d); h.x = x; h.z = z; n.push(h); } } n.sort((a, b) => a.d - b.d); H.tram.d = 999; for (const t of this.trams) { t.path.at(t.s, P2); const x = P2.x - p.x, z = P2.z - p.z, d = Math.hypot(x, z); if (d < H.tram.d) { H.tram.d = d; H.tram.pan = (x * rx + z * rz) / Math.max(4, d); H.tram.v = t.v; } }
+    H.step=this.stepSound && this.time.value-this.stepSound.at<.15 ? this.stepSound : null;
+    H.cup=this.cupSound && this.time.value-this.cupSound.at<.15 ? this.cupSound : null;
+    this.stepSound=this.cupSound=null;
     let k = this.around || 0, side = (this.groupX || 0) * rx + (this.groupZ || 0) * rz;
     for (const q of this.people) if (!q.off) {
       const x = q.X - p.x, z = q.Z - p.z, d = Math.hypot(x, z);

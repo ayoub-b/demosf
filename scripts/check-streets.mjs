@@ -154,3 +154,22 @@ street.c.currentTime=cafe.next+.01;
 cafe.update(scene);
 assert.ok(captions[1]===near[1]);
 console.log('Lip shaping, two simultaneous street conversations, speaker positions and captions passed');
+
+import {contact} from '../src/foley.js';
+for(const fps of [20,30,60,120]) {
+  const walker={ph:0}, sounds=[];
+  for(let i=0;i<fps*4;i++) {
+    walker.ph=i/fps;
+    const id=contact(walker,-1);
+    if(id>=0)sounds.push(id);
+  }
+  assert.deepEqual(sounds,[0,1,2,3,4,5,6,7]);
+  contact(walker,3);
+  walker.ph=12;
+  assert.equal(contact(walker,-1),-1);
+}
+const drinker={sits:true};
+assert.equal(contact(drinker,7),-1);
+assert.ok(contact(drinker,6.35)>=8);
+assert.equal(contact(drinker,6.32),-1);
+console.log('Eight heel contacts at 20–120 Hz, no footstep on spawn and one cup set-down passed');

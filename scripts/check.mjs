@@ -32,11 +32,12 @@ const jobs = {
       for(let i=0;i<8;i++){
         const a=people[i], cast=new Crowd(a,1);
         const j=a.bones.indexOf('head'), k=(a.bones.length*(a.frames+3)+j)*12;
-        const h=a.joints[j].reduce((v,x,i)=>v+x*a.anim[k+4+i],a.anim[k+7]);
         const {men,women}=await import('./src/faces.js');
         bytes+=a.wear.tex.image.data.byteLength;
         for(let row=0;row<7;row++){
           const face=row===0?0:[0,18,0,6,12,12,6,18][i]+row;
+          const anim=face%2 && a.variant ? a.variant.anim : a.anim;
+          const h=a.joints[j].reduce((v,x,i)=>v+x*anim[k+4+i],anim[k+7]);
           const build=face?([1,2,4,6].includes(i)?women:men)[face-1][6]:1;
           const mat=new T.Matrix4().makeRotationY(Math.PI+((i+row)%3-1)*.21);
           mat.scale(new T.Vector3(build,1,(1+build)/2));
@@ -699,7 +700,7 @@ const jobs = {
       chat.update(play);
       return { dialogue, leftScene: replies.length===4 && !chat.scene, dry, rain, valid, stable, wall, bytes: s.pcmBytes, released: !s.traffic.size, count: Object.keys(s.buffers).length, left: energy(0), right: energy(1) };
     });
-    ok('all sound files decode and voice cues match captions', r.count === 19 && r.dry === 18 && r.rain > 12 && r.valid, JSON.stringify(r));
+    ok('all sound files decode and voice cues match captions', r.count === 21 && r.dry === 20 && r.rain > 12 && r.valid, JSON.stringify(r));
     ok('two neighbours trade lines, honour cooldown and stop when out of earshot', r.dialogue && r.leftScene);
     ok('decoded street audio stays under 45 MiB', r.bytes > 0 && r.bytes < 45 * 1048576);
     ok('vehicle audio follows identity and releases distant sources', r.stable && r.released);
@@ -746,38 +747,174 @@ const views = { hall: [-1150, -1330, -.25, 16], tower: [-1150, -1375, -.7, 10], 
 const view = async names => { const p = await page(); await p.click('[data-mode=ride]'); for (const n of names) { const [x, z, yaw, h] = views[n]; await p.evaluate(([x, z, yaw, h, third, street]) => { ride.act.set('cam', third ? 'third' : 'first'); ride.set.flow = false; ride.act.hour(h); const b = ride.G.bike; Object.assign(b, { x, z, yaw, v: 0, steer: 0 }); const s = ride.G.city.nearestStreet(x, z, e => e.kind <= 5 && e.w > 3); if ((street || ride.G.city.clearance(x, z, 1.5) < 1.5) && s) { b.x = s.x; b.z = s.z; if (street) { const q = s.edge.path.at(s.s), k = q.dx * Math.sin(yaw) - q.dz * Math.cos(yaw) < 0 ? -1 : 1; b.yaw = Math.atan2(q.dx * k, -q.dz * k); b.x -= q.dz * k * s.edge.w * .28; b.z += q.dx * k * s.edge.w * .28; } } for (let i = 0; i < 50; i++) ride.step(1 / 30, i * 33); }, [x, z, yaw, h, n === 'third', ['boulevard', 'medina', 'night', 'third', 'twins'].includes(n)]); await p.evaluate(() => { document.getElementById('toast').style.display = 'none'; }); await shot(p, 'v-' + n); if (process.env.COUNT) console.log(n, await p.evaluate(() => { const l = {}; ride.G.scene.traverseVisible(o => { if (!o.isMesh || !o.geometry.attributes.position) return; const t = (o.geometry.index?.count || o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1), k = (o.parent?.parent ? 'group' : 'top') + '/' + (o.isInstancedMesh ? 'inst' : 'mesh') + (o.castShadow ? '+shadow' : ''); l[k] = (l[k] || 0) + t | 0; }); return JSON.stringify([ride.info().calls, ride.info().triangles, l]); })); } };
 // Follow the ribbon through both gates using only virtual gamepad inputs.
 // Live traffic can block the way. Report position and progress on a failed attempt.
+// Side-by-side pairs share one instanced draw. The same stride phase
+// makes the arm swing, shoulder posture and leg proportions comparable.
+if(only.includes('rigs')) jobs.rigs=async()=>{
+  const {writeFile}=await import('node:fs/promises');
+  const p=await browser.newPage();
+  await p.route('**/src/main.js',r=>r.fulfill({contentType:'text/javascript',body:''}));
+  p.on('console',m=>{if(m.type()==='error')ok('no rig errors',false,m.text().slice(-800))});
+  await p.goto(url);
+  const stats=await p.evaluate(async()=>{
+    const T=await import('three'),{Crowd,loadPerson}=await import('./src/people.js');
+    const names=['karim','khadija','nadia','youssef','salma','hassan','imane','driss'];
+    const bodies=await Promise.all(names.map(loadPerson));
+    const r=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+    r.setSize(1440,960);
+    const scenes=[],cam=new T.OrthographicCamera(-3.2,3.2,2.04,-.093,.01,9);
+    cam.position.z=4;
+    r.setScissorTest(true);
+    for(let i=0;i<2;i++){
+      const scene=new T.Scene(),sun=new T.DirectionalLight(0xfff6df,2.35);
+      sun.position.set(-2,3,4);
+      scene.add(sun,new T.HemisphereLight(0xfffaff,0xffddbe,1.56));
+      scenes.push(scene);
+    }
+    const palette=['#465c57','#ac6841','#346a88','#744054','#bb8e39','#465669','#537a70','#87382a'];
+    const cast=bodies.map((body,i)=>{
+      const crowd=new Crowd(body,2);
+      scenes[i>>2].add(crowd.meshes[0]);
+      return crowd;
+    });
+    let calls=0;
+    window.gaits=t=>{
+      for(let i=0;i<8;i++){
+        const crowd=cast[i];
+        crowd.begin();
+        for(let j=0;j<2;j++){
+          const mat=new T.Matrix4().makeRotationY(Math.PI-.44);
+          mat.setPosition((i%4-1.5)*1.6+(j-.5)*.735,0,0);
+          const actor={who:i,face:j?3:2,size:1};
+          crowd.add(0,mat,(.12*i+t)%1,0,new T.Color(palette[i]),0,false,actor,t);
+        }
+        crowd.end();
+        if(crowd.meshes[0].userData.w.getW(1)!==84)throw Error('Missing retargeted pose bank');
+      }
+      calls=0;
+      scenes.forEach((s,i)=>{
+        r.setViewport(0,(1-i)*480,1440,480);r.setScissor(0,(1-i)*480,1440,480);
+        r.setClearColor(i?0xe1ddd4:0xf3ede1);
+        r.render(s,cam);calls+=r.info.render.calls;
+      });
+      return r.domElement.toDataURL('image/png').split(',')[1];
+    };
+    window.gaits(.05);
+    return {calls,alternates:cast.filter(q=>q.rigOffset>0).length,
+      trajectories:cast.every(q=>q.otherWrist.some((x,i)=>Math.abs(x-q.wrist[i])>.035))};
+  });
+  ok('16 bodies, eight draws and separate wrist paths',stats.calls===8 && stats.alternates===8 && stats.trajectories,JSON.stringify(stats));
+  if(out) for(let i=0;i<(process.env.GAITS?32:1);i++){
+    const image=await p.evaluate(t=>window.gaits(t),i/32);
+    await writeFile(out+'/rigs'+i+'.png',Buffer.from(image,'base64'));
+  }
+  await p.close();
+};
+// Render a reproducible street scenario through the actual Web Audio nodes.
+// An explicit job because the PCM export needs a destination directory.
+if(only.includes('soundcheck')) jobs.soundcheck=async()=>{
+  const {writeFile}=await import('node:fs/promises');
+  const p=await browser.newPage();
+  await p.goto(url+'src/audio.js');
+  const report=await p.evaluate(async()=>{
+    const {Audio}=await import('./audio.js'), {takes}=await import('./conversations.js');
+    const rate=32000,c=new OfflineAudioContext(2,rate*12,rate), audio=new Audio();
+    audio.build(c);
+    const s=audio.street;
+    await s.ready;
+    const taxi={kind:'taxi',v:9}, rider={x:0,z:0}, table=[{X:1,Z:-2},{X:2,Z:.4}];
+    const w={dt:.05,rider,yaw:0,ground:'asphalt',cars:[taxi],crowd:.35};
+    let sent=0,steps=0,glasses=0,clicks=0;
+    const play=s.play.bind(s);
+    s.play=(name,at,...args)=>{
+      if(name==='foley') {
+        if(at>=5.6) clicks++;
+        else if(at>=3.36) glasses++;
+        else steps++;
+      }
+      play(name,at,...args);
+    };
+    const update=i=>{
+      const t=i*.05;
+      w.v=t<2?5:Math.max(0,5-(t-2)*2.5);
+      w.pedal=t<1;
+      w.brake=t>=2 && t<4.2 ? .72:0;
+      rider.z=t<2?15-5*t:Math.max(0,4-t)**2*1.25;
+      taxi.x=-3;taxi.z=24-t*9;taxi.d=Math.hypot(taxi.x,taxi.z);taxi.pan=-3/taxi.d;taxi.close=-9*taxi.z/taxi.d;
+      w.step=i%9===1?{id:Math.floor(i/9)%8,x:-1.3,z:8-t*1.35,size:1}:null;
+      w.cup=i===84 || i===161 ? {id:i===84?8:11,x:2,z:0}:null;
+      if([97,132,161].includes(i)){
+        const [at,duration]=takes[8+sent];
+        s.utter('neighbours',at,duration,table[sent%2],.55,.09);
+        sent++;
+      }
+      s.update(w,.38,0,1);
+    };
+    update(0);
+    const suspends=[];
+    for(let i=1;i<240;i++) suspends.push(c.suspend(i*.05).then(()=>{update(i);return c.resume()}));
+    const buffer=await c.startRendering();
+    await Promise.all(suspends);
+    const l=buffer.getChannelData(0),r=buffer.getChannelData(1);
+    let peak=0,energy=0;
+    const pcm=new Int16Array(l.length*2);
+    for(let i=0;i<l.length;i++){
+      peak=Math.max(peak,Math.abs(l[i]),Math.abs(r[i]));
+      energy+=l[i]**2+r[i]**2;
+      pcm[i*2]=l[i]*32767;pcm[i*2+1]=r[i]*32767;
+    }
+    const raw=new Uint8Array(pcm.buffer);
+    let bytes='';
+    for(let i=0;i<raw.length;i+=32768)bytes+=String.fromCharCode(...raw.subarray(i,i+32768));
+    window.pcm=btoa(bytes);
+    return {peak,energy,clicks,glasses,steps,sent};
+  });
+  ok('braking, crossing steps and tea with live spatial mix',report.peak<1 && report.energy>2 && report.steps>5 && report.clicks===1 && report.glasses===2 && report.sent===3,JSON.stringify(report));
+  if(out) await writeFile(out+'/street.pcm',Buffer.from(await p.evaluate(()=>window.pcm),'base64'));
+  await p.close();
+};
 if(only.includes('passing')) jobs.passing=async()=>{
   const p=await browser.newPage();
   await p.route('**/src/main.js',r=>r.fulfill({contentType:'text/javascript',body:''}));
   await p.goto(url);
   const runs=await p.evaluate(async()=>{
     const {Life}=await import('./src/life.js');
-    return [30,60].flatMap(hz=>[-1,1].map(side=>{
-      const bike={x:0,z:0,yaw:0,v:5};
+    return [30,60].flatMap(hz=>[-1,1].flatMap(side=>[false,true].flatMap(wall=>[true,false].map(ring=>{
+      const bike={x:wall?-.65*side:0,z:0,yaw:0,v:5};
       const walker={X:side*.25,Z:-5,dx:0,dz:-1,yaw:0,link:0,from:0,s:0,len:55,
-        pace:1.24,ph:.21,size:1,who:0,keep:side*.25,paid:true};
+        pace:1.24,ph:.21,size:1,who:0,look:0,gaze:0,keep:side*.25,paid:true};
       const life=Object.assign(Object.create(Life.prototype),{
         time:{value:0},people:[walker],cell:new Map(),footways:new Map(),news:[],
-        city:{roof:()=>0,clearance:()=>.34,walks:{over:[false],pts:[0,-5]}},cast:[{p:{stride:1.3}}],show(){}
+        city:{roof:()=>0,clearance:x=>wall?.85-side*x:.34,walks:{over:[false],pts:[0,-5]}},cast:[{p:{stride:1.3}}],show(){}
       });
-      life.ring(bike);
-      let closest=10, glance=0, stepped=0, jumped=false, eyesFirst=false;
+      if(ring) life.ring(bike);
+      let extent=0, walked=0;
+      let closest=10, glance=0, stepped=0, jumped=false, eyesFirst=false, turn=0;
       for(let i=0;i<4*hz;i++) {
         life.time.value=i/hz;
-        life.walk(walker,1/hz,bike,bike,i===0,false,0,-1);
-        closest=Math.min(closest,Math.hypot(walker.X,walker.Z-bike.z));
+        const x=walker.X,z=walker.Z;
+        life.walk(walker,1/hz,bike,bike,ring && i===0,false,0,-1);
+        extent=Math.max(extent,side*walker.X);
+        const ds=Math.hypot(walker.X-x,walker.Z-z);
+        if(ds>.12/hz) walked+=ds;
+        closest=Math.min(closest,Math.hypot(walker.X-bike.x,walker.Z-bike.z));
         eyesFirst ||= Math.abs(walker.gaze)>3 && Math.abs(walker.look)<.35;
         if(i/hz<1) stepped=Math.max(stepped,side*walker.X);
+        turn=Math.max(turn,side*walker.yaw);
         glance=Math.max(glance,Math.abs(walker.look));
         jumped ||= walker.hop>0;
         bike.z-=bike.v/hz;
       }
-      return {hz,side,closest,stepped,glance,jumped,eyesFirst,resumed:Math.abs(walker.X-side*.25)<.04 &&
+      return {hz,side,ring,wall,extent,drift:Math.abs((walker.ph-.21)*1.3-walked),closest,stepped,glance,jumped,eyesFirst,turn,resumed:Math.abs(walker.yaw)<.04 &&Math.abs(walker.X-side*.25)<.04 &&
         Math.abs(walker.look)<.02 && walker.s>4.8 && walker.Z>bike.z};
-    }));
+    }))));
   });
-  ok('moving rider passes on either side at 30 and 60 Hz',runs.every(t=>
-    t.closest>.85 && t.stepped>.68 && t.glance>.4 && t.eyesFirst && !t.jumped && t.resumed),JSON.stringify(runs));
+  ok('moving rider passes on either side at 30 and 60 Hz',runs.filter(t=>!t.wall && t.ring).every(t=>
+    t.closest>.85 && t.stepped>.68 && t.glance>.4 && t.turn>.25 && t.eyesFirst && !t.jumped && t.resumed),JSON.stringify(runs.filter(t=>!t.wall && t.ring)));
+  ok('wall clearance and walk distance during narrow passes',runs.every(t=>t.drift<1e-6 &&
+    (!t.wall || t.extent<=.53001 && t.extent>.35 && t.closest>.85 && t.resumed && !t.jumped)),
+    JSON.stringify(runs.filter(t=>t.wall && t.ring)));
+  ok('unannounced passes clear the walker without a false bell response',runs.filter(t=>!t.ring).every(t=>
+    t.closest>.85 && t.glance===0 && t.extent>.35 && !t.jumped && t.resumed),JSON.stringify(runs.filter(t=>!t.ring)));
   await p.close();
 };
 // Close-up animation review using the same rig, expression shader and first
@@ -809,7 +946,8 @@ if (only.includes('dialogue')) jobs.dialogue=async()=>{
     const people=await Promise.all(['nadia','imane'].map(loadPerson));
     const actors=people.map((p,i)=>{
       const cast=new Crowd(p,1), id=p.bones.indexOf('head'), k=(p.bones.length*(p.frames+6)+id)*12;
-      const at=[0,1,2].map(n=>p.joints[id].reduce((v,x,j)=>v+x*p.anim[k+4*n+j],p.anim[k+4*n+3]));
+      const anim=i?p.anim:p.variant.anim;
+      const at=[0,1,2].map(n=>p.joints[id].reduce((v,x,j)=>v+x*anim[k+4*n+j],anim[k+4*n+3]));
       const sign=i?1:-1;
       const matrix=new T.Matrix4().makeTranslation(.207*sign,-.023,0)
         .multiply(new T.Matrix4().makeRotationY(Math.PI-.70*sign))

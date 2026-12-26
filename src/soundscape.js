@@ -1,6 +1,6 @@
 import { voices } from './voices.js';
 
-const fades = { showers: 1.6, bus: .5, rail: .52, chain: .24, avenue: 2, terrace: 1.4, surf: 2, motor: .32, scooter: .24, hub: .16, tread: .4 };
+const fades = { braking: .17, showers: 1.6, bus: .5, rail: .52, chain: .24, avenue: 2, terrace: 1.4, surf: 2, motor: .32, scooter: .24, hub: .16, tread: .4 };
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
 // Derive jaw aperture and a separate rounded-to-wide lip control from each
@@ -83,18 +83,18 @@ export class Soundscape {
     if (this.ready) return this.ready;
     this.pcmBytes = 0;
     const queue = ['chain', 'tread', 'hub', 'avenue', 'motor', 'voices', 'scooter', 'horns',
-      'bus', 'rail', 'terrace', 'surf', 'brass', 'birds', 'gulls', 'valve', 'neighbours', 'shops'];
+      'bus', 'rail', 'terrace', 'surf', 'brass', 'birds', 'gulls', 'valve', 'neighbours', 'shops', 'foley', 'braking'];
     // Keep stereo ambience at its native rate. Speech doesn't need a 48/96 kHz device buffer.
     const decoder = rate => {
       try { return new OfflineAudioContext(1, 1, rate); } catch { return this.c; }
     };
-    const street = decoder(32000), speech = decoder(18000), dialogue = decoder(16000);
+    const street = decoder(32000), speech = decoder(18000), dialogue = decoder(16000), effects = decoder(24000);
     const loadOne = async name => {
       try {
         const response = await fetch(new URL('../assets/audio/' + name + '.mp3', import.meta.url));
         if (!response.ok) throw Error(response.status);
         const bytes = await response.arrayBuffer();
-        const buffer = await (name === 'voices' ? speech : (name === 'neighbours' || name === 'shops') ? dialogue : street).decodeAudioData(bytes);
+        const buffer = await (name==='foley' || name==='braking' ? effects : name === 'voices' ? speech : (name === 'neighbours' || name === 'shops') ? dialogue : street).decodeAudioData(bytes);
         this.pcmBytes += buffer.numberOfChannels * buffer.length * 4;
         if (fades[name]) this.ends[name] = splice(buffer, fades[name]);
         this.buffers[name] = buffer;
@@ -200,11 +200,39 @@ export class Soundscape {
     this.play(name, start, duration, 1, pan, far, 1, voice);
   }
 
+  contact(event,city,rider,yaw) {
+    if(!this.buffers.foley || !this.audio.on || !rider) return;
+    const dx=event.x-rider.x,dz=event.z-rider.z,d=Math.hypot(dx,dz);
+    const cup=event.id>=8, now=this.c.currentTime;
+    if(d>=11 || now<(cup?this.nextCup:this.nextStep) || obstructed(city,rider,dx,dz)) return;
+    if(cup) this.nextCup=now+.65;
+    else this.nextStep=now+.105;
+    const pan=(dx*Math.cos(yaw)+dz*Math.sin(yaw))/Math.max(1.3,d);
+    const gain=(cup?.27:.46)*(1-d/11)/(1+d*.33);
+    const rate=clamp(1/(event.size||1)+.06*Math.sin(event.id*4.8),.84,1.14);
+    this.play('foley',cup?3.36+(event.id-8)*.56:event.id*.42,cup?.56:.42,gain,pan,d/15,rate);
+  }
+
   update(w, calm, sea, day) {
     const now = this.c.currentTime, speed = Math.abs(w.v), moving = Math.min(1, speed / 6);
     const set = (p, value, time = .09) => p.setTargetAtTime(value, now, time);
     const { avenue, terrace, surf, tread, hub, rail, chain } = this.beds;
     const { city, rider, yaw = rider?.yaw ?? 0 } = w;
+    if(w.step) this.contact(w.step,city,rider,yaw);
+    if(w.cup) this.contact(w.cup,city,rider,yaw);
+    const rim=this.beds.braking;
+    if(rim) {
+      const pressure=clamp(w.brake||0,0,1);
+      const load=Math.sqrt(pressure)*Math.min(1,speed/3.5);
+      set(rim.gain,load*(rider?.wet?.19:.115),.052);
+      set(rim.rate,.63+Math.min(.75,speed*.066),.1);
+      set(rim.cutoff,1800+load*6700);
+      if(pressure>.34 && !this.squeezed && this.buffers.foley && this.audio.on) {
+        this.play('foley',5.6,.28,.21,.08,0,.98);
+        this.squeezed=true;
+      }
+      if(pressure<.12) this.squeezed=false;
+    }
     if (rider?.wet && this.audio.on) this.loadRain?.();
     const rain = this.beds.showers;
     if (rain) {

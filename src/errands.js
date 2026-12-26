@@ -35,7 +35,7 @@ export function followExit(q,life,p,dt,fx,fz) {
   if(crossing) life.over.push(q);
   const a=Math.min(d,(crossing?1.62:q.pace)*dt);
   q.X+=a*q.dx; q.Z+=a*q.dz;
-  q.ph+=a/(q.size*1.38);
+  q.ph+=a/(life.stride?.(q) || q.size*1.38);
   if (a>=d && ++q.leg*2>=q.points.length) {
     q.points=null;
     life.city.walks.aim(q);
@@ -185,6 +185,6 @@ export function errand(q,hour,T,dt,life) {
   const d = yaw-q.yaw;
   q.yaw += Math.atan2(Math.sin(d),Math.cos(d))*(1-Math.exp(-dt*7));
   q.walking = distance>.001;
-  if (q.walking) q.ph += distance/(1.38*q.size);
+  if (q.walking) q.ph += distance/(life?.stride?.(q) || 1.38*q.size);
   q.x=x; q.z=z;
 }

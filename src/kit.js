@@ -107,19 +107,31 @@ const packs = new WeakMap(), SQ = Float32Array.from({ length: 256 }, (_, i) => (
 // Leave gaps open around corners and never use this for the skyline.
 const rays=128, tau=2*Math.PI;
 const wall=new Uint8Array(rays), behind=new Uint8Array(rays);
-let prevX=Infinity, prevZ=Infinity, useWalls=false;
+const rayX=Float32Array.from(wall,(_,i)=>Math.cos(i*tau/rays));
+const rayZ=Float32Array.from(wall,(_,i)=>Math.sin(i*tau/rays));
+let prevX=Infinity, prevZ=Infinity, useWalls=false, rayCursor=rays;
 export function streetHorizon(city,x,z,enabled) {
   useWalls=enabled;
-  if(!enabled || (x-prevX)**2+(z-prevZ)**2<9) return;
-  prevX=x; prevZ=z;
-  for(let i=0;i<rays;i++){
-    const dx=Math.cos(i*tau/rays), dz=Math.sin(i*tau/rays);
-    wall[i]=255;
-    for(let d=9;d<85;d+=4) if(city.roof(x+dx*d,z+dz*d)>=12) {
-      wall[i]=d;
+  if(!enabled)return;
+  // Keep the last complete horizon until all four sectors are ready.
+  // Never reuse it across a teleport or scenery runs at another site.
+  const travel=(x-prevX)**2+(z-prevZ)**2;
+  const jumped=travel>16**2;
+  if(jumped || rayCursor===rays) {
+    if(travel<9)return;
+    prevX=x; prevZ=z;
+    rayCursor=0;
+  }
+  const end=jumped ? rays : rayCursor+32;
+  for(;rayCursor<end;rayCursor++){
+    const dx=rayX[rayCursor], dz=rayZ[rayCursor];
+    wall[rayCursor]=255;
+    for(let d=9;d<85;d+=4) if(city.roof(prevX+dx*d,prevZ+dz*d)>=12) {
+      wall[rayCursor]=d;
       break;
     }
   }
+  if(rayCursor!==rays)return;
   for(let i=0;i<rays;i++) {
     let edge=0;
     for(let j=-4;j<=4;j++) edge=Math.max(edge,wall[(i+j)&127]);

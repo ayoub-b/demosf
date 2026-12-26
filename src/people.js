@@ -29,16 +29,31 @@ async function portraitMap(group) {
   t.needsUpdate=true
   return t
 }
+// Blender bakes additional skeletons against the same weighted vertices.
+// Read the compact animation bank once. Keep the primary bodies usable
+// independently if an older deployment or a low-memory device lacks it.
+let strideBank
+async function variations() {
+  const r=await grab(at('strides.bin'),1)
+  const buf=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+  const n=new DataView(buf).getUint32(0,true)
+  const header=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,n)))
+  return name=>{
+    const [offset,length,leg]=header[name]
+    return {leg,anim:Float32Array.from(new Int16Array(buf,4+n+offset,length),x=>x/8192)}
+  }
+}
 async function body(name) {
   if(name!=='rider' && typeof DecompressionStream!=='undefined') {
     try {
       const group=female.has(name)?'women':'men'
-      const [r,atlas,extras]=await Promise.all([grab(at(name+'.bin'),1),portraits.base ||= portraitMap('portraits'),
-        portraits[group] ||= portraitMap(group).catch(()=>null)])
+      const [r,atlas,extras,bank]=await Promise.all([grab(at(name+'.bin'),1),portraits.base ||= portraitMap('portraits'),
+        portraits[group] ||= portraitMap(group).catch(()=>null),
+        THRIFT>1 ? null : strideBank ||= variations().catch(()=>null)])
       const buf=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
       const [mesh,face,cloth]=new Uint32Array(buf,0,3), o=12+mesh
       if(o+face+cloth!==buf.byteLength) throw Error('Incomplete character '+name)
-      return {buf:buf.slice(12,o),projection:new Uint16Array(buf.slice(o,o+face)),atlas,extras,cloth:buf.slice(o+face)}
+      return {buf:buf.slice(12,o),projection:new Uint16Array(buf.slice(o,o+face)),atlas,extras,variant:bank?.(name),cloth:buf.slice(o+face)}
     } catch (e) { console.warn('Using original character',name,e) }
   }
   return {buf:await legacy(name)}
@@ -66,7 +81,7 @@ export const clothGLSL = (c, phase, amount = '1.') => `{int ci=int(aRef),cc=ci%1
   vec3 cd=mix(texelFetch(tCloth,ivec2(cc,c0*${c.rows * 2}+cr),0).xyz,texelFetch(tCloth,ivec2(cc,c1*${c.rows * 2}+cr),0).xyz,ck),cn=mix(texelFetch(tCloth,ivec2(cc,c0*${c.rows * 2}+${c.rows}+cr),0).xyz,texelFetch(tCloth,ivec2(cc,c1*${c.rows * 2}+${c.rows}+cr),0).xyz,ck);
   strayed=(cd*255.-128.)*uLim*(${amount});facing=normalize(cn*255.-128.);}`
 export async function loadPerson(name) {
-  const [{buf,projection,atlas,extras,cloth}, map] = await Promise.all([body(name), bitmap('people/' + name + '.webp', false).then(b => { const t = new THREE.Texture(b); t.needsUpdate = true; if (b.close) t.onUpdate = () => { b.close(); t.onUpdate = null }; return t })])
+  const [{buf,projection,atlas,extras,variant,cloth}, map] = await Promise.all([body(name), bitmap('people/' + name + '.webp', false).then(b => { const t = new THREE.Texture(b); t.needsUpdate = true; if (b.close) t.onUpdate = () => { b.close(); t.onUpdate = null }; return t })])
   map.colorSpace = THREE.SRGBColorSpace; map.flipY = false; map.anisotropy = 4
   const [head,A]=unpack(buf)
   // the fourth number of each position is how much the person's own cloth colour shows
@@ -78,12 +93,14 @@ export async function loadPerson(name) {
   const wear = name==='rider' ? null : await loadCloth(name,cloth).catch(() => null)
   if (wear?.ids) {
     const ref=new Int16Array(V).fill(-1)
-    wear.ids.forEach((v,i)=>{ref[v]=i})
+    // The repaired blouse has a new seam. Its sleeves now follow the
+    // bone weights directly instead of the obsolete cloth cache.
+    wear.ids.forEach((v,i)=>{if(name!=='nadia' || A.pos[v*4+3]!==40) ref[v]=i})
     attrs.aRef=new THREE.BufferAttribute(ref,1)
     delete wear.ids
   }
   let o = 0; const lods = head.lods.map(c => { const g = new THREE.BufferGeometry(); for (const k in attrs) g.setAttribute(k, attrs[k]); g.setIndex(new THREE.BufferAttribute(A.idx.subarray(o, o += c), 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .9, 0), 1.3); return g })
-  return { ...head, atlas, extras, map, lods, wear, anim: A.anim }
+  return { ...head, atlas, extras, variant, map, lods, wear, anim: A.anim }
 }
 
 /** Seated with both hands on the bars of a moped: the seated pose with its arms laid anew. wrist: where the right one goes. */
@@ -138,10 +155,14 @@ if(vFace.z>.01) {
   // Interpolate only valid UVs at the cheek and jaw boundary.
   vec2 rel=(vFace.xy/vFace.z-uEyes)*vec2(1774.,887.);
   float lid=(1.-smoothstep(8.,20.,abs(rel.y)))*(1.-smoothstep(18.,36.,abs(abs(rel.x)-53.)));
-  vec2 mouth=rel-vec2(0.,119.);
+  float brow=(1.-smoothstep(6.,21.,abs(rel.y+27.)))*(1.-smoothstep(17.,46.,abs(abs(rel.x)-53.)));
+  float corner=smoothstep(8.,34.,abs(rel.x))*(1.-smoothstep(38.,64.,abs(rel.x)));
+  vec2 mouth=rel-vec2(0.,119.-vLift*corner*4.);
   float weight=1.-smoothstep(.38,1.,length(mouth/vec2(58.,34.)));
   float wide=1.+vWidth*.23;
   vec2 sampleAt=rel-vec2(0.,19.5*lid*vClose);
+  sampleAt.y+=vLift*(brow*(rel.x<0.?6.:4.)+weight*corner*4.);
+  sampleAt.y+=vSpeak*weight*(1.-smoothstep(1.,13.,abs(mouth.y+8.)))*1.8;
   // Keep the eye corners and lids stationary as the irises track a partner.
   vec2 iris=vec2(abs(rel.x)-53.,rel.y);
   sampleAt+=vGaze*(1.-smoothstep(.42,1.,length(iris/vec2(23.,11.))))*(1.-vClose);
@@ -161,29 +182,40 @@ if(vFace.z>.01) {
 }`
 const centres={karim:[227,175],khadija:[664,177],nadia:[1117,184],youssef:[1560,175],
   salma:[233,618],driss:[672,614],imane:[1114,625],hassan:[1570,608]}
-const varyingFace='varying vec3 vFace;varying float vClose,vSpeak,vWidth;flat varying vec4 vFit;flat varying float vGrey;flat varying vec2 vGaze;'
+const varyingFace='varying vec3 vFace;varying float vClose,vSpeak,vWidth;flat varying vec4 vFit;flat varying float vGrey,vLift;flat varying vec2 vGaze;'
 
 /** A crowd that shares one body: every copy walks at its own point of the cycle. */
 export class Crowd {
   constructor(p, max) {
-    this.p = p; const B = p.anim.length / 12 / (p.frames + POSES), rows = p.frames + POSES + 1, data = new Float32Array(B * 3 * rows * 8), seat = p.frames + 6; data.set(p.anim); data.set(riding(p, p.anim, seat, B, [.30, .72, -.33]), (rows - 1) * B * 12)
+    this.p = p; const B = p.anim.length / 12 / (p.frames + POSES), rows = p.frames + POSES + 1, data = new Float32Array(B * 3 * rows * (p.variant?16:8)), seat = p.frames + 6; data.set(riding(p, p.anim, seat, B, [.30, .72, -.33]), (rows - 1) * B * 12)
     { const h = p.bones.indexOf('head'), o = (seat * B + h) * 12, j = p.joints[h]; this.skull = [1, 2].map(r => p.anim[o + r * 4] * j[0] + p.anim[o + r * 4 + 1] * j[1] + p.anim[o + r * 4 + 2] * j[2] + p.anim[o + r * 4 + 3]) } // where a helmet goes
-    // Sample one wrist in each pose once. A bag can then follow the hand
-    // while hanging vertically, even as the arm swings through the walk.
+    this.rainOffset=rows
+    this.rigOffset=p.variant?rows*2:0
+    this.handSide=Math.sign(p.joints[p.bones.indexOf('uarmR')][0])
+    // The alternate armature has its own wrist trajectory, including through
+    // the transition from an order at the counter to walking home.
     const hand=p.bones.indexOf('handR'), joint=p.joints[hand]
-    this.wrist = new Float32Array((rows-1)*3)
-    for (let frame=0; frame<rows-1; frame++) for(let axis=0;axis<3;axis++) {
-      const o=(frame*B+hand)*12+axis*4
-      this.wrist[frame*3+axis]=p.anim[o]*joint[0]+p.anim[o+1]*joint[1]+p.anim[o+2]*joint[2]+p.anim[o+3]
+    const bake=(anim,offset)=>{
+      data.set(anim,offset*B*12)
+      const wrist=new Float32Array((rows-1)*3)
+      for(let f=0;f<rows-1;f++) {
+        const grip=riding(p,anim,f,B,[.19,1.27,-.23],true)
+        data.set(grip,(offset+rows+f)*B*12)
+        for(let axis=0;axis<3;axis++) {
+          const o=(f*B+hand)*12+axis*4
+          wrist[f*3+axis]=anim[o]*joint[0]+anim[o+1]*joint[1]+anim[o+2]*joint[2]+anim[o+3]
+        }
+      }
+      return wrist
     }
-    // Bake a second walk cycle with the wrist on the umbrella handle.
-    // The animation lookup shifts by a row offset, with no extra bone fetches.
-    this.rainOffset = rows
-    this.handSide = Math.sign(p.joints[p.bones.indexOf('uarmR')][0])
-    for (let frame=0; frame<rows-1; frame++) {
-      data.set(riding(p,p.anim,frame,B,[.19,1.27,-.23],true), (rows+frame)*B*12)
+    this.wrist=bake(p.anim,0)
+    if(p.variant) {
+      this.otherWrist=bake(p.variant.anim,this.rigOffset)
+      const off=this.rigOffset*B*12
+      p.variant.anim=data.subarray(off,off+p.anim.length)
     }
-    const tex = new THREE.DataTexture(data, B * 3, rows*2, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true
+    const tex=new THREE.DataTexture(data,B*3,p.variant?rows*4:rows*2,THREE.RGBAFormat,THREE.FloatType)
+    tex.needsUpdate=true
     this.meshes = p.lods.map((g0, l) => {
       // Every LOD references the same vertex arrays. Only indices and instances differ.
       const close = p.atlas && l < 2
@@ -193,7 +225,7 @@ export class Crowd {
       const act=close && new THREE.InstancedBufferAttribute(new Float32Array(max*4),4)
       if(act) { act.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aAct',act) }
       const mk = depth => { const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: p.map, alphaTest: .4 }) : new THREE.MeshStandardMaterial({ map: p.map, roughness: .82, alphaTest: .4, side: THREE.DoubleSide })
-        m.onBeforeCompile = s => { s.uniforms.tBones = { value: tex }; if (wear) { s.uniforms.tCloth = { value: p.wear.tex }; s.uniforms.uLim = { value: p.wear.lim / 127 } }
+        m.onBeforeCompile = s => { s.uniforms.tBones = { value: tex }; if (wear) { s.uniforms.tCloth = { value: p.wear.tex }; s.uniforms.uLim = { value: p.wear.lim * (p.name==='nadia'?.24:1) / 127 } }
           if(close) {
             const centre=centres[p.name]
             s.uniforms.tPortrait={value:p.atlas}
@@ -234,11 +266,16 @@ vFit=aIdentity.x>0.?uFit[max(0,int(aIdentity.x)-1)]:vec4(0.);
 vec3 faceShape=aIdentity.x>0.?uShape[max(0,int(aIdentity.x)-1)]:vec3(0.);
 vGrey=faceShape.z;
 vGaze=aIdentity.yz;
+// Cap visibility uses the integer part. The fractional part carries a
+// softened facial reaction without another mobile vertex attribute.
+vLift=fract(aIdentity.w);
 vWidth=aAct.w;
 float down=(aPortrait.y-uEyes.y)*887.;
 strayed.x+=position.x*faceShape.x*vFace.z*smoothstep(8.,94.,down);
 strayed.z-=faceShape.y*vFace.z*smoothstep(68.,141.,down);
 strayed.y-=aPortrait.w*.007*vSpeak;
+float cheeks=(1.-smoothstep(.012,.036,abs(abs(position.x)-.043)))*(1.-smoothstep(15.,60.,abs(down-68.)));
+strayed.y+=cheeks*vFace.z*vLift*.0025;
 float lipArea=vFace.z*(1.-smoothstep(8.,34.,abs(down-119.)));
 strayed.x+=position.x*vWidth*.085*lipArea;
 strayed.z+=lipArea*min(vWidth,0.)*.004;
@@ -265,10 +302,11 @@ if(garment>251.5 && garment<252.5 && aIdentity.w<1.) strayed=uHead-position;`
         m.customProgramCacheKey = () => 'crowd' + (depth ? 1 : 0) + (wear ? p.wear.steps+'x'+p.wear.rows : '')+(close?'face':''); return m }
       const m = new THREE.InstancedMesh(g, mk(false), max); m.customDepthMaterial = mk(true); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = l < 2; m.receiveShadow = l === 0; m.renderOrder = 12; m.count = 0; m.userData = { w, c, act, identity }; return m })
   }
+  alternate(actor) { return this.rigOffset && (actor.face||0)%2===1 }
   begin() { for (const m of this.meshes) m.count = 0 }
   /** still: 0 walks, 1 holds `pose` (see build_people.py; fractions blend two neighbours) */
   add(lod, matrix, phase, still, cloth, pose = 0, umbrella = false, actor, time) { const m = this.meshes[Math.min(lod, this.meshes.length - 1)], i = m.count; if (i >= m.instanceMatrix.count) return; m.setMatrixAt(i, matrix)
-    if(lod<2 && actor.shop) {
+    if(lod<2 && (actor.shop || actor.link!=null)) {
       const dt=time-actor.poseTime
       actor.poseTime=time
       if(!(dt>=0 && dt<.3)) {actor.plant=still;actor.hold=pose}
@@ -279,7 +317,8 @@ if(garment>251.5 && garment<252.5 && aIdentity.w<1.) strayed=uHead-position;`
       still=actor.plant
       pose=actor.hold
     }
-    m.userData.w.setXYZW(i,phase,still,pose,umbrella?this.rainOffset:0)
+    const offset=pose!==9 && this.alternate(actor)?this.rigOffset:0
+    m.userData.w.setXYZW(i,phase,still,pose,offset+(umbrella?this.rainOffset:0))
     m.userData.c.setXYZW(i,cloth.r,cloth.g,cloth.b,actor.look||0)
     if(m.userData.act) {
       const id=this.p.extras ? actor.face||0 : 0
@@ -292,10 +331,15 @@ if(garment>251.5 && garment<252.5 && aIdentity.w<1.) strayed=uHead-position;`
       const beatAt=(time+seed)%period
       const away=Math.min(1,beatAt*12,Math.max(0,((speaking?.47:.29)-beatAt)*12))
       const x=(actor.gaze||0)*(1-away)+away*(seed%2>1?-4:4)
-      m.userData.identity.setXYZW(i,id,x,-away*1.9,cap?1:0)
       const jaw=speaking ? actor.mouth() : 0
       const blink=Math.max(0,1-Math.abs((time+seed)%(3.4+actor.size)-.12)/.095)
       const beat=listening ? Math.max(0,actor.listenFor-actor.listener-.33) : 0
+      const response=listening ? Math.max(0,1-Math.abs(beat-.35)*1.85) : 0
+      const lift=Math.min(.91,.70*jaw+.49*response+(actor.notice>1.3?.24:0))
+      const dt=time-actor.expressionAt
+      actor.expression=dt>=0 && dt<.25 ? actor.expression+(lift-actor.expression)*Math.min(1,dt*10) : lift
+      actor.expressionAt=time
+      m.userData.identity.setXYZW(i,id,x,-away*1.9,(cap?1:0)+actor.expression)
       const nod=.012*Math.sin(time*2.35+seed)+jaw*.046+
         (beat>0 && beat<.55 ? .087*Math.sin(beat*11.42) : 0)
       m.userData.act.setXYZW(i,jaw,blink,nod,actor.mouth?.width?.()||0)
