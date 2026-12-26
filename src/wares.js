@@ -30,7 +30,7 @@ function stock(type) {
     for(let i=0;i<5;i++) box(.25,.035,.19,-.65+i*.31,.926,-.824,'#e1ac55',-.19);
   } else if(type===2) {
     for(let i=0;i<9;i++){
-      const x=-.77+i*.19, h=.64+.15*(i%3);
+      const x=-.77+i*.19, h=Math.abs(x)<.31?.22:.64+.15*(i%3);
       cylinder(.092,h,x,.9+h/2,-.48,inks[i%6]);
       cylinder(.095,.035,x,.98,-.48,gold);
       cylinder(.05,.024,x,.91+h,-.48,cream);
@@ -38,15 +38,15 @@ function stock(type) {
       box(.186,.036,.065,x,.52,-.93,gold);
     }
   } else if(type===3) {
-    box(1.59,1.19,.08,0,1.48,-.41,dark);
-    for(let i=0;i<24;i++) {
-      const x=-.66+i%6*.26, y=1.09+Math.floor(i/6)*.27;
+    box(1.59,.63,.08,0,1.2,-.41,dark);
+    for(let i=0;i<12;i++) {
+      const x=-.66+i%6*.26, y=1.04+Math.floor(i/6)*.27;
       box(.139,.225,.043,x,y,-.47,inks[(i+Math.floor(i/6))%6]);
       box(.044,.045,.02,x+.036,y+.074,-.5,dark);
       box(.072,.027,.02,x,y-.044,-.5,cream);
     }
   } else if(type===4) {
-    for(let j=0;j<3;j++) {
+    for(let j=0;j<2;j++) {
       const z=-.85+j*.18, y=1.02+j*.27;
       box(1.68,.22,.075,0,y,z+.03,wood);
       for(let i=0;i<5;i++) {
@@ -81,7 +81,9 @@ export function displays(scene, stores) {
   for(let i=0;i<4;i++) board.box(1.69,.13,.033,{at:[0,.23+i*.16,-.898],color:'#b77e45'});
   const opts={max:46,cap:36,shadow:true,step:5};
   const items = stores.filter(q=>q.display);
-  const counters = new Scatter(scene,items,board.build(),mat,opts);
+  // Keep the low-poly counter under the seller as far as the crowd renders.
+  const counters = new Scatter(scene,items,board.build(),mat,{...opts,max:130,cap:128,cast:28});
+  counters.floorRange = 101;
   const wares = trades.map((t,i)=>new Scatter(scene,items.filter(q=>q.type===i),stock(i),mat,opts));
   return {list:[counters,...wares], hours(h,flags) {
     for (let i=0;i<wares.length;i++) {

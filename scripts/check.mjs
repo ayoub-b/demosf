@@ -120,17 +120,40 @@ const jobs = {
   async shops() {
     const p = await page({viewport:{width:896,height:512}},false,'?place=shops');
     await p.evaluate(()=>ride.level(0));
+    await p.click('[data-mode=ride]');
     const coverage = await p.evaluate(async()=>{
-      ride.act.start('ride'); ride.act.set('flow',false); ride.act.set('clearView',true);
+      ride.act.set('flow',false); ride.act.set('clearView',true);
       ride.act.set('cam','first'); ride.act.hour(16);
       const {shopView} = await import('./src/commerce.js');
       const {city,bike}=ride.G, shops=city.shops;
       const cafe=shopView(city,'shops')?.arrival, bakery=shopView(city,'bakery')?.arrival;
       const links=!!(bakery && cafe && Math.hypot(bike.x-cafe.x,bike.z-cafe.z)<.1);
       return {links,shops:shops.length, named:shops.filter(s=>s.index>=24).map(s=>s.name),
-        counters:shops.filter(s=>s.display).length,active:shops.filter(s=>s.staff).length};
+        counters:shops.filter(s=>s.display).length,active:shops.filter(s=>s.staff).length,paths:shops.filter(s=>s.staff?.exit).length};
     });
     ok('street shops on the corridor', coverage.links && coverage.shops>100 && coverage.counters>60 && coverage.named.length>=3 && coverage.active>50,JSON.stringify(coverage));
+    const order=await p.evaluate(async()=>{
+      const {play,step,G}=ride, street=play.h.audio.street;
+      await street.ready;
+      play.chat=12;
+      for(let i=0;i<130;i++) step(.05,i*50);
+      play.chat=0;
+      play.conversations.next=street.nextVoice=0;
+      step(.02,6520);
+      const first=street.voice?.person;
+      const topic=play.conversations.scene?.topic;
+      // Decoding and software rendering contend for CPU in CI. Wait on the
+      // audio clock itself, not a wall-clock estimate of the first take.
+      const reply=play.conversations.next, deadline=performance.now()+12000;
+      while(street.c.currentTime<reply && performance.now()<deadline) {
+        await new Promise(resolve=>setTimeout(resolve,40));
+      }
+      step(.02,6560);
+      return {topic,customer:!!first?.visit,answered:!!first?.shop && first.shop.staff.seller===street.voice?.person,
+        elapsed:street.c.currentTime-reply,turn:play.conversations.scene?.turn,context:street.c.state,
+        counterRange:G.scatters.find(s=>s.floorRange)?.floorRange};
+    });
+    ok('café arrival, order, reply and counter on Low',order.customer && order.answered && order.counterRange>81,JSON.stringify(order));
     for (const kind of [1,5,4]) {
       const shop = await p.evaluate(kind=>{
         const {bike,city,life} = ride.G;
@@ -165,6 +188,13 @@ const jobs = {
             life.bags.instanceMatrix.array.slice(0,life.bags.count*16).every(Number.isFinite);
         });
         ok('a purchase follows a moving wrist',bag);
+        const exits=await p.evaluate(()=>{
+          for(let i=0;i<220;i++) ride.step(.05,i*50);
+          const people=ride.G.life.departures;
+          return {count:people.length,bags:people.filter(q=>q.carry).length,
+            valid:people.every(q=>Number.isFinite(q.X+q.Z+q.s))};
+        });
+        ok('shoppers rejoin the pedestrian network',exits.count>0 && exits.bags>0 && exits.valid,JSON.stringify(exits));
       }
     }
     const closed=await p.evaluate(()=>{

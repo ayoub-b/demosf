@@ -121,7 +121,7 @@ const act = {
     gaze.hold = 0;
     feedback.stop();
   },
-  start(m) { stopJobs(); audio.start(); audio.mute(!set.sound); mode = m; ui.title(false); canvas.focus(); target = null; auto = false; setRoute(null); if (m !== 'title' && save.x !== undefined && m !== 'tour') putBike(save.x, save.z, save.yaw); else toStart(); if (shared) { if (m === 'ride') { const s = shared.arrival || G.find.spot(shared); if (s) { putBike(s.x, s.z, s.yaw); framePlace(shared); if (shared.fr) ui.toast(placeName(shared)); } } shared = null; } if (m === 'tour') { tourSeen.clear(); tourKm = G.bike.dist; nextTour(); } if (set.radio) ui.onair(set.radio); snap = true; slowTick = 0; },
+  start(m) { stopJobs(); audio.start(); audio.mute(!set.sound); mode = m; ui.title(false); canvas.focus(); target = null; auto = false; setRoute(null); if (m !== 'title' && save.x !== undefined && m !== 'tour') putBike(save.x, save.z, save.yaw); else toStart(); if (shared) { if (m === 'ride') { const s = shared.arrival || G.find.spot(shared); if (s) { if (shared.staff) shared.staff.arrival = G.sky.time.value; putBike(s.x, s.z, s.yaw); framePlace(shared); if (shared.fr) ui.toast(placeName(shared)); } } shared = null; } if (m === 'tour') { tourSeen.clear(); tourKm = G.bike.dist; nextTour(); } if (set.radio) ui.onair(set.radio); snap = true; slowTick = 0; },
   menu() { open = true; ui.menu(hour, { reached: reached.size, cats: save.cats.length, racing: !!run, metrics: stats.read(), scenes: byScene() }); }, map() { act.find(false); },
   find(type) { G.maps.finish(1e9); G.find ||= new Finder(G.city); open = true; ui.find(G.maps, G.find, G.bike, { route, target, reached, recent: save.recent ||= [] }, type); },
   /** To a place found on the map: at once, or by the streets. */

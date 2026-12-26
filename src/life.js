@@ -81,6 +81,7 @@ export class Life {
   settle(cafes, cloth, guards, carts) { // where people sit, stand and wait
     const r = seeded(41), c = this.city, cell = this.cell = new Map(), N = this.N, put = o => { const k = Math.floor(o.x / 60) * 4096 + Math.floor(o.z / 60); o.who ??= Math.floor(r() * N); o.f = WOMEN.includes(o.who); o.color = cloth[Math.floor(r() * cloth.length)]; o.size = .95 + r() * .09; o.ph = r(); o.wake = r(); o.X = o.x; o.Z = o.z; o.ox = o.oz = o.wave = o.hop = 0; if (!cell.has(k)) cell.set(k, []); cell.get(k).push(o); return o; };
     this.pairs = [];
+    this.departures = [];
     for (const t of cafes) {
       const pair = [], ux = Math.cos(t.yaw), uz = Math.sin(t.yaw);
       for (const s of [-1,1]) if (r() < .72) pair.push(put({
@@ -164,7 +165,7 @@ export class Life {
     this.pairs.length = 0;
     const T = this.time.value, I = Math.floor(eye.x / 60), J = Math.floor(eye.z / 60); this.waved = Math.max(0, (this.waved || 0) - dt); this.scared = (this.scared || 0) - dt; this.around = 0; this.groupX = this.groupZ = 0;
     for (let i = I - 1; i <= I + 1; i++) for (let j = J - 1; j <= J + 1; j++) for (const q of this.cell.get(i * 4096 + j) || NONE) {
-      if (q.shop) errand(q,this.hour ?? 16,T,dt);
+      if (q.shop) errand(q,this.hour ?? 16,T,dt,this);
       else if (q.here === undefined || Math.hypot(q.x - eye.x, q.z - eye.z) > 34) { if (q.mood === undefined) { const s = this.city.nearestStreet(q.x, q.z, () => true, 40); q.mood = s ? s.edge.mood : 1; } q.here = q.terrace ? this.hour > 10 && this.hour < 23 : q.cinema ? this.hour > 11 && this.hour < 23 : q.market ? this.hour > 6 && this.hour < 20 : q.vendor ? true : q.guard ? this.hour > 6.5 && this.hour < 23.5 : q.wake < awake(q.mood, this.hour ?? 16) * (q.sits ? q.mood ? 1.25 : .5 : q.mood ? .95 : .16); } if (!q.here) { q.X = 1e6; continue; }
       const dx = q.X - p.x, dz = q.Z - p.z, d = Math.hypot(dx, dz); if (d < 20) {
         this.around++;
@@ -297,7 +298,7 @@ export class Life {
   }
   /** People keep to the pavement; at a crossing they wait for a gap, then go over. */
   walk(q, dt, p, eye, bell, first, fx, fz) {
-    const W = this.city.walks; if (!q.off && this.spare(q, this.on.people, this.want.people, p, 45)) { q.off = true; this.on.people--; return; } if (q.off || Math.hypot(q.X - p.x, q.Z - p.z) > 105) { if (!q.off) { q.off = true; this.on.people--; } if (this.on.people >= this.want.people) return; const a = this.r() * 6.28, l = first ? 8 : 42, d = l + this.r() * (95 - l), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d, i = W.pick(x, z, () => this.r()); if (i < 0 || this.level[2][this.kind(i)] < this.top * this.r()) return; W.put(q, i, () => this.r()); const g = W.pts, X = g[q.from * 2] + q.dx * q.s, Z = g[q.from * 2 + 1] + q.dz * q.s, D = Math.hypot(X - p.x, Z - p.z); if (D > 100 || D < (first ? 5 : 38)) return; q.off = false; q.avoid = 0; q.voice = null; this.on.people++; q.keep = .12 + this.r() * .3; q.X = X - q.dz * q.keep; q.Z = Z + q.dx * q.keep; q.yaw = Math.atan2(q.dx, -q.dz); }
+    const W = this.city.walks; if (!q.paid && !q.off && this.spare(q, this.on.people, this.want.people, p, 45)) { q.off = true; this.on.people--; return; } if (q.off || Math.hypot(q.X - p.x, q.Z - p.z) > 105) { if (!q.off) { q.off = true; this.on.people--; } if (this.on.people >= this.want.people) return; const a = this.r() * 6.28, l = first ? 8 : 42, d = l + this.r() * (95 - l), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d, i = W.pick(x, z, () => this.r()); if (i < 0 || this.level[2][this.kind(i)] < this.top * this.r()) return; W.put(q, i, () => this.r()); const g = W.pts, X = g[q.from * 2] + q.dx * q.s, Z = g[q.from * 2 + 1] + q.dz * q.s, D = Math.hypot(X - p.x, Z - p.z); if (D > 100 || D < (first ? 5 : 38)) return; q.off = false; q.avoid = 0; q.voice = null; this.on.people++; q.keep = .12 + this.r() * .3; q.X = X - q.dz * q.keep; q.Z = Z + q.dx * q.keep; q.yaw = Math.atan2(q.dx, -q.dz); }
     const dx = q.X - p.x, dz = q.Z - p.z, d = Math.hypot(dx, dz), w = this.react(q, p, dt, d, bell), over = W.over[q.link], g = W.pts; let pose = w;
     if (over && q.wait > 0) { q.wait += dt; q.ask = (q.ask || 0) - dt; if (q.ask <= 0) { q.ask = .3; if (q.wait > .6 && this.gap(q, p, fx, fz)) q.wait = 0; else if (q.wait > 14) { q.tired = true; const t = q.from; q.from = q.to; q.to = t; q.dx *= -1; q.dz *= -1; W.next(q, () => this.r()); } } }
     let pace = this.wet && !q.umbrella ? 1.24 : 1, stepAside = 0;
@@ -367,6 +368,14 @@ export class Life {
     this.fin(this.cover,this.cover.count);
     this.cover.visible = this.cover.count>0;
     this.bags.count=0;
+    // A paying customer joins the regular walkway and crossing simulation.
+    // Keep their bag until they leave the populated area.
+    if (first) this.departures.length=0;
+    for(let i=this.departures.length-1;i>=0;i--) {
+      const q=this.departures[i];
+      if(Math.hypot(q.X-p.x,q.Z-p.z)>85) this.departures.splice(i,1);
+      else this.walk(q,dt,p,eye,bell,false,fx,fz);
+    }
     this.stay(p, dt, bell, eye);
     this.fin(this.bags,this.bags.count);
     this.bags.visible = this.bags.count>0;

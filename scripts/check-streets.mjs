@@ -38,11 +38,15 @@ assert.equal(crossingSpeed(a,b,11,false),11);
 const leg = gear => drivetrain({gear,v:4.2,clock:0,x:0,yaw:0},.016,1,1);
 assert.ok(leg(1).leverage>leg(2).leverage);
 
+import { Walks } from '../src/walks.js';
 import { staffShops, errand } from '../src/errands.js';
 import { Conversations } from '../src/conversations.js';
 import { orders, orderFor } from '../src/orders.js';
 const shop={x:0,z:0,dx:1,dz:0,yaw:0,display:true,seed:2,type:1};
 const city={shops:[shop],roof:()=>0,clearance:()=>1,open:()=>true};
+// A real Walks link at z=-2.5, with a customer joining on the left.
+city.walks=new Walks({points:[-150,-25,300,0],links:[0,2],zebra:[],spots:[]});
+const life={city,footways:new Map(),on:{people:1},lastX:0,lastZ:0,departures:[]};
 const group=[];
 staffShops(city,q=>{
   group.push(q);
@@ -51,7 +55,7 @@ staffShops(city,q=>{
 const [seller,buyer,other]=group;
 function advance(t,hour=11) {
   for (const q of group) {
-    errand(q,hour,(t-shop.seed)/shop.staff.pace,1/30);
+    errand(q,hour,(t-shop.seed)/shop.staff.pace,1/30,life);
     q.X=q.x; q.Z=q.z;
   }
 }
@@ -74,12 +78,25 @@ assert.deepEqual(log.map(([clip,start,,q])=>[clip,start,q===buyer?'customer':'tr
   [['shops',orders[lines[0]][0],'customer'],['shops',orders[lines[1]][0],'trader']]);
 assert.equal(log[1][3],seller);
 assert.equal(bubbles[1][2],orders[lines[1]][4]);
-advance(25);
-assert.ok(buyer.carry && !buyer.served && other.served && other.available);
-for(let i=0;i<36*30;i++) {
+const second={who:6,f:true,X:-3,Z:-2.3,ph:.5,size:.98,link:0,yaw:1.55};
+life.footways.set(-2*65536-2,second);
+advance(9);
+for(let i=271;i<=30*30;i++) {
   advance(i/30);
-  assert.ok(Math.hypot(buyer.x-other.x,buyer.z-other.z)>.65);
+  if(i===22*30) assert.ok(buyer.carry && !buyer.served && other.served===false);
+  if(i===25*30) assert.ok(other.served && other.available);
+  if(buyer.here && other.here) assert.ok(Math.hypot(buyer.x-other.x,buyer.z-other.z)>.65);
 }
+assert.ok(!buyer.here && buyer.vacant);
+assert.equal(life.departures.length,1);
+assert.ok(life.departures[0].carry && life.departures[0].dx>0);
+life.on.people++;
+const passer={who:4,f:true,X:-3,Z:-2.3,ph:.5,size:.98,link:0,yaw:1.55};
+life.footways.set(-2*65536-2,passer);
+for(let i=901;i<44*30;i++) advance(i/30);
+assert.ok(passer.off && life.on.people===0 && buyer.here && buyer.who===4 && buyer.served);
+assert.equal(life.departures.length,2);
+assert.equal(city.walks.pavement(0,-2.5,1,0,{...city,open:()=>false}),null);
 advance(7,2);
 assert.ok(group.every(q=>!q.here));
 const narrow={...shop,staff:null};

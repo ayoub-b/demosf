@@ -98,6 +98,6 @@ export function shopView(city,id) {
   if (!shop) return;
   const [x,z]=atShop(shop,-3,7.6);
   if (city.roof(x,z) || city.clearance(x,z,2)<1.5 || city.railed(x,z,1.3)) return;
-  return {arrival:{x,z,yaw:Math.atan2(shop.x-x,z-shop.z)},elevation:.22,
+  return {staff:shop.staff,arrival:{x,z,yaw:Math.atan2(shop.x-x,z-shop.z)},elevation:.22,
     en:shop.name,fr:shop.name,ar:names[shop.index][1]};
 }

@@ -101,6 +101,8 @@ Start a free ride at the [neighbourhood café near the Rialto](https://ayoub-b.g
 
 The six trades in `src/commerce.js` have 24 invented Arabic and French signs. Five additional café names come from nearby Overture points in `data/places.json` and appear once each on a suitable wall within 17 metres of the point. Their displays and hours are illustrative. Sidewalk width determines whether there is room for wares, a seller and a queue.
 
+At counters with a clear link to the pavement graph, passing walkers can join the queue. After the transaction they continue on foot, keeping their purchases as they walk and wait for crossings. Where no safe link is available, a shopper stays by the frontage. The counter remains visible beyond the range of its detailed stock on Low.
+
 At unsignalled junctions drivers compare their arrival times and road priority. A queue of stopped cars pulls away in stages. On the bike, the three-speed hub briefly eases pedal force during shifts. A northwesterly breeze changes drag and wind noise, with shelter from nearby buildings.
 
 ## Street audio

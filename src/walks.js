@@ -7,6 +7,34 @@ export class Walks {
     for (let i = 1; i < first.length; i++) first[i] += first[i - 1]; const at = first.slice(), l = this.links = new Int32Array(n * 2); for (let i = 0; i < n; i++) { l[at[A[i]]++] = i; l[at[B[i]]++] = i; }
     this.cells = new Map(); const P = this.pts; for (let i = 0; i < n; i++) { if (this.over[i]) continue; const x = (P[A[i] * 2] + P[B[i] * 2]) / 2, z = (P[A[i] * 2 + 1] + P[B[i] * 2 + 1]) / 2, k = Math.floor(x / CELL) * 4096 + Math.floor(z / CELL); this.cells.has(k) ? this.cells.get(k).push(i) : this.cells.set(k, [i]); }
   }
+  // Project a shop exit onto a pavement, never onto a crossing. Use the
+  // direction along the front of the shop to choose which end to walk to.
+  pavement(x,z,dx,dz,city) {
+    const I=Math.floor(x/CELL), J=Math.floor(z/CELL), p=this.pts;
+    let best=5, exit=null;
+    for(let i=I-1;i<=I+1;i++) for(let j=J-1;j<=J+1;j++) {
+      const links=this.cells.get(i*4096+j);
+      if(!links) continue;
+      for(const link of links) {
+        let from=this.a[link], to=this.b[link];
+        const u=p[to*2]-p[from*2], v=p[to*2+1]-p[from*2+1], l=Math.hypot(u,v);
+        if(l<.05) continue;
+        const t=Math.max(0,Math.min(1,((x-p[from*2])*u+(z-p[from*2+1])*v)/(l*l)));
+        const X=p[from*2]+t*u, Z=p[from*2+1]+t*v, d=Math.hypot(X-x,Z-z);
+        if(d>=best) continue;
+        let clear=true;
+        for(let k=0;k<=d;k+=.4) {
+          const a=k/Math.max(.01,d), A=x+(X-x)*a, B=z+(Z-z)*a;
+          if(city.clearance(A,B,.32)<.28 || city.roof(A,B)) {clear=false;break;}
+        }
+        if(!clear || !city.open(x,z,X,Z,.16,.2)) continue;
+        const forward=u*dx+v*dz>=0;
+        best=d;
+        exit={link,from:forward?from:to,to:forward?to:from,s:(forward?t:1-t)*l,X,Z,d};
+      }
+    }
+    return exit;
+  }
   /** Some piece of pavement near a point, longer ones more often; -1 if there is none. */
   pick(x, z, r) { const l = this.cells.get(Math.floor(x / CELL) * 4096 + Math.floor(z / CELL)); if (!l) return -1; let best = -1, w = -1; for (let k = 0; k < 5; k++) { const i = l[Math.floor(r() * l.length)], v = this.length(i) * (.3 + r()); if (v > w) { w = v; best = i; } } return best; }
   length(i) { const P = this.pts, a = this.a[i] * 2, b = this.b[i] * 2; return Math.hypot(P[a] - P[b], P[a + 1] - P[b + 1]); }
