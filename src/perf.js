@@ -32,7 +32,7 @@ export class FrameStats {
       }
       return +tail[left - 1].toFixed(1);
     };
-    return { frames: this.n, fps: +(1000 * this.n / (this.total || 1)).toFixed(2),
+    return { frames: this.n, seconds: +(this.total / 1000).toFixed(2), fps: +(1000 * this.n / (this.total || 1)).toFixed(2),
       p50: at(.5), p95: at(.95), p99: at(.99), worst: this.worst, over50: this.hitches };
   }
 }

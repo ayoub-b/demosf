@@ -30,11 +30,16 @@ export class MarketRun {
     if (!Array.isArray(path) || path.length < 6 || this.time > path.at(-3)) return;
     while (this.cursor + 6 < path.length && this.time > path[this.cursor + 3]) this.cursor += 3;
     const i = this.cursor;
-    const mix = Math.max(0, (this.time - path[i]) / Math.max(1, path[i + 3] - path[i]));
+    const gap = path[i+3] - path[i], jump = gap >= 3000;
+    // A three-second penalty isn't riding time. Hold on the last known
+    // sample, then fade out and cut to the new spot rather than riding backwards.
+    const mix = jump ? 0 : Math.max(0, (this.time - path[i]) / Math.max(1, gap));
+    const fade = jump ? Math.min(1,(path[i+3]-this.time)/280) :
+      i>0 && path[i]-path[i-3]>=3000 ? Math.min(1,(this.time-path[i])/280) : 1;
     const dx = path[i+4] - path[i+1], dz = path[i+5] - path[i+2];
     // A stationary sample has no new heading. Preserve the last heading across stops.
-    if (dx || dz) this.heading = Math.atan2(dx, -dz);
-    return { yaw: this.heading ?? 0, speed: Math.hypot(dx, dz) * 100 / Math.max(1, path[i+3] - path[i]),
+    if (!jump && (dx || dz)) this.heading = Math.atan2(dx, -dz);
+    return { fade, yaw: this.heading ?? 0, speed: jump ? 0 : Math.hypot(dx, dz) * 100 / Math.max(1, path[i+3] - path[i]),
       x: (path[i+1] + mix * (path[i+4] - path[i+1])) / 10,
       z: (path[i+2] + mix * (path[i+5] - path[i+2])) / 10 };
   }

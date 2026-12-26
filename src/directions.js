@@ -36,3 +36,36 @@ export class Directions {
     return null;
   }
 }
+
+// A gate may be on the opposite carriageway. End the guidance with a short,
+// unobstructed crossing instead of a detour around the next traffic island.
+export function raceLine(path, city, gate, clear) {
+  let end = path.length;
+  for (let s=25; s<path.length-45; s+=5) {
+    const p = path.at(s);
+    if (Math.hypot(p.x-gate.x,p.z-gate.z)>20) continue;
+    const q = path.project(gate.x,gate.z,s-5,s+30);
+    if (q.d<18 && clear(q.x,q.z,gate.x,gate.z)) { end=q.s; break; }
+  }
+  // Stay to the right of through traffic on wide one-way carriageways.
+  const points = [], offsets = [];
+  for (let s=0; s<end; s+=4) {
+    const p = path.at(s);
+    const street = city.nearestStreet(p.x,p.z,e=>e.kind<=1 && e.one && e.w>=8,30);
+    const offset = street && street.d < .6 ? Math.min(3, street.edge.w*.5-1.6) : 0;
+    offsets.push(offset);
+    points.push(p);
+  }
+  const line=[];
+  for (let i=0; i<points.length; i++) {
+    const p=points[i];
+    let d=offsets[i];
+    for(let k=1; k<=4; k++) d=Math.min(d,(offsets[i-k]||0)+k*.7,(offsets[i+k]||0)+k*.7);
+    if (d && !clear(p.x,p.z,p.x-p.dz*d,p.z+p.dx*d)) d=0;
+    line.push(p.x-p.dz*d,p.z+p.dx*d);
+  }
+  const last = path.at(end);
+  line.push(last.x,last.z);
+  if (end < path.length && Math.hypot(last.x-gate.x,last.z-gate.z)>.1) line.push(gate.x,gate.z);
+  return line;
+}

@@ -48,6 +48,13 @@ const jobs = {
       run.update(false, .5); run.track({ x: 15, z: 0 });
       replay.update(false, .5);
       const stopped = replay.ghost();
+      const cut = new MarketRun({ trace:[0,0,0,500,40,0,3500,0,0,4000,20,0] });
+      cut.update(true,2.1);
+      const hold = cut.ghost();
+      cut.update(false,1.3);
+      const out = cut.ghost();
+      cut.update(false,.2);
+      const back = cut.ghost();
       const { Directions } = await import('./directions.js');
       const { Path } = await import('./city.js');
       const nav = new Directions(new Path([0,0,0,-80,60,-80,60,-160]));
@@ -55,11 +62,13 @@ const jobs = {
       const right = point(49,0), left = point(110,Math.PI/2);
       point(49,0); const away = point(47,Math.PI,.1), wrong = point(40,Math.PI,.6);
       const recovery = point(40,0);
-      return { right, left, away, wrong, recovery, pulses, unavailable, pad, m, stable, hitch, red, green, opposite,
+      return { hold, out, back, right, left, away, wrong, recovery, pulses, unavailable, pad, m, stable, hitch, red, green, opposite,
         stopped, bothRed: light(15.5, true) === 3 && light(15.5, false) === 3, ghost };
     });
     ok('haptic priority, cancellation, light and off', JSON.stringify(r.pulses) === '[[10,47,8],[66,54,25],0,[6,47,5],0]', JSON.stringify(r.pulses));
     ok('missing vibration and gamepad fallback', r.unavailable && r.pad[0][0] === 'dual-rumble' && r.pad[1] === 'reset');
+    ok('penalty replay stays put and fades across reset', r.hold.x===4 && !r.hold.speed &&
+      r.out.x===4 && r.out.fade < .5 && r.back.x<1 && r.back.fade<.5);
     ok('approach, turn, wrong way and recovery', r.right?.arrow === '↱' && r.right.distance===31 && r.left?.arrow==='↰' &&
       !r.away?.wrong && r.wrong?.wrong && !r.recovery?.wrong);
     ok('pause excluded from frame stats', r.m.frames === 101 && r.m.p95 === 16 && r.m.over50 === 1);
@@ -150,7 +159,7 @@ const jobs = {
       calls.push(0);
       ride.level(1);
       const atChange = calls.shift();
-      for (let i=0; i<Math.ceil(list.length/8)+1; i++) {
+      for (let i=0; i<list.length && list.some(s=>s.reach!==.6); i++) {
         calls.push(0);
         ride.step(.005, 100+i*5);
       }
@@ -333,7 +342,8 @@ if (only.includes('course')) jobs.course = async () => {
     await p.evaluate(() => { ride.act.start('ride'); ride.act.menu(); });
     await p.click('[data-a=brief]');
     if (out) await p.screenshot({path:out+'/cup.png'});
-    for (const id of ['market','harbour','gardens']) {
+    const repeat = Number(process.env.HARBOUR_TRIALS || 0);
+    for (const id of repeat ? Array(repeat).fill('harbour') : ['market','harbour','gardens']) {
     // The test drives frames manually. Dispatch the two DOM clicks without
     // waiting for animation frames from the software compositor between courses.
     await p.evaluate(id => {
@@ -345,7 +355,8 @@ if (only.includes('course')) jobs.course = async () => {
 
       const pad = { connected: true, axes: [0], buttons: Array.from({length: 10}, () => ({ value: 0 })) };
       Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad] });
-      const log = [];
+      const log = [], sectors = [];
+      let sectorTime=0, sectorStart=0, slowest=0, time=0, penalty=0;
       let ticks = 0, stage = 0, blocked = 0, recoveries = 0, last = Infinity, stale = 0;
       ride.set.flow = false;
       // Allow a cautious 2 m/s pace through the longest route, including traffic stops.
@@ -355,6 +366,15 @@ if (only.includes('course')) jobs.course = async () => {
         if(stage !== run.stage) {
           stage=run.stage;
           log.push({ stage, metres: Math.round(route.length), start: [b.x,b.z], end:[state().target.x,state().target.z] });
+        }
+        time=run.time/1000; penalty=run.penalty/1000;
+        if (q.s < sectorStart-40 || q.s-sectorStart>=100) {
+          const duration=ticks/25-sectorTime;
+          if (q.s>sectorStart) {
+            slowest=Math.max(slowest,duration);
+            sectors.push([stage,Math.round(q.s),Math.round(duration)]);
+          }
+          sectorStart=q.s; sectorTime=ticks/25;
         }
         const remaining = route.length - q.s;
         if (remaining < last - 2 || last < remaining - 60) { last=remaining; stale=0; }
@@ -377,7 +397,7 @@ if (only.includes('course')) jobs.course = async () => {
         if (blocked===15) act.bell();
       }
       delete navigator.getGamepads;
-      return {log, recoveries, seconds:ticks/25, finished:!state().run, last:[b.x,b.z],dist:b.dist};
+      return {log, recoveries, seconds:ticks/25, time, penalty, slowest, sectors, finished:!state().run, last:[b.x,b.z],dist:b.dist};
     });
     ok('ride the full course with steering and pedals '+id, drive.finished && drive.log.length === 2, JSON.stringify(drive));
     await p.evaluate(() => ride.act.brief());
@@ -399,7 +419,7 @@ if (only.includes('benchmark')) jobs.benchmark = async () => {
       ride.act.jump('market');
       ride.act.hour(hour);
       ride.set.flow = false;
-      Object.assign(ride.G.bike, { x, z, yaw });
+      Object.assign(ride.G.bike, { x, z, yaw, v:5 });
       ride.aim('globe');
       ride.resetPerf();
       return ride.G.bike.dist;
@@ -409,6 +429,15 @@ if (only.includes('benchmark')) jobs.benchmark = async () => {
     const r = await p.evaluate(() => ({ ...ride.perf(), ...ride.info(), distance: ride.G.bike.dist }));
     ok(name + ' live frame sample', r.frames > 0 && r.p95 > 0 && r.distance > from, JSON.stringify(r));
   }
+  const download = p.waitForEvent('download');
+  await p.evaluate(() => {
+    ride.act.menu();
+    document.querySelector('[data-a=exportPerf]').click();
+  });
+  const file = await download;
+  const report = JSON.parse(await readFile(await file.path(), 'utf8'));
+  ok('local frame report includes moving samples without position or trace', report.frames>0 &&
+    report.scenes.night.frames>0 && report.width>0 && !('trace' in report) && !('x' in report));
   await p.close();
 };
 const names = only.length ? only : [...Object.keys(jobs), ...(out ? Object.keys(views) : [])], queue = names.filter(n => jobs[n]).map(n => jobs[n]), vs = names.filter(n => views[n]); if (vs.length) for (let k = 0; k < 2; k++) { const l = vs.filter((_, i) => i % 2 === k); if (l.length) queue.push(() => view(l)); }

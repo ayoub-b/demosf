@@ -64,7 +64,7 @@ export class PaceRider {
     body.visible = true;
     body.position.set(point.x, 0, point.z);
     body.rotation.set(0, -yaw, -p.lean, 'YXZ');
-    this.mat.opacity = Math.min(.38, (d - 1.8) * .19, (65 - d) * .04);
+    this.mat.opacity = (point.fade ?? 1) * Math.min(.38, (d - 1.8) * .19, (65 - d) * .04);
     p.v = point.speed;
     p.clock += dt;
     p.pedal = p.v > .5;
