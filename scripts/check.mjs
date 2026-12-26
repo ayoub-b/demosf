@@ -746,6 +746,40 @@ const views = { hall: [-1150, -1330, -.25, 16], tower: [-1150, -1375, -.7, 10], 
 const view = async names => { const p = await page(); await p.click('[data-mode=ride]'); for (const n of names) { const [x, z, yaw, h] = views[n]; await p.evaluate(([x, z, yaw, h, third, street]) => { ride.act.set('cam', third ? 'third' : 'first'); ride.set.flow = false; ride.act.hour(h); const b = ride.G.bike; Object.assign(b, { x, z, yaw, v: 0, steer: 0 }); const s = ride.G.city.nearestStreet(x, z, e => e.kind <= 5 && e.w > 3); if ((street || ride.G.city.clearance(x, z, 1.5) < 1.5) && s) { b.x = s.x; b.z = s.z; if (street) { const q = s.edge.path.at(s.s), k = q.dx * Math.sin(yaw) - q.dz * Math.cos(yaw) < 0 ? -1 : 1; b.yaw = Math.atan2(q.dx * k, -q.dz * k); b.x -= q.dz * k * s.edge.w * .28; b.z += q.dx * k * s.edge.w * .28; } } for (let i = 0; i < 50; i++) ride.step(1 / 30, i * 33); }, [x, z, yaw, h, n === 'third', ['boulevard', 'medina', 'night', 'third', 'twins'].includes(n)]); await p.evaluate(() => { document.getElementById('toast').style.display = 'none'; }); await shot(p, 'v-' + n); if (process.env.COUNT) console.log(n, await p.evaluate(() => { const l = {}; ride.G.scene.traverseVisible(o => { if (!o.isMesh || !o.geometry.attributes.position) return; const t = (o.geometry.index?.count || o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1), k = (o.parent?.parent ? 'group' : 'top') + '/' + (o.isInstancedMesh ? 'inst' : 'mesh') + (o.castShadow ? '+shadow' : ''); l[k] = (l[k] || 0) + t | 0; }); return JSON.stringify([ride.info().calls, ride.info().triangles, l]); })); } };
 // Follow the ribbon through both gates using only virtual gamepad inputs.
 // Live traffic can block the way. Report position and progress on a failed attempt.
+if(only.includes('passing')) jobs.passing=async()=>{
+  const p=await browser.newPage();
+  await p.route('**/src/main.js',r=>r.fulfill({contentType:'text/javascript',body:''}));
+  await p.goto(url);
+  const runs=await p.evaluate(async()=>{
+    const {Life}=await import('./src/life.js');
+    return [30,60].flatMap(hz=>[-1,1].map(side=>{
+      const bike={x:0,z:0,yaw:0,v:5};
+      const walker={X:side*.25,Z:-5,dx:0,dz:-1,yaw:0,link:0,from:0,s:0,len:55,
+        pace:1.24,ph:.21,size:1,who:0,keep:side*.25,paid:true};
+      const life=Object.assign(Object.create(Life.prototype),{
+        time:{value:0},people:[walker],cell:new Map(),footways:new Map(),news:[],
+        city:{roof:()=>0,clearance:()=>.34,walks:{over:[false],pts:[0,-5]}},cast:[{p:{stride:1.3}}],show(){}
+      });
+      life.ring(bike);
+      let closest=10, glance=0, stepped=0, jumped=false, eyesFirst=false;
+      for(let i=0;i<4*hz;i++) {
+        life.time.value=i/hz;
+        life.walk(walker,1/hz,bike,bike,i===0,false,0,-1);
+        closest=Math.min(closest,Math.hypot(walker.X,walker.Z-bike.z));
+        eyesFirst ||= Math.abs(walker.gaze)>3 && Math.abs(walker.look)<.35;
+        if(i/hz<1) stepped=Math.max(stepped,side*walker.X);
+        glance=Math.max(glance,Math.abs(walker.look));
+        jumped ||= walker.hop>0;
+        bike.z-=bike.v/hz;
+      }
+      return {hz,side,closest,stepped,glance,jumped,eyesFirst,resumed:Math.abs(walker.X-side*.25)<.04 &&
+        Math.abs(walker.look)<.02 && walker.s>4.8 && walker.Z>bike.z};
+    }));
+  });
+  ok('moving rider passes on either side at 30 and 60 Hz',runs.every(t=>
+    t.closest>.85 && t.stepped>.68 && t.glance>.4 && t.eyesFirst && !t.jumped && t.resumed),JSON.stringify(runs));
+  await p.close();
+};
 // Close-up animation review using the same rig, expression shader and first
 // three Darija takes as a ride. Optional output is a 25 fps sequence.
 if (only.includes('dialogue')) jobs.dialogue=async()=>{
@@ -789,6 +823,7 @@ if (only.includes('dialogue')) jobs.dialogue=async()=>{
       clock.currentTime=t;
       const active=clips.findIndex(q=>t>=q.start && t<q.end);
       actors.forEach(({actor,cast,matrix,color,sign},i)=>{
+        actor.gaze=sign*5;
         actor.look=sign*(.16+.065*Math.sin(t*2.7+actor.face));
         actor.mouth=active%2===i?clips[active].mouth:null;
         actor.listener=active>=0 && !actor.mouth?clips[active].end-t:0;

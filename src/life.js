@@ -234,21 +234,30 @@ export class Life {
       }
     }
     if(q.notice>0) q.notice=Math.max(0,q.notice-dt);
-    if(d<22 || q.look) {
+    if(q.notice>0 || q.listener>0 || q.talking>0 || q.look || q.gaze) {
       const pair=q.partner && (q.listener>0 || q.talking>0);
       const glance=q.notice>0 && q.notice<1.68;
       const dx=glance?p.x-q.X:pair?q.partner.X-q.X:0;
       const dz=glance?p.z-q.Z:pair?q.partner.Z-q.Z:0;
       const delta=Math.atan2(dx,-dz)-(q.yaw||0);
       const limit=glance?.88:.41;
-      let aim=glance || pair ? Math.max(-limit,Math.min(limit,Math.atan2(Math.sin(delta),Math.cos(delta)))) : 0;
+      const bearing=glance || pair ? Math.atan2(Math.sin(delta),Math.cos(delta)) : 0;
+      let aim=Math.max(-limit,Math.min(limit,bearing));
       if(q.wave || q.vendor && d<4) aim=0;
       if(glance) aim*=Math.min(1,q.notice*2);
       if(pair && !glance) aim+=.065*Math.sin((this.time?.value||0)*2.7+(q.face||0));
+      const focus=glance || pair ? Math.max(-6,Math.min(6,(bearing-(q.look||0))*14)) : 0;
+      q.gaze=(q.gaze||0)+(focus-(q.gaze||0))*Math.min(1,dt*22);
       q.look=(q.look||0)+(aim-(q.look||0))*Math.min(1,dt*(glance?8:5));
       if(!aim && Math.abs(q.look)<.001) q.look=0;
+      if(!focus && Math.abs(q.gaze)<.001) q.gaze=0;
     }
-    if (d < 1.9 && Math.abs(p.v) > 4.2 && !q.hop && !q.sits) { q.hop = .45; if (!(this.scared > 0)) { this.scared = 3.5; this.news.push({ k: 'scare', person: q, X: q.X, Z: q.Z, f: q.f, who: q.who }); } } if (q.hop > 0) q.hop = Math.max(0, q.hop - dt); if (q.wave > 0) { q.wave = Math.max(0, q.wave - dt); const u = Math.min(1, (2.6 - q.wave) * 4, q.wave * 4); return u < 1 ? u : 1.5 + .5 * Math.sin(this.time.value * 11); } return -1;
+    // Only startle someone still in the path. Do not trigger a jump as a
+    // rider passes safely alongside or pulls away.
+    const threat=d<1.9 && Math.abs(p.v)>4.2 && !q.sits &&
+      (q.X-p.x)*Math.sin(p.yaw)-(q.Z-p.z)*Math.cos(p.yaw)>0 &&
+      Math.abs((q.X-p.x)*Math.cos(p.yaw)+(q.Z-p.z)*Math.sin(p.yaw))<.57;
+    if (threat && !q.hop) { q.hop = .45; if (!(this.scared > 0)) { this.scared = 3.5; this.news.push({ k: 'scare', person: q, X: q.X, Z: q.Z, f: q.f, who: q.who }); } } if (q.hop > 0) q.hop = Math.max(0, q.hop - dt); if (q.wave > 0) { q.wave = Math.max(0, q.wave - dt); const u = Math.min(1, (2.6 - q.wave) * 4, q.wave * 4); return u < 1 ? u : 1.5 + .5 * Math.sin(this.time.value * 11); } return -1;
   }
   stay(p, dt, bell, eye) {
     this.pairs.length = 0;
@@ -407,7 +416,7 @@ export class Life {
   }
   /** People keep to the pavement; at a crossing they wait for a gap, then go over. */
   walk(q, dt, p, eye, bell, first, fx, fz) {
-    const W = this.city.walks; if (!q.paid && !q.off && this.spare(q, this.on.people, this.want.people, p, 45)) { q.off = true; this.on.people--; return; } if (q.off || Math.hypot(q.X - p.x, q.Z - p.z) > 105) { if (!q.off) { q.off = true; this.on.people--; } if (this.on.people >= this.want.people) return; const a = this.r() * 6.28, l = first ? 8 : 42, d = l + this.r() * (95 - l), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d, i = W.pick(x, z, () => this.r()); if (i < 0 || this.level[2][this.kind(i)] < this.top * this.r()) return; W.put(q, i, () => this.r()); const g = W.pts, X = g[q.from * 2] + q.dx * q.s, Z = g[q.from * 2 + 1] + q.dz * q.s, D = Math.hypot(X - p.x, Z - p.z); if (D > 100 || D < (first ? 5 : 38)) return; q.off = false; q.notice=q.look=q.avoid=0; q.voice = null; this.on.people++; q.keep = .12 + this.r() * .3; q.X = X - q.dz * q.keep; q.Z = Z + q.dx * q.keep; q.yaw = Math.atan2(q.dx, -q.dz); }
+    const W = this.city.walks; if (!q.paid && !q.off && this.spare(q, this.on.people, this.want.people, p, 45)) { q.off = true; this.on.people--; return; } if (q.off || Math.hypot(q.X - p.x, q.Z - p.z) > 105) { if (!q.off) { q.off = true; this.on.people--; } if (this.on.people >= this.want.people) return; const a = this.r() * 6.28, l = first ? 8 : 42, d = l + this.r() * (95 - l), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d, i = W.pick(x, z, () => this.r()); if (i < 0 || this.level[2][this.kind(i)] < this.top * this.r()) return; W.put(q, i, () => this.r()); const g = W.pts, X = g[q.from * 2] + q.dx * q.s, Z = g[q.from * 2 + 1] + q.dz * q.s, D = Math.hypot(X - p.x, Z - p.z); if (D > 100 || D < (first ? 5 : 38)) return; q.off = false; q.notice=q.gaze=q.look=q.avoid=0; q.voice = null; this.on.people++; q.keep = .12 + this.r() * .3; q.X = X - q.dz * q.keep; q.Z = Z + q.dx * q.keep; q.yaw = Math.atan2(q.dx, -q.dz); }
     const dx = q.X - p.x, dz = q.Z - p.z, d = Math.hypot(dx, dz), w = this.react(q, p, dt, d, bell), over = W.over[q.link], g = W.pts; let pose = w;
     if (over && q.wait > 0) { q.wait += dt; q.ask = (q.ask || 0) - dt; if (q.ask <= 0) { q.ask = .3; if (q.wait > .6 && this.gap(q, p, fx, fz)) q.wait = 0; else if (q.wait > 14) { q.tired = true; const t = q.from; q.from = q.to; q.to = t; q.dx *= -1; q.dz *= -1; W.next(q, () => this.r()); } } }
     let pace = this.wet && !q.umbrella ? 1.24 : 1, stepAside = 0;
@@ -436,7 +445,14 @@ export class Life {
     const ahead = dx * fx + dz * fz, lateral = -dx * fz + dz * fx;
     const pass = !over && p.v > 2 && ahead > 0 && ahead < p.v * 1.35 && Math.abs(lateral) < 1.55;
     const room=!over && q.notice>0 && q.notice<1.63 && d<11 && Math.abs(lateral)<2.1;
-    const yieldSide = room ? q.makeRoom*.58*Math.min(1,q.notice*2) : pass ? (lateral < 0 ? -1 : 1) * (fx * q.dx + fz * q.dz) * .46 : 0;
+    let yieldSide = room ? q.makeRoom*.70*Math.min(1,q.notice*3) : pass ? (lateral < 0 ? -1 : 1) * (fx * q.dx + fz * q.dz) * .46 : 0;
+    if(room && Math.abs(yieldSide)>.1) {
+      // Check the projected step against walls and fixed street furniture.
+      const offset=q.keep+yieldSide, along=Math.min(q.len,q.s+.26);
+      const x=g[q.from*2]+q.dx*along-q.dz*offset;
+      const z=g[q.from*2+1]+q.dz*along+q.dx*offset;
+      if(this.city.clearance(x,z,.34)<.32) yieldSide=0;
+    }
     q.avoid = (q.avoid || 0) + (yieldSide + Math.max(-.4, Math.min(.4, stepAside)) - (q.avoid || 0)) * Math.min(1, dt * 5);
     { const k = 1 - Math.exp(-dt * 4), s = Math.min(q.s, q.len), o = over && !hold ? q.keep * 2.2 : q.keep + q.avoid; q.X += (g[q.from * 2] + q.dx * s - q.dz * o - q.X) * k; q.Z += (g[q.from * 2 + 1] + q.dz * s + q.dx * o - q.Z) * k; let t = Math.atan2(q.dx, -q.dz) - q.yaw + (hold ? .85 * Math.sin(q.wait * 3.6) : 0); t = Math.atan2(Math.sin(t), Math.cos(t)); q.yaw += t * (1 - Math.exp(-dt * 5)); }
     if (d < 1.6 && d > .01) { const k = (1.6 - d) * dt * 8; q.X += dx / d * k; q.Z += dz / d * k; } this.show(q, eye, w < 0 ? q.yaw : Math.atan2(-dx, dz), pose, q.hop ? Math.sin(q.hop / .45 * Math.PI) * .16 : 0);

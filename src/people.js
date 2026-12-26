@@ -142,6 +142,9 @@ if(vFace.z>.01) {
   float weight=1.-smoothstep(.38,1.,length(mouth/vec2(58.,34.)));
   float wide=1.+vWidth*.23;
   vec2 sampleAt=rel-vec2(0.,19.5*lid*vClose);
+  // Keep the eye corners and lids stationary as the irises track a partner.
+  vec2 iris=vec2(abs(rel.x)-53.,rel.y);
+  sampleAt+=vGaze*(1.-smoothstep(.42,1.,length(iris/vec2(23.,11.))))*(1.-vClose);
   sampleAt.x-=mouth.x*(wide-1.)*weight;
   sampleAt.y-=weight*vSpeak*6.*clamp(mouth.y*.2,-.55,1.);
   vec2 coord=uEyes+sampleAt/vec2(1774.,887.);
@@ -158,7 +161,7 @@ if(vFace.z>.01) {
 }`
 const centres={karim:[227,175],khadija:[664,177],nadia:[1117,184],youssef:[1560,175],
   salma:[233,618],driss:[672,614],imane:[1114,625],hassan:[1570,608]}
-const varyingFace='varying vec3 vFace;varying float vClose,vSpeak,vWidth;flat varying vec4 vFit;flat varying float vGrey;'
+const varyingFace='varying vec3 vFace;varying float vClose,vSpeak,vWidth;flat varying vec4 vFit;flat varying float vGrey;flat varying vec2 vGaze;'
 
 /** A crowd that shares one body: every copy walks at its own point of the cycle. */
 export class Crowd {
@@ -197,13 +200,14 @@ export class Crowd {
             const faces=female.has(p.name)?women:men
             s.uniforms.tExtras={value:p.extras||p.atlas}
             s.uniforms.uFit={value:faces.map(row=>new THREE.Vector4(...row))}
+            s.uniforms.uShape={value:faces.map(row=>new THREE.Vector3(row[4],row[5],row[7]))}
             const tone={youssef:[.54,.46,.42],imane:[.88,.84,.83],nadia:[.92,.88,.86]}[p.name]
             s.uniforms.uComplexion={value:new THREE.Vector3(...(tone||[1,1,1]))}
             s.uniforms.uHead={value:new THREE.Vector3(...p.joints[p.bones.indexOf('head')])}
             s.uniforms.uEyes={value:new THREE.Vector2(centre[0]/1774,centre[1]/887)}
             s.fragmentShader=varyingFace+'uniform sampler2D tPortrait,tExtras;uniform vec3 uComplexion;uniform vec2 uEyes;\n'+s.fragmentShader
           }
-          s.vertexShader = (close?varyingFace+'attribute vec4 aPortrait,aIdentity;uniform vec4 uFit[24];uniform vec3 uHead;uniform vec2 uEyes;attribute vec4 aAct;':'')+`uniform sampler2D tBones;attribute vec4 aWalk;attribute vec4 aCloth;attribute float aTint;attribute vec4 skinIndex,skinWeight;flat varying vec4 vCloth;varying vec3 vRest;${wear ? 'uniform sampler2D tCloth;uniform float uLim;attribute float aRef;' : ''}vec3 strayed,facing;
+          s.vertexShader = (close?varyingFace+'attribute vec4 aPortrait,aIdentity;uniform vec4 uFit[24];uniform vec3 uShape[24];uniform vec3 uHead;uniform vec2 uEyes;attribute vec4 aAct;':'')+`uniform sampler2D tBones;attribute vec4 aWalk;attribute vec4 aCloth;attribute float aTint;attribute vec4 skinIndex,skinWeight;flat varying vec4 vCloth;varying vec3 vRest;${wear ? 'uniform sampler2D tCloth;uniform float uLim;attribute float aRef;' : ''}vec3 strayed,facing;
 mat4 bone(float i,int f){f+=int(aWalk.w);int x=int(i)*3;vec4 a=texelFetch(tBones,ivec2(x,f),0),b=texelFetch(tBones,ivec2(x+1,f),0),c=texelFetch(tBones,ivec2(x+2,f),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}
 mat4 pose(int f){mat4 m=bone(skinIndex.x,f)*skinWeight.x;
 if(skinWeight.y>0.)m+=bone(skinIndex.y,f)*skinWeight.y;
@@ -227,11 +231,13 @@ strayed=vec3(0.);facing=vec3(0.);${wear ? `if(aRef>-.5&&aWalk.y<.99)${clothGLSL(
           if(close) sk+=`
 vFace=vec3(aPortrait.xy*aPortrait.z,aPortrait.z);vSpeak=aAct.x;vClose=aAct.y;
 vFit=aIdentity.x>0.?uFit[max(0,int(aIdentity.x)-1)]:vec4(0.);
-vGrey=fract(aIdentity.w);
+vec3 faceShape=aIdentity.x>0.?uShape[max(0,int(aIdentity.x)-1)]:vec3(0.);
+vGrey=faceShape.z;
+vGaze=aIdentity.yz;
 vWidth=aAct.w;
 float down=(aPortrait.y-uEyes.y)*887.;
-strayed.x+=position.x*aIdentity.y*vFace.z*smoothstep(8.,94.,down);
-strayed.z-=aIdentity.z*vFace.z*smoothstep(68.,141.,down);
+strayed.x+=position.x*faceShape.x*vFace.z*smoothstep(8.,94.,down);
+strayed.z-=faceShape.y*vFace.z*smoothstep(68.,141.,down);
 strayed.y-=aPortrait.w*.007*vSpeak;
 float lipArea=vFace.z*(1.-smoothstep(8.,34.,abs(down-119.)));
 strayed.x+=position.x*vWidth*.085*lipArea;
@@ -239,13 +245,13 @@ strayed.z+=lipArea*min(vWidth,0.)*.004;
 float garment=aTint*255.;
 if(garment>20. && garment<60.) {
   float torso=1.-smoothstep(.16,.29,abs(position.x));
-  strayed.xz+=position.xz*max(0.,aIdentity.y)*torso;
+  strayed.xz+=position.xz*max(0.,faceShape.x)*torso;
 } else if(garment>140. && garment<180.) {
   strayed.z+=.006*sin((position.y+.5*position.x)*64.)*(1.-smoothstep(uHead.y-.13,uHead.y,position.y));
 }
 float crown=smoothstep(.04,.135,position.y-uHead.y);
-strayed.y+=crown*(aIdentity.y*.16);
-strayed.x+=crown*position.x*aIdentity.y;
+strayed.y+=crown*(faceShape.x*.16);
+strayed.x+=crown*position.x*faceShape.x;
 float neck=smoothstep(uHead.y-.12,uHead.y,position.y);
 float nod=aAct.z*neck;
 strayed.y+=nod*(position.z-uHead.z);
@@ -277,12 +283,16 @@ if(garment>251.5 && garment<252.5 && aIdentity.w<1.) strayed=uHead-position;`
     m.userData.c.setXYZW(i,cloth.r,cloth.g,cloth.b,actor.look||0)
     if(m.userData.act) {
       const id=this.p.extras ? actor.face||0 : 0
-      const fit=id && (female.has(this.p.name)?women:men)[id-1]
       const cap=pose!==9 && id>0 && (id%5===1 || id%13===0)
-      m.userData.identity.setXYZW(i,id,fit?fit[4]:0,fit?fit[5]:0,(fit?fit[7]:0)+(cap?1:0))
       const seed=id*7.31+actor.size*145+(actor.who||0)*2.7
       const speaking=!!actor.mouth
       const listening=actor.listener>0
+      // Quick changes of fixation between words, with shorter breaks for listeners.
+      const period=(speaking?2.16:3.72)+(seed%1)*.52
+      const beatAt=(time+seed)%period
+      const away=Math.min(1,beatAt*12,Math.max(0,((speaking?.47:.29)-beatAt)*12))
+      const x=(actor.gaze||0)*(1-away)+away*(seed%2>1?-4:4)
+      m.userData.identity.setXYZW(i,id,x,-away*1.9,cap?1:0)
       const jaw=speaking ? actor.mouth() : 0
       const blink=Math.max(0,1-Math.abs((time+seed)%(3.4+actor.size)-.12)/.095)
       const beat=listening ? Math.max(0,actor.listenFor-actor.listener-.33) : 0
