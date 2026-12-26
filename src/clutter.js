@@ -57,7 +57,7 @@ export class Clutter {
     for (const k in G) G[k].dispose(); this.mesh = this.pools[0].b; this.at = [1e9, 1e9, 0]; return this;
   }
   update(x, z, force) {
-    const K = THREE.MathUtils.clamp(Scatter.reach, .4, 1.25); if (!force && Math.hypot(x - this.at[0], z - this.at[1]) < 7 && this.at[2] === K) return false; this.at = [x, z, K];
+    const K = THREE.MathUtils.clamp(Scatter.reach, .4, 1.25); if (!force && Math.hypot(x - this.at[0], z - this.at[1]) < 7 && this.at[2] === K) return false; this.reach = K; this.at = [x, z, K];
     const all = [], R = 85 * K; for (let i = Math.floor((x - R) / 40); i <= Math.floor((x + R) / 40); i++) for (let j = Math.floor((z - R) / 40); j <= Math.floor((z + R) / 40); j++) for (const q of this.cells.get(i * 4096 + j) || []) { const d = Math.hypot(q[1] - x, q[3] - z); if (d < R) all.push([d, q]); } all.sort((a, b) => a[0] - b[0]);
     for (const p of this.pools) { let n = 0; for (const [d, q] of all) { if (d < p.from * K || d >= p.reach * K || p.id[q[0]] === undefined) continue; if (n >= p.n) break; p.b.setGeometryIdAt(n, p.id[q[0]]); p.b.setMatrixAt(n, M.compose(one.set(q[1], q[2], q[3]), Q.setFromEuler(E.set(q[6], -q[4], 0, 'YXZ')), two.setScalar(q[5]))); p.b.setColorAt(n, q[7] ? tint.set(q[7]) : white); if (n >= p.used) p.b.setVisibleAt(n, true); n++; } for (let i = n; i < p.used; i++) p.b.setVisibleAt(i, false); p.used = n; }
     return true;

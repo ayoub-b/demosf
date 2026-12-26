@@ -1,3 +1,4 @@
+import { Directions } from './directions.js';
 import { showers } from './weather.js';
 import { RoadDetails } from './road.js';
 import { PaceRider } from './ghost.js';
@@ -113,7 +114,28 @@ const act = {
       still = 1; shadowTick = 0;
     }
     if (k === 'sound') { audio.start(); audio.mute(!v); } if (k === 'radio') { audio.start(); audio.tuneTo(v); ui.onair(v); } if (k === 'quality') quality(); if (k === 'cam') { snap = true; still = 1; } keep(); }, hour(h) { still = 1; hour = h; G.sky.setHour(h); lights(); },
-  street() { if (run) stopJobs(); const s = G.city.nearestStreet(G.bike.x, G.bike.z, e => e.kind <= 4 && e.w > 3); if (s) { const p = s.edge.path.at(s.s); putBike(s.x, s.z, Math.atan2(p.dx, -p.dz)); } act.close(); },
+  street() {
+    if (run && route) {
+      // Return to a clear spot behind the current projection, never skip a gate.
+      const b = G.bike, q = route.project(b.x, b.z);
+      for (let behind=3; behind<=36; behind+=2) {
+        const p = route.at(q.s-behind);
+        if (G.city.clearance(p.x,p.z,1.4)<1 || G.life.crowded(p)) continue;
+        putBike(p.x,p.z,Math.atan2(p.dx,-p.dz));
+        if (run.started) {
+          run.penalty += 3000;
+          run.nextHit = run.elapsed+1200;
+          run.track(b,true);
+        }
+        directions = new Directions(route);
+        lost = 0;
+        feedback.pulse('brake');
+        break;
+      }
+      act.close();
+      return;
+    }
+    if (run) stopJobs(); const s = G.city.nearestStreet(G.bike.x, G.bike.z, e => e.kind <= 4 && e.w > 3); if (s) { const p = s.edge.path.at(s.s); putBike(s.x, s.z, Math.atan2(p.dx, -p.dz)); } act.close(); },
   home() { stopJobs(); keep(); Object.assign(save, { x: G.bike.x, z: G.bike.z, yaw: G.bike.yaw }); ui.close(); open = false; mode = 'title'; setRoute(null); target = null; ui.title(true); },
   jump(id) { const p = PLACES.find(q => q.id === id); act.close(); stopJobs(); setRoute(null); target = null; putBike(p.x, p.z, Math.atan2(p.look[0] - p.x, -(p.look[1] - p.z))); snap = true; },
   photo() { ui.close(); open = true; const { renderer, scene, cam } = G, vis = guide.visible; guide.visible = beacon.visible = false; const r = renderer.getPixelRatio(); renderer.setPixelRatio(Math.min(2, Math.sqrt((PHONE ? 2250000 : 5400000) / (innerWidth * innerHeight)), Math.max(r, 1920 / innerWidth))); G.post.fit(); paintAll(); const url = canvas.toDataURL('image/jpeg', .92); renderer.setPixelRatio(r); guide.visible = vis; ui.photo(url); } };
@@ -122,7 +144,8 @@ const ui = new UI(set, act); let snap = true, rung = 0, guide, beacon;
 const T = () => W[set.lang];
 
 // ---- jobs: finding the way, delivering, being carried ------------------------
-function setRoute(r) { route = r; if (!G) return; guide.visible = !!r; if (r) { guide.geometry.dispose(); const f = new Flat(9e9); f.ribbon(r.pts, .75); guide.geometry = f.geos()[0][0]; } }
+let directions;
+function setRoute(r) { route = r; lost = 0; directions = r && run ? new Directions(r) : null; if (!G) return; guide.visible = !!r; if (r) { guide.geometry.dispose(); const f = new Flat(9e9); f.ribbon(r.pts, .75); guide.geometry = f.geos()[0][0]; } }
 const open2 = (x, z, X, Z) => { const l = Math.hypot(X - x, Z - z); for (let s = 0; s <= l; s += 1) if (G.city.clearance(x + (X - x) * s / l, z + (Z - z) * s / l, 1.2) < 1) return false; return l > 0; };
 function aim(p) { target = p; const b = G.bike; let r = null;
   if (run?.course.id === 'market' && run.stage === 1 && Math.hypot(b.x - 240, b.z + 190) < 12) {
@@ -168,11 +191,16 @@ function arrive(dt) {
     feedback.pulse('reward');
     aim(PLACES.find(p => p.id === run.course.gates[run.stage]));
   }
+  const q = route && target && route.project(b.x, b.z);
+  const cue = run && q && directions?.update(b, q, dt);
   if (run && slowTick <= dt) {
-    const distance = route ? route.length - route.project(b.x, b.z).s : Math.hypot(target.x - b.x, target.z - b.z);
-    ui.race(run, placeName(target), distance);
+    const distance = q ? route.length - q.s : Math.hypot(target.x - b.x, target.z - b.z);
+    ui.race(run, placeName(target), distance, cue);
   }
-  if (route && target) { const q = route.project(b.x, b.z); if (q.d > 32 && (lost += dt) > 1) { lost = 0; aim(target); } else if (q.d <= 32) lost = 0; }
+  if (q) {
+    lost = q.d > 32 ? lost + dt : 0;
+    if (lost > 1 || directions?.backwards > 3 && cue?.wrong) aim(target);
+  }
 }
 let laneAt = 0, lane = 1, laneIs = 1, lookAt = 0; const self = { w: 0, k: 1, t: 9, n: 0, next: 0 };
 let here = null, pauseTour = 0, lost = 0, jam = 0, onFoot = 0, jamSide = 0, held = 0, heldX = 0, heldZ = 0;
@@ -231,7 +259,12 @@ function quality() { const q = set.quality; stepAt = q === 'low' ? 1 : q === 'hi
 function useStep() { [level, ratio] = STEPS[stepAt]; apply(); }
 function apply() {
   G.drops.density(level); const { renderer, sky, post, scatters, life } = G; renderer.setPixelRatio(pixelRatio(ratio)); const px = [1024, 1024, 2048, 4096][level]; if (px !== G.px) { G.px = px; sky.shadowSize(px, level > 2 ? 120 : level ? 85 : 60); renderer.shadowMap.needsUpdate = true; } post.samples([0, 2, 4, 4][level]); post.full = level > 1; { const O = post.mOut, on = level > 1 && !calm; const key = (on ? 2 : 0) + (level ? 1 : 0); if (O.key !== key) { O.key = key; O.defines = { ...(on ? { BLUR: '' } : {}), ...(level ? { SHARP: '' } : {}) }; O.needsUpdate = true; } } post.glow = level > 0; for (const [o, need] of G.casts) o.castShadow = level >= need;
-  const k = level === 1 && ratio > 1.4 ? .8 : [.4, .6, 1, 1.25][level]; life.near = (PHONE ? 28 : 33) * k; life.fine = k; if (k !== Scatter.reach) { Scatter.reach = k; tidy[0] = 1e9; const f = G.cam.position; for (const s of scatters) s.update(f.x, f.z, true, gazeAt(), G.half); } fit(); times.length = 0; ignore = Math.max(ignore, .6);
+  const k = level === 1 && ratio > 1.4 ? .8 : [.4, .6, 1, 1.25][level]; life.near = (PHONE ? 28 : 33) * k; life.fine = k; if (k !== Scatter.reach) { Scatter.reach = k; tidy[0] = 1e9; // Initial warm-up is off the clock. In play, keep the old meshes until
+    // the regular rolling update reaches them, even on a stationary camera.
+    if (!window.ride) {
+      const f = G.cam.position, yaw = gazeAt();
+      for (const s of scatters) s.update(f.x, f.z, true, yaw, G.half);
+    } } fit(); times.length = 0; ignore = Math.max(ignore, .6);
 }
 /** Check median and 95th percentile over each forty-frame window. A step up that turns out too heavy is taken back and not tried again for a while;
     a step down that gains nothing means the device itself holds the pace (a battery saver, a 30 Hz screen), so the better picture returns. */

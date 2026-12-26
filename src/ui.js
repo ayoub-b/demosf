@@ -58,7 +58,7 @@ export class UI {
     v.querySelector('.go').onclick = () => this.act.startRun();
     v.querySelector('[aria-pressed=true]').focus({ preventScroll: true });
   }
-  race(run, name, metres) {
+  race(run, name, metres, cue) {
     const box = $('race');
     if (!box) return;
     box.hidden = !run;
@@ -66,7 +66,11 @@ export class UI {
     if (!run) return;
     const [time, goal, delta] = box.children;
     time.textContent = clock(run.time);
-    goal.textContent = (run.stage === 2 ? '⚑ ' : '1/2 · ') + name + ' · ' + Math.round(metres || 0) + ' m';
+    goal.classList.toggle('urgent', !!cue?.wrong || cue?.distance <= 12);
+    goal.dir = cue && !cue.wrong ? 'ltr' : 'auto';
+    goal.textContent = cue?.wrong ? '↶ ' + this.t.wrong :
+      cue ? cue.arrow + ' ' + cue.distance + ' m · ' + name :
+      (run.stage === 2 ? '⚑ ' : '1/2 · ') + name + ' · ' + Math.round(metres || 0) + ' m';
     const diff = run.split - run.best.split;
     const comparison = run.split && run.best.split ? (diff > 0 ? '+' : '−') + (Math.abs(diff) / 1000).toFixed(1) + ' s' : run.split ? '✓ ' + clock(run.split) : '';
     const podium = run.course.goals.findIndex(s => s * 1000 >= run.time);
@@ -136,7 +140,7 @@ export class UI {
       <button class="go big" data-a="close">${t.resume}</button>
       <div class="row"><button class="ask" data-a="${st.racing ? 'startRun' : 'brief'}">${G('tour')}<b>${st.racing ? t.retryRun : t.cup}</b></button>${st.racing ? `<button class="alt" data-a="quitRun">${t.quitRun}</button>` : ''}</div>
       <button class="ask" data-a="search">${G('find')}<span><b>${f.goto}</b>${f.ask}</span></button>
-      <div class="tiles">${tile('map', 'point', t.map, `${st.reached}/${PLACES.length} ★`)}${tile('garage', 'bike', t.garage, `${st.cats}/30`)}${tile('photo', 'photo', t.photo)}${tile('tour', 'tour', t.tour)}${tile('street', 'road', f.stuck)}${tile('home', 'home', t.home)}</div>
+      <div class="tiles">${tile('map', 'point', t.map, `${st.reached}/${PLACES.length} ★`)}${tile('garage', 'bike', t.garage, `${st.cats}/30`)}${tile('photo', 'photo', t.photo)}${tile('tour', 'tour', t.tour)}${tile('street', 'road', f.stuck, st.racing ? '+3 s' : '')}${tile('home', 'home', t.home)}</div>
       <section><h3>${f.time}<output dir="ltr">${hh(hour)}</output></h3><div class="four">${TIMES.map(([g, h], i) => `<button data-h="${h}" aria-pressed="${Math.abs(h - hour) < .6}">${G(g)}<span>${f.when[i]}</span></button>`).join('')}</div><input id="hour" type="range" min="0" max="23.75" step=".25" value="${hour}" aria-label="${t.hour}">${sw('flow', t.flow)}${sw('rain', t.rain)}</section>
       <section><h3>${f.soundS}</h3>${sw('sound', t.sound)}${this.act.feedback.available ? `<h3>${t.vibration[0]}</h3>${seg('haptics', ['off','light','full'].map((k,i) => [k,t.vibration[i+1]]))}` : ''}${seg('radio', STATIONS.map((q, i) => [i, q ? (s.lang === 'ar' ? q.ar : q.fr) : t.silent]))}</section>
       <details ${more ? 'open' : ''}><summary>${G('gear')}<b>${f.settings}</b></summary><div class="set"><span>${t.camera}</span>${seg('cam', [['third', t.third], ['first', t.first]])}</div><div class="set"><span>${t.quality}</span>${seg('quality', [['auto', t.auto], ['low', t.low], ['high', t.high]])}</div>${this.touch ? sw('look', t.look) : ''}<div class="set"><span>${t.controls}</span><p>${this.touch ? t.keysT : t.keys + '. ' + t.cam}</p></div>${st.metrics?.frames ? `<div class="set"><span>${t.performance}</span><p dir="ltr">${st.metrics.fps.toFixed(1)} fps · P95 ${st.metrics.p95} ms · P99 ${st.metrics.p99} ms</p></div>` : ''}<p class="fine">${t.credits}</p></details></div>`);

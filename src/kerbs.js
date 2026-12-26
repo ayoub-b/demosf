@@ -27,7 +27,7 @@ export class Kerbs {
     return Float32Array.from(out);
   }
   update(x, z, force, yaw = null, half = 1) {
-    const L = this.last; if (!force && !this.more && L && Math.hypot(x - L[0], z - L[1]) < 6 && (yaw === null || Math.abs(Math.atan2(Math.sin(yaw - L[2]), Math.cos(yaw - L[2]))) < .2)) return false; this.last = [x, z, yaw];
+    const L = this.last; if (!force && this.reach === Scatter.reach && !this.more && L && Math.hypot(x - L[0], z - L[1]) < 6 && (yaw === null || Math.abs(Math.atan2(Math.sin(yaw - L[2]), Math.cos(yaw - L[2]))) < .2)) return false; this.reach = Scatter.reach; this.last = [x, z, yaw];
     const t = performance.now(), m = this.mesh, M = m.instanceMatrix.array, C = m.instanceColor.array, R = REACH * Math.min(1.3, Scatter.reach), seen = this.seen, sx = Math.sin(yaw ?? 0), sz = -Math.cos(yaw ?? 0); let n = 0; this.more = false; seen.clear();
     this.city.streets.near(x, z, R, ([e]) => {
       if (seen.has(e)) return; seen.add(e); if (e.kind > 4 || e.w < 4.6 || !(e.side > .6) || !this.city.main[e.a]) return;

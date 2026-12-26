@@ -129,3 +129,4 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--blue)}.hr{d
 .podium div{border-top:4px solid #d59a28;padding-top:7px}.podium div:nth-child(2){border-color:#9cabb9}.podium div:last-child{border-color:#b67850}
 .podium b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
 .cup .lead{font-size:14px;color:var(--soft);line-height:1.55}
+#race span.urgent{color:#ffdc95;font-weight:bold}

@@ -63,7 +63,7 @@ Open **Menu → Casablanca Cup** while riding. Pick a course and ride through th
 | Harbour sprint | Marina | Casa-Port | Clock Tower |
 | Garden crossing | Mohammed V Square | Sacré-Cœur | Twin Center |
 
-The clock follows simulated riding time, starting on the first forward pedal stroke. Stopping along the way counts, opening a menu pauses the run, and a hard impact adds three seconds. A translucent green cyclist and a matching marker on the minimap replay your personal best for that course. Times, splits and up to 20 minutes of route samples stay in this browser’s local storage.
+The clock follows simulated riding time, starting on the first forward pedal stroke. Stopping along the way counts, opening a menu pauses the run, and a hard impact adds three seconds. The race clock warns you about upcoming turns and wrong-way riding. If blocked, use the road button in the menu to rejoin behind your current position for a three-second penalty. A translucent green cyclist and a matching marker on the minimap replay your personal best for that course. Times, splits and up to 20 minutes of route samples stay in this browser’s local storage.
 
 On touchscreens, slide farther from the middle of the steering arrows for a sharper turn. Touch high on the brake for light pressure and slide down for full braking. Hold to stay stopped, then release and press again to back up. Dirt and setts offer less grip than asphalt.
 

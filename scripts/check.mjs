@@ -48,11 +48,20 @@ const jobs = {
       run.update(false, .5); run.track({ x: 15, z: 0 });
       replay.update(false, .5);
       const stopped = replay.ghost();
-      return { pulses, unavailable, pad, m, stable, hitch, red, green, opposite,
+      const { Directions } = await import('./directions.js');
+      const { Path } = await import('./city.js');
+      const nav = new Directions(new Path([0,0,0,-80,60,-80,60,-160]));
+      const point = (s,yaw,dt=.1) => nav.update({v:8,yaw},{s,d:0},dt);
+      const right = point(49,0), left = point(110,Math.PI/2);
+      point(49,0); const away = point(47,Math.PI,.1), wrong = point(40,Math.PI,.6);
+      const recovery = point(40,0);
+      return { right, left, away, wrong, recovery, pulses, unavailable, pad, m, stable, hitch, red, green, opposite,
         stopped, bothRed: light(15.5, true) === 3 && light(15.5, false) === 3, ghost };
     });
     ok('haptic priority, cancellation, light and off', JSON.stringify(r.pulses) === '[[10,47,8],[66,54,25],0,[6,47,5],0]', JSON.stringify(r.pulses));
     ok('missing vibration and gamepad fallback', r.unavailable && r.pad[0][0] === 'dual-rumble' && r.pad[1] === 'reset');
+    ok('approach, turn, wrong way and recovery', r.right?.arrow === '↱' && r.right.distance===31 && r.left?.arrow==='↰' &&
+      !r.away?.wrong && r.wrong?.wrong && !r.recovery?.wrong);
     ok('pause excluded from frame stats', r.m.frames === 101 && r.m.p95 === 16 && r.m.over50 === 1);
     ok('quality accounts for tail latency', r.stable.spare && r.hitch.heavy && !r.hitch.spare);
     ok('signals stop only their lane and allow clearance', r.red === 0 && r.green === 8 && r.opposite === 8 && r.bothRed);
@@ -124,6 +133,27 @@ const jobs = {
       const ghost = ride.G.scene.getObjectByName('Personal best');
       return ghost?.visible && Math.hypot(ghost.position.x - a.x, ghost.position.z - a.z) < .02;
     }));
+    const refresh = await p.evaluate(() => {
+      const list = ride.G.scatters, calls = [];
+      const originals = list.map(s => s.update);
+      list.forEach((s,i) => { s.update = function(...args) {
+        const changed = originals[i].apply(this,args);
+        if (changed) calls[calls.length-1]++;
+        return changed;
+      }; });
+      calls.push(0);
+      ride.level(1);
+      const atChange = calls.shift();
+      for (let i=0; i<Math.ceil(list.length/8)+1; i++) {
+        calls.push(0);
+        ride.step(.005, 100+i*5);
+      }
+      list.forEach((s,i) => s.update = originals[i]);
+      const all = list.every(s => s.reach === .6);
+      ride.level(0);
+      return { batches:list.length, atChange, peak:Math.max(...calls), frames:calls.length, all };
+    });
+    ok('scenery updates spread across frames', refresh.atChange===0 && refresh.peak<=8 && refresh.all, JSON.stringify(refresh));
     const contacts = await p.evaluate(() => {
       const road = ride.G.road, mark = [...road.cells.cells.values()].flat().find(q => q.iron);
       const b = { v: 5, yaw: Math.atan2(mark.dx, -mark.dz), vh: 0 };
@@ -152,6 +182,13 @@ const jobs = {
     ok('showers lengthen stopping distance', brake.visible && brake.wet > brake.dry*1.25, JSON.stringify(brake));
     if (out) await shot(p, 'wet');
     await p.evaluate(() => ride.act.set('rain', false));
+    const rejoin = await p.evaluate(() => {
+      const r=ride.state().run; r.started=true;
+      const before=r.penalty; ride.act.menu();
+      document.querySelector('[data-a=street]').click();
+      return ride.state().run === r && r.penalty-before===3000 && !ride.state().open;
+    });
+    ok('recover onto route with a three second penalty',rejoin);
     const pad = await p.evaluate(() => {
       const controller = { connected: true, axes: [], buttons: Array.from({ length: 10 }, () => ({ pressed: false, value: 0 })) };
       Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [controller] });
@@ -259,22 +296,38 @@ if (only.includes('course')) jobs.course = async () => {
     await p.click('[data-a=brief]');
     if (out) await p.screenshot({path:out+'/cup.png'});
     for (const id of ['market','harbour','gardens']) {
-    await p.click('[data-course='+id+']');
-    await p.click('[data-a=startRun]');
+    // The test drives frames manually. Dispatch the two DOM clicks without
+    // waiting for animation frames from the software compositor between courses.
+    await p.evaluate(id => {
+      document.querySelector('[data-course='+id+']').click();
+      document.querySelector('[data-a=startRun]').click();
+    }, id);
     const drive = await p.evaluate(() => {
       const { state, act, G, step } = ride, b = G.bike;
 
       const pad = { connected: true, axes: [0], buttons: Array.from({length: 10}, () => ({ value: 0 })) };
       Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad] });
       const log = [];
-      let stage = 0, blocked = 0;
-      for(let t = 0; t < 10500 && state().run; t++) {
+      let ticks = 0, stage = 0, blocked = 0, recoveries = 0, last = Infinity, stale = 0;
+      ride.set.flow = false;
+      // Allow a cautious 2 m/s pace through the longest route, including traffic stops.
+      for(let t = 0; t < 22500 && state().run; t++) {
+        ticks++;
         const { run, route } = state(), q = route.project(b.x, b.z);
         if(stage !== run.stage) {
           stage=run.stage;
           log.push({ stage, metres: Math.round(route.length), start: [b.x,b.z], end:[state().target.x,state().target.z] });
         }
-        const ahead = route.at(q.s+2.6+b.v*.55);
+        const remaining = route.length - q.s;
+        if (remaining < last - 2 || last < remaining - 60) { last=remaining; stale=0; }
+        if (++stale > 230 || blocked>100) {
+          if (recoveries++ >= 3) break;
+          act.menu();
+          document.querySelector('[data-a=street]').click();
+          if (!state().run) throw Error('recovery lost the race');
+          stale=blocked=0; last=Infinity;
+        }
+        const ahead = route.at(q.s+3.4+b.v*.55);
         const turn = Math.atan2(ahead.x - b.x, b.z - ahead.z)-b.yaw;
         const angle = Math.atan2(Math.sin(turn),Math.cos(turn));
         pad.axes[0]=Math.max(-1,Math.min(1,angle*2.7));
@@ -283,10 +336,10 @@ if (only.includes('course')) jobs.course = async () => {
         pad.buttons[6].value = b.v > speed+.7 ? .75 : 0;
         step(1/25,t*40);
         if (b.v < .3) blocked++; else blocked = 0;
-        if(blocked>100)break;
+        if (blocked===15) act.bell();
       }
       delete navigator.getGamepads;
-      return {log, finished:!state().run, last:[b.x,b.z],dist:b.dist};
+      return {log, recoveries, seconds:ticks/25, finished:!state().run, last:[b.x,b.z],dist:b.dist};
     });
     ok('ride the full course with steering and pedals '+id, drive.finished && drive.log.length === 2, JSON.stringify(drive));
     await p.evaluate(() => ride.act.brief());
