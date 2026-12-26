@@ -1,3 +1,4 @@
+import { beginTraffic, resolveTraffic, insideTraffic, closePass, clearImpact } from './impact.js';
 import { customerStep, cancelStop } from './curbside.js';
 import { rideDelivery, followDelivery, tramBlocked } from './couriers.js';
 import { bagColors, jackets, deliveryBox, bank } from './delivery-box.js';
@@ -411,7 +412,7 @@ export class Life {
       if (first && k < 4 && D > 85 && this.r() < .82) continue;
       if(o.car && this.mopeds.some(c=>c!==o && c.delivery && !c.off && Math.hypot(c.X-s.x,c.Z-s.z)<8)) continue;
       if (o.car && this.cars.some(c => c !== o && !c.off && c.X !== undefined && Math.hypot(c.X - s.x, c.Z - s.z) < 9.5)) continue; o.edge = e; o.dir = e.one || this.r() < .5 ? 1 : -1; o.s = o.dir > 0 ? s.s : e.len - s.s; o.off = false; o.X = undefined;
-      o.dodge = o.dg = o.ghost = o.wait = o.stuck = o.long = o.hc = o.tooted = o.braking = 0;
+      o.dodge = o.dg = o.ghost = o.wait = o.stuck = o.long = o.hc = o.impactBrake = o.tooted = o.braking = 0;
       o.plan = null; o.reaction = 0; o.py = undefined; return true; } return false;
   }
   approach(o, ok, free) {
@@ -453,6 +454,7 @@ export class Life {
   slip(c, want) { const l = this.cars; for (let i = 0; i < l.length; i++) { const o = l[i]; if (o.off || o.X === undefined) continue; const x = o.X - c.X, z = o.Z - c.Z; if (x > 13 || x < -13 || z > 13 || z < -13) continue; const f = x * c.dx + z * c.dz; if (f > 0 && f < 6 + o.half && Math.abs(x * -c.dz + z * c.dx) < 1.35) want = Math.min(want, Math.max(0, (f - o.half - 1.4) * 1.5)); } return want; }
   drive(c, dt, p, eye, first, fx, fz) {
       c.car = true; const way = c.model === 'bus' ? line : road; if (!c.off && this.spare(c, this.on.cars, this.want.cars, p, 95)) { c.off = true; this.on.cars--; return; } if (c.off || Math.hypot(c.X - p.x, c.Z - p.z) > 235) { if (!c.off) { c.off = true; this.on.cars--; } if (this.on.cars >= this.want.cars || way === line && (this.hour < 5.5 || this.hour > 23.2)) return; if (!this.spawn(c, p, 95, 215, way, first)) return; this.on.cars++; c.v = 7; }
+      beginTraffic(c,dt);
       let want = c.edge.mood === VILLA ? 6.8 : [13, 11, 9, 6.5][c.edge.kind];
       if (this.wet) want *= .84;
       if (c.X !== undefined) { const g = gap(c, p.x, p.z, 1.55), X = p.x - c.X, Z = p.z - c.Z, l = X * c.dx + Z * c.dz, s = X * -c.dz + Z * c.dx, vl = p.v * (fx * c.dx + fz * c.dz), vs = p.v * (fz * c.dx - fx * c.dz);
@@ -462,36 +464,42 @@ export class Life {
           want = Math.min(want, Math.max(0, (g - (this.wet ? 2.35 : 1.6)) * (this.wet ? .87 : 1.1) + Math.max(0, vl) * .8)); if (l > -1 && l < 45 && vl < c.v) for (let t = .25; t < 3.1; t += .25) if (Math.abs(s + vs * t) < 1.6 && Math.abs(l + (vl - c.v) * t) < c.half + 1.4) { want = Math.min(want, vl > 1 ? vl * .8 : t < 2.2 ? 0 : 3); break; } }
         { const yx = Math.sin(c.yaw), yz = -Math.cos(c.yaw), a = X * yx + Z * yz, b = Math.abs(X * -yz + Z * yx); let hit = a > -.5 && a < c.half + 1.3 + c.v * (this.wet ? .83 : .55) && b < 1.45 + Math.min(.5, c.v * .06); const rx = p.v * fx - (c.mx || 0), rz = p.v * fz - (c.mz || 0); for (let t = .1; t < 1.3 && !hit; t += .15) { const u = X + rx * t, w = Z + rz * t; hit = Math.abs(u * yx + w * yz) < c.half + .7 && Math.abs(u * -yz + w * yx) < 1.5; } if (hit) { want = 0; if (c.v > 2) c.v = Math.max(want, c.v - 7 * dt); } }
         if (g < 6 && c.v < 1) { if (!c.tooted) { c.tooted = 8; this.horn = { pan: -(X * -fz + Z * fx) / Math.max(4, Math.hypot(X, Z)) }; this.news.push({ k: 'wait', X: c.X, Z: c.Z }); } if ((c.wait = (c.wait || 0) + dt) > 2) { c.wait = 0; c.ghost = 4.5; c.dodge = s > 0 ? -2 : 2; } } else c.wait = 0;
-        if (Math.abs(s) > 1.3 && Math.abs(s) < 2.05 && Math.abs(l) < c.half && !(c.cl > 0) && Math.hypot(c.dx * c.v - fx * p.v, c.dz * c.v - fz * p.v) > 6) { c.cl = 5; this.news.push({ k: 'close', pan: Math.sign(X * -fz + Z * fx) * -.8 }); } c.cl -= dt; c.hc -= dt; want = this.behind(c, want); c.halt = 0; want = this.yields(c, want); }
+        if (Math.abs(vs)<2 && Math.abs(l) < c.half && !(c.cl > 0) && closePass(c,p,s) && Math.hypot(c.dx * c.v - fx * p.v, c.dz * c.v - fz * p.v) > 6) { c.cl = 5; this.news.push({ k: 'close', pan: Math.sign(X * -fz + Z * fx) * -.8 }); } c.cl -= dt; want = this.behind(c, want); c.halt = 0; want = this.yields(c, want); }
       if(c.X!==undefined) want=followDelivery(c,this.mopeds,want,this.wet);
       want = this.approach(c, way, want);
       const limit = signalSpeed(c, this.time.value, want, this.wet);
       if (limit < want) { c.long = c.stuck = 0; c.halt = 1; want = limit; }
       if (c.tooted > 0) c.tooted -= dt; else c.tooted = 0; c.stuck = c.v < .2 ? (c.stuck || 0) + dt : 0; c.long = c.v < .2 ? (c.long || 0) + dt : Math.max(0, (c.long || 0) - dt * 2); if (c.long > 8) { const X = c.X - p.x, Z = c.Z - p.z, d = Math.hypot(X, Z); if (d > 55 || d > 16 && X * fx + Z * fz < -d * .5) { c.off = true; this.on.cars--; c.stuck = c.long = 0; return; } }
-      want = pullAway(c,want,dt);
+      want = c.impactBrake>0 ? 0 : pullAway(c,want,dt);
       // Limit acceleration on pull-away and hold the brake lights through short stops.
       c.braking = want < c.v - .35 || want < .35 ? .36 : Math.max(0, (c.braking || 0) - dt);
       const accel = c.model === 'bus' ? 1.4 : 2.2 + c.id * .1;
-      c.v += Math.max((this.wet ? -6.8 : -9) * dt, Math.min(accel * dt, want - c.v)); this.step(c, dt, c.v, (c.edge.one ? 0 : Math.min(c.edge.w * .22, 3.2)) + (c.dg = (c.dg || 0) + ((c.dodge || 0) - (c.dg || 0)) * Math.min(1, dt * 1.6))); if (c.s >= c.edge.len) { this.next(c); if (c.off) { this.on.cars--; return; } } this.hitCar(c, p); if (Math.hypot(c.X - eye.x, c.Z - eye.z) < c.half + .75 && eye.y < 5) return; const D = Math.hypot(c.X - eye.x, c.Z - eye.z), far = D > (this.near || 40) * 2 ? 2 : D > (this.near || 40) ? 1 : 0, m = this.fleet[c.model][far]; if (this.unseen(c.X - eye.x, c.Z - eye.z, D, 24)) { c.py = c.yaw; return; } const i = m.count++; const oy = c.py ?? c.yaw; c.py = c.yaw; const w = Math.atan2(Math.sin(c.yaw - oy), Math.cos(c.yaw - oy)) / Math.max(dt, .001) * 2.6 / Math.max(2, c.v); c.st = (c.st || 0) + (Math.max(-.5, Math.min(.5, w)) - (c.st || 0)) * Math.min(1, dt * 8); c.spin = (c.spin + c.v * dt / .31) % 6.2832; place(m.instanceMatrix.array, i, c.X, 0, c.Z, c.yaw); m.setColorAt(i, c.color); m.spin.setXYZ(i, c.spin, c.st, c.braking > 0 ? -c.id : c.id); place(this.shade.instanceMatrix.array, this.na, c.X, 0, c.Z, c.yaw, c.half > 3 ? 1.4 : 1, 1, c.half / 2.15); place(this.beam.instanceMatrix.array, this.na++, c.X + Math.sin(c.yaw) * (c.half - 2.1), 0, c.Z - Math.cos(c.yaw) * (c.half - 2.1), c.yaw);
+      c.v += Math.max((this.wet ? -6.8 : -9) * dt, Math.min(accel * dt, want - c.v)); this.step(c, dt, c.v, (c.edge.one ? 0 : Math.min(c.edge.w * .22, 3.2)) + (c.dg = (c.dg || 0) + ((c.dodge || 0) - (c.dg || 0)) * Math.min(1, dt * 1.6))); if (c.s >= c.edge.len) { this.next(c); if (c.off) { this.on.cars--; return; } } resolveTraffic(p,c,dt,this.news);
+      if (insideTraffic(c,eye)) return;
+      const D = Math.hypot(c.X - eye.x, c.Z - eye.z), far = D > (this.near || 40) * 2 ? 2 : D > (this.near || 40) ? 1 : 0, m = this.fleet[c.model][far]; if (this.unseen(c.X - eye.x, c.Z - eye.z, D, 24)) { c.py = c.yaw; return; } const i = m.count++; const oy = c.py ?? c.yaw; c.py = c.yaw; const w = Math.atan2(Math.sin(c.yaw - oy), Math.cos(c.yaw - oy)) / Math.max(dt, .001) * 2.6 / Math.max(2, c.v); c.st = (c.st || 0) + (Math.max(-.5, Math.min(.5, w)) - (c.st || 0)) * Math.min(1, dt * 8); c.spin = (c.spin + c.v * dt / .31) % 6.2832; place(m.instanceMatrix.array, i, c.X, 0, c.Z, c.yaw); m.setColorAt(i, c.color); m.spin.setXYZ(i, c.spin, c.st, c.braking > 0 ? -c.id : c.id); place(this.shade.instanceMatrix.array, this.na, c.X, 0, c.Z, c.yaw, c.half > 3 ? 1.4 : 1, 1, c.half / 2.15); place(this.beam.instanceMatrix.array, this.na++, c.X + Math.sin(c.yaw) * (c.half - 2.1), 0, c.Z - Math.cos(c.yaw) * (c.half - 2.1), c.yaw);
   }
   /** They keep to the right and slip past. */
   moped(c, dt, p, eye, first) {
       if(c.drop && Math.hypot(c.X-p.x,c.Z-p.z)>90) cancelStop(c);
       c.car = true; if (!c.drop && !c.off && this.spare(c, this.on.mopeds, this.want.mopeds, p, 85)) { c.off = true; this.on.mopeds--; return; } if (c.off || Math.hypot(c.X - p.x, c.Z - p.z) > 240) { if (!c.off) { c.off = true; this.on.mopeds--; } if (this.on.mopeds >= this.want.mopeds || !this.spawn(c, p, 90, 200, main, first)) return; this.on.mopeds++; c.v = 8; c.shirt ||= cloth0[Math.floor(this.r() * cloth0.length)]; }
+      beginTraffic(c,dt);
       if(c.delivery) {
-        rideDelivery(this,c,p,dt,main);
+        if(c.impactBrake>0) {
+          c.v=c.mx=c.mz=0;
+          c.lean*=Math.exp(-dt*9);
+        } else rideDelivery(this,c,p,dt,main);
         if(c.off || (c.idle>8 && Math.hypot(c.X-p.x,c.Z-p.z)>80)) {
           c.off=true; this.on.mopeds--; return;
         }
-        c.hc-=dt;
       } else {
-        let want = this.wet ? 7.8 : 9.5, side = 0; if (c.X !== undefined) { const X = p.x - c.X, Z = p.z - c.Z, l = X * c.dx + Z * c.dz, s = X * -c.dz + Z * c.dx; if (l > -1.5 && l < 22 && Math.abs(s) < 1.65) side = s > .3 ? -1.7 : s < -.3 ? 1.2 : -1.7; const vx = Math.sin(p.yaw) * p.v - c.dx * c.v, vz = -Math.cos(p.yaw) * p.v - c.dz * c.v; c.hc -= dt; for (let t = 0; t < 1.9 && l > -1; t += .15) if (Math.hypot(X + vx * t, Z + vz * t) < 1.35) { want = 0; if (c.v > want) c.v = Math.max(want, c.v - 6 * dt); break; } want = this.yields(c, this.slip(c, want)); }
+        let want = this.wet ? 7.8 : 9.5, side = 0; if (c.X !== undefined) { const X = p.x - c.X, Z = p.z - c.Z, l = X * c.dx + Z * c.dz, s = X * -c.dz + Z * c.dx; if (l > -1.5 && l < 22 && Math.abs(s) < 1.65) side = s > .3 ? -1.7 : s < -.3 ? 1.2 : -1.7; const vx = Math.sin(p.yaw) * p.v - c.dx * c.v, vz = -Math.cos(p.yaw) * p.v - c.dz * c.v; for (let t = 0; t < 1.9 && l > -1; t += .15) if (Math.hypot(X + vx * t, Z + vz * t) < 1.35) { want = 0; if (c.v > want) c.v = Math.max(want, c.v - 6 * dt); break; } want = this.yields(c, this.slip(c, want)); }
         if(c.X!==undefined) want=followDelivery(c,this.mopeds,want,this.wet);
         want = this.approach(c, main, want);
-        want = signalSpeed(c, this.time.value, want, this.wet);
+        want = c.impactBrake>0 ? 0 : signalSpeed(c, this.time.value, want, this.wet);
         c.v += Math.max((this.wet ? -6.8 : -9) * dt, Math.min(3.4 * dt, want - c.v)); c.dg = (c.dg || 0) + (side - (c.dg || 0)) * Math.min(1, dt * 2); this.step(c, dt, c.v, Math.max(1, c.edge.w * (c.edge.one ? .32 : .5) - 1) + c.dg); if (c.s >= c.edge.len) { this.next(c); if (c.off) { this.on.mopeds--; return; } }
       }
-      if (Math.hypot(c.X - p.x, c.Z - p.z) < .95) this.hitCar(c, p); if (Math.hypot(c.X - eye.x, c.Z - eye.z) < .9) return;
+      resolveTraffic(p,c,dt,this.news);
+      if (insideTraffic(c,eye)) return;
       const far = Math.hypot(c.X - eye.x, c.Z - eye.z); if (far > 54 + 65 * (this.fine || 1) || this.unseen(c.X - eye.x, c.Z - eye.z, far, 13)) return; const bike = this.mped[far < 13 ? 0 : 1]; place(bike.instanceMatrix.array, bike.count, c.X, 0, c.Z, c.yaw);
       if(c.delivery) {
         bank(bike.instanceMatrix.array,bike.count,c.lean);
@@ -620,7 +628,11 @@ export class Life {
     this.headlamps.value = Math.max(this.wet ? .47 : 0,this.night.value);
     // A map jump needs the same close population as a fresh start.
     const first = !this.started || Math.hypot(p.x - this.lastX, p.z - this.lastZ) > 60;
-    if(first) for(const c of this.mopeds) if(c.drop) cancelStop(c);
+    if(first) {
+      clearImpact(p);
+      for(const list of [this.cars,this.mopeds])for(const c of list)c.hc=c.impactBrake=0;
+      for(const c of this.mopeds)if(c.drop)cancelStop(c);
+    }
     this.lastX = p.x; this.lastZ = p.z; this.started = true; if (first) this.on = { cars: 0, mopeds: 0, people: 0 }; if (first || (this.beat -= dt) <= 0 || Math.hypot(p.x - this.bx, p.z - this.bz) > 60) { this.beat = 1.4; this.bx = p.x; this.bz = p.z; this.pulse(p); } this.over ||= []; this.room = Math.hypot(eye.x - p.x, eye.z - p.z) > 2 ? 1.7 : .7; /* nobody fills the picture by walking past the camera */ let a = 0, b = 0; const fx = Math.sin(p.yaw), fz = -Math.cos(p.yaw); this.horn = 0;
     for (const k in this.fleet) for (const m of this.fleet[k]) m.count = 0;
     this.na = 0; for (const c of this.cars) this.drive(c, dt, p, eye, first, fx, fz); a = this.na;
@@ -735,7 +747,6 @@ export class Life {
   }
   /** Is there a vehicle within arm's reach? */
   crowded(p) { return [this.cars, this.mopeds].some(l => l.some(c => !c.off && c.X !== undefined && Math.abs((p.x - c.X) * c.dx + (p.z - c.Z) * c.dz) < c.half + .9 && Math.abs((p.x - c.X) * -c.dz + (p.z - c.Z) * c.dx) < 1.6)); }
-  hitCar(c, p) { if (p.onFoot) return; const X = p.x - c.X, Z = p.z - c.Z, l = X * c.dx + Z * c.dz, s = X * -c.dz + Z * c.dx; if (Math.abs(l) < c.half + .35 && Math.abs(s) < 1.3) { const k = (1.3 - Math.abs(s)) * (Math.sign(s) || 1); p.x += -c.dz * k; p.z += c.dx * k; const rel = Math.hypot(c.dx * c.v - Math.sin(p.yaw) * p.v, c.dz * c.v + Math.cos(p.yaw) * p.v); if (rel > 3.2 && !(c.hc > 0)) { this.news.push({ k: 'crash', v: rel, pan: Math.max(-1, Math.min(1, -(X * Math.cos(p.yaw) + Z * Math.sin(p.yaw)) / 3)), X: c.X, Z: c.Z }); p.v *= .3; c.v = 0; } c.hc = 1.2; p.v *= .93; } }
   fin(m, n) { m.count = n; upload(m.instanceMatrix, n); if (m.instanceColor) upload(m.instanceColor, n); }
 }
 const WOMEN = [1, 2, 4, 6]; // places in the cast

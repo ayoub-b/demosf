@@ -1537,6 +1537,151 @@ if(only.includes('travel')) jobs.travel=async()=>{
   }
   await p.close();
 };
+// Stage a real red taxi on Avenue des Forces Armées Royales. Only initial
+// positions are prescribed. Contact, recoil and recovery run through step().
+if(only.includes('impacts')) jobs.impacts=async()=>{
+  const p=await page({viewport:{width:740,height:420},isMobile:true,hasTouch:true},false);
+  try {
+    await p.evaluate(()=>ride.level(0));
+    await p.click('[data-mode=ride]');
+    const baseline=await p.evaluate(async()=>{
+      const {G,act,step}=ride, {bike,life,city}=G;
+      const {seeded}=await import('./src/city.js');
+      const {pick}=await import('./src/props.js');
+      act.set('flow',false);act.set('clearView',true);act.hour(16);
+      const edge=city.edges[8531], s=edge.len/2, spot=edge.path.at(s);
+      if(!edge.one || edge.len<110 || city.clearance(spot.x,spot.z,7)<6)
+        throw Error('Avenue fixture no longer clear');
+      life.r=seeded(4385);
+      Object.assign(bike,{x:spot.x,z:spot.z,yaw:Math.atan2(spot.dx,-spot.dz),v:0});
+      act.set('cam','third');
+      // Keep ordinary street traffic for the CPU timing baseline.
+      const ms=[];
+      let now=0;
+      for(let i=0;i<510;i++){
+        // Drain queued startup work on software WebGL before sampling CPU time.
+        if(i===90){
+          ride.draw();
+          const gl=G.renderer.getContext();
+          gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
+        }
+        const start=performance.now();
+        step(.02,now+=20);
+        if(i>=90)ms.push(performance.now()-start);
+      }
+      ms.sort((a,b)=>a-b);
+      const traffic=life.cars.filter(c=>!c.off).length;
+      // Preserve the city and crowd but isolate the vehicle under test.
+      for(const c of [...life.cars,...life.mopeds])c.off=true;
+      life.beat=1e6;
+      life.on.cars=life.want.cars=life.on.mopeds=life.want.mopeds=0;
+      const taxi=life.cars[0];
+      Object.assign(taxi,pick(()=>0,true),{half:2.175,id:5});
+      const events=[];
+      const push=life.news.push;
+      life.news.push=function(...items){
+        for(const e of items)if(e.k==='crash')events.push(e);
+        return push.apply(this,items);
+      };
+      window.impactFixture={edge,s,spot,taxi,events,now};
+      return {road:city.names[edge.name][0],traffic,samples:ms.length,cpuMedianMs:ms[210],
+        cpuP95Ms:ms[399],cpuP99Ms:ms[415],startupMs:ride.perf().startupMs};
+    });
+    console.log('Touch viewport, Low, simulation steps only',JSON.stringify(baseline));
+    const trial=async(mode,side,speed,hz,capture=false)=>{
+      const r=await p.evaluate(({mode,side,speed,hz,capture})=>{
+        const {G,act,step,gaze}=ride, {bike:b,life}=G;
+        const fixture=window.impactFixture;
+        const {edge,s,spot,taxi:c,events}=fixture;
+        const {dx,dz}=spot, dt=1/hz;
+        const advance=()=>step(dt,fixture.now+=dt*1000);
+        const key=(code,down)=>dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code,key:code}));
+        act.release();
+        ride.play.spill.length=0;
+        act.set('vehicle',mode);
+        act.set('cam','third');
+        const yaw=Math.atan2(dx,-dz)-(side||1)*Math.PI/2;
+        // Front impact into a stationary car, or an approaching bumper from
+        // either side. Allow extra room for the animal leading the carrossa.
+        const offset=side ? .18 : mode==='carrossa'?4.05:2.45;
+        const x=spot.x-Math.sin(yaw)*offset,z=spot.z+Math.cos(yaw)*offset;
+        Object.assign(b,{x,z,yaw,v:0,steer:0,lean:0,slide:0,skid:0,h:0,vh:0,bump:0});
+        Object.assign(gaze,{yaw:side?-.57*side:-.68,up:0,hold:3});
+        for(let i=0;i<Math.ceil(.55*hz);i++)advance();
+        const distance=side?3.9:0, carSpeed=side?speed:0;
+        Object.assign(c,{off:false,edge,dir:1,s:s-distance+carSpeed*.20,
+          X:spot.x-distance*dx,Z:spot.z-distance*dz,yaw:Math.atan2(dx,-dz),
+          dx,dz,mx:carSpeed*dx,mz:carSpeed*dz,v:carSpeed,car:true,spin:0,
+          hc:0,cl:0,plan:null,braking:0,ghost:0,wait:0,stuck:0,long:0,
+          reaction:0,dodge:0,dg:0,impactBrake:side?0:1.6});
+        life.on.cars=life.want.cars=1;
+        b.v=side?1.6:speed;
+        events.length=0;
+        const start={x:c.X,z:c.Z};
+        for(let i=0;i<hz && !events.length;i++)advance();
+        const e=events[0], hitSpeed=b.v;
+        const carTravel=Math.hypot(c.X-start.x,c.Z-start.z);
+        let valid=true;
+        for(let i=0;i<Math.round(.16*hz);i++)advance();
+        b.group.updateMatrixWorld(true);
+        b.group.traverseVisible(o=>{if(!o.matrixWorld.elements.every(Number.isFinite))valid=false});
+        const visible=life.fleet.taxi.some(m=>m.visible && m.count);
+        const reaction=b.impact && {power:b.impact.power,side:b.impact.side,fore:b.impact.fore,brace:b.impact.brace};
+        // The taxi follows the same one-way lane while the rider turns 180°.
+        // Resolve displacement against the rider's original right axis.
+        const lateral=(b.x-x)*Math.cos(yaw)+(b.z-z)*Math.sin(yaw);
+
+        let png,render;
+        if(capture && e) {
+          const begin=performance.now();
+          ride.draw();
+          png=G.renderer.domElement.toDataURL('image/png').split(',')[1];
+          render={...ride.info(),drawAndReadbackMs:Math.round(performance.now()-begin)};
+        }
+        for(let i=0;i<Math.round(.42*hz);i++)advance();
+        // Clear only the obstacle for an unobstructed steering check. Keep all
+        // velocities and impact state from the collision through the recovery.
+        c.off=true;
+        life.on.cars=life.want.cars=0;
+        for(let i=0;i<Math.ceil(1.6*hz);i++)advance();
+        const settled=!b.impact && !b.impactMotion;
+        const before={x:b.x,z:b.z,yaw:b.yaw};
+        key('ArrowUp',true); key('ArrowRight',true);
+        for(let i=0;i<hz;i++)advance();
+        key('ArrowUp',false); key('ArrowRight',false);
+        const moved=Math.hypot(b.x-before.x,b.z-before.z);
+        const turned=Math.atan2(Math.sin(b.yaw-before.yaw),Math.cos(b.yaw-before.yaw));
+        return {mode,side,speed,hz,count:events.length,event:e && {v:e.v,side:e.side,fore:e.fore,kind:e.kind},
+          hitSpeed,carTravel,valid,visible,reaction,lateral,settled,moved,turned,after:b.v,png,render};
+      },{mode,side,speed,hz,capture:capture && !!out});
+      const {png,...info}=r;
+      if(png) {
+        const {writeFile}=await import('node:fs/promises');
+        await writeFile(join(out,'impact-'+mode+'.png'),Buffer.from(png,'base64'));
+      }
+      ok(mode+' taxi contact '+(side>0?'from left':side<0?'from right':'front')+' '+speed+' m/s',
+        r.count===1 && r.event?.kind==='car' && r.event.v>2 && r.valid && r.reaction?.power>0 &&
+        r.visible && (side ? r.carTravel>.2 : Math.abs(r.hitSpeed)<speed*.8),JSON.stringify(info));
+      ok(mode+' rider settles and regains drive and steering at '+hz+' Hz',
+        r.settled && r.after>.25 && r.moved>.25 && r.turned>.015);
+      return r;
+    };
+    for(const mode of ['bicycle','skateboard','motorbike','carrossa']){
+      const fast=await trial(mode,0,mode==='carrossa'?4.6:mode==='motorbike'?12:8,60);
+      const left=await trial(mode,1,11,60,true);
+      const right=await trial(mode,-1,11,30);
+      ok(mode+' mirrored taxi contacts reverse lateral recoil',
+        left.event?.side>0 && right.event?.side<0 && left.lateral>.025 && right.lateral<-.025 &&
+        Math.abs(left.lateral+right.lateral)<.3*left.lateral &&
+        left.reaction?.side>0 && right.reaction?.side<0 && fast.event?.fore<0);
+      if(mode==='bicycle'){
+        const slow=await trial(mode,0,3.8,60);
+        ok('a faster bicycle impact produces a stronger reaction',
+          slow.event?.v<fast.event?.v && slow.reaction?.power<fast.reaction?.power);
+      }
+    }
+  } finally { await p.close(); }
+};
 if(only.includes('travelAudio')) jobs.travelAudio=async()=>{
   const p=await browser.newPage();
   await p.goto(url+'src/audio.js');

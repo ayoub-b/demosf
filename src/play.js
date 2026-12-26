@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Shape, Scatter, paint, place } from './kit.js';
 import { seeded } from './city.js';
+import { startReaction } from './feedback.js';
 import { Conversations } from './conversations.js';
 import { line, CATS } from './talk.js';
 
@@ -44,9 +45,23 @@ export class Play {
     this.near -= dt; this.chat -= dt;
     for (const e of life.news.splice(0)) {
       if (e.k === 'close' && this.near < 0 && Math.abs(b.v) > 4) { this.near = 3; audio.whoosh(e.pan); if (this.h.set.game && this.chat < 1) ui.toast(T.near, '', 1300); }
-      else if (e.k === 'crash') { audio.crash(e.v, e.pan); b.bump = Math.min(1, e.v / 8); this.h.feedback.pulse('crash'); this.knock(e.v); if (this.chat < 2) this.say('crash', e); }
+      else if (e.k === 'crash' && startReaction(b,e)) {
+        const h=b.impact;
+        audio.crash(e.v,e.pan,b.vehicle,e.kind,e.glancing);
+        this.h.feedback.pulse('crash',h.power,h.side);
+        this.knock(e.v);
+        if(this.chat<2 && e.v>3 && !e.glancing) this.say('crash',e);
+      }
       else if (e.k === 'scare' && this.chat < 3.4) this.say('scare', e); else if (e.k === 'greet') this.say(e.say || 'greet', e); else if (e.k === 'wait' && this.chat < 0) this.say('driver', e); else if (e.k === 'kick') audio.kick(e.pan, e.far); }
-    if (b.hit > 2.5) { audio.thud(b.hit); this.h.feedback.pulse('hit'); this.knock(b.hit); } else if (b.scrape > .5) audio.scrape(b.scrape); else if (b.skid > .3) audio.skid(Math.min(1, b.v / 8)); b.hit = b.scrape = 0;
+    if (b.hit > 2.5) {
+      // A traffic impact can push the rider onto a kerb in the same frame.
+      // Keep that as one hit instead of playing two crashes and penalties.
+      if(!(b.impact?.age<.2) && startReaction(b,{v:b.hit,kind:'solid',side:0,fore:-1})) {
+        audio.thud(b.hit);
+        this.h.feedback.pulse('hit',b.impact.power);
+        this.knock(b.hit);
+      }
+    } else if (b.scrape > .5) audio.scrape(b.scrape); else if (b.skid > .3) audio.skid(Math.min(1, b.v / 8)); b.hit = b.scrape = 0;
     // cats
     let close = this.cats[0], cd = 1e9; for (const c of this.cats) { if (this.h.set.game && save.cats.includes(c.i)) continue; const d = Math.hypot(c.x - b.x, c.z - b.z); if (d < cd) { cd = d; close = c; } } this.cat = cd < (this.stops?.crumbs > 0 ? 420 : 150) && (!this.h.set.game || !save.cats.includes(close.i)) ? close : null; if (this.tip && save.cats.includes(this.tip.i)) this.tip = null;
     if (this.cat && cd < 38 && (this.mew = (this.mew || 0) - dt) < 0) { this.mew = 3.4 + Math.random() * 3; const x = close.x - b.x, z = close.z - b.z; audio.meow((x * Math.cos(b.yaw) + z * Math.sin(b.yaw)) / Math.max(3, cd), cd / 60); }
@@ -70,6 +85,22 @@ export class Play {
   hint(at) { const { G, save } = this.h, b = G.bike; let best = null, D = 420; for (const c of this.cats) { const d = Math.hypot(c.x - b.x, c.z - b.z); if (d > 90 && d < D && !save.cats.includes(c.i)) { D = d; best = c; } } if (!best || best === this.tip) return false; const s = G.city.nearestStreet(best.x, best.z, e => G.city.names[e.name][0], 60); if (!s) return false; const [f, a] = G.city.names[s.edge.name]; this.tip = best; this.tell({ say: `Kayn mech 7da ${f}!`, ar: `كاين مش حدا ${a || f}!`, en: `There’s a cat near ${f}!`, fr: `Il y a un chat vers ${f} !` }, at); return true; }
   bubble(p, a, b, t) { this.bubbles = this.bubbles.filter(q => q.p !== p).slice(-2); this.bubbles.push({ p, a, b, t, id: this.id = (this.id || 0) + 1 }); }
   /** A hard knock sends oranges rolling. */
-  knock(v) { if (v >= 3) this.h.impact(); const b = this.h.G.bike; if (this.gear.load === 'oranges' && v > 3.5) for (let i = 0; i < 4; i++) this.spill.push({ x: b.x + Math.sin(b.yaw) * .7, y: .95, z: b.z - Math.cos(b.yaw) * .7, vx: Math.sin(b.yaw) * v * .5 + (Math.random() - .5) * 3, vy: 1.5 + Math.random() * 1.5, vz: -Math.cos(b.yaw) * v * .5 + (Math.random() - .5) * 3, t: 7 }); this.spill = this.spill.slice(-14); }
+  knock(v) {
+    if(v>=3) this.h.impact();
+    const b=this.h.G.bike, cart=b.vehicle==='carrossa';
+    if(v<=3.5 || !(cart || b.vehicle==='bicycle' && this.gear.load==='oranges')) return;
+    // Loose fruit carries its momentum off the basket or the back of the cart.
+    const dx=Math.sin(b.yaw),dz=-Math.cos(b.yaw),along=cart?-1.03:.7;
+    const forward=b.v*.44-b.impact.fore*v*.33;
+    const across=-b.impact.side*Math.min(4,v*.44);
+    const count=Math.min(6,Math.floor(v*.63));
+    for(let i=0;i<count;i++) {
+      const offset=cart ? (Math.random()-.5)*.8 : 0;
+      this.spill.push({x:b.x+dx*along-dz*offset,y:cart?1.12:.95,z:b.z+dz*along+dx*offset,
+        vx:dx*forward-dz*across+(Math.random()-.5)*3,vy:1.5+Math.random()*1.5,
+        vz:dz*forward+dx*across+(Math.random()-.5)*3,t:7});
+    }
+    this.spill=this.spill.slice(-14);
+  }
   oranges(dt) { const m = this.orange; let n = 0; for (const o of this.spill) { o.t -= dt; o.vy -= 9.8 * dt; o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt; if (o.y < .04) { o.y = .04; o.vy = Math.abs(o.vy) > .6 ? -o.vy * .45 : 0; const k = Math.exp(-dt * .8); o.vx *= k; o.vz *= k; } place(m.instanceMatrix.array, n++, o.x, o.y, o.z, 0, Math.min(1, o.t)); } if (n || m.count) { m.count = n; m.instanceMatrix.needsUpdate = true; } this.spill = this.spill.filter(o => o.t > 0); }
 }

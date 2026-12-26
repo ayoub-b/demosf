@@ -31,26 +31,32 @@ export class Rider {
   // Left foot stays over the front truck. The pushing leg sweeps back along
   // the ground, lifts at the heel and recovers above the trailing truck.
   skate(b,r) {
-    const k=b.kick, weight=b.kickWeight, tilt=b.lean, brake=b.brake;
+    const hit=b.impact, brace=hit?.brace||0, catchFoot=hit?.catch||0;
+    const sway=hit?.sway||0, pitch=hit?.pitch||0;
+    // Keep a foot over the front truck. The free leg checks a stumble
+    // while the arms swing out to rebalance the upper body.
+    const k=b.kick, weight=b.kickWeight*(1-catchFoot), tilt=b.lean, brake=b.brake;
     const push=Math.cos((k-.13)*2*Math.PI)*weight;
     const compress=weight*(.5+.5*Math.sin((k-.08)*2*Math.PI));
-    const turn=-47+weight*37+tilt*35;
-    this.set('hips',r(-8,turn,-tilt*50),new V(.014-tilt*.22,.992-.073*compress-.07*brake,.04-weight*.101));
-    this.set('spine',r(-12,turn*.79,0));
-    this.set('chest',r(-17-weight*7,turn*.61,-tilt*90));
-    this.set('neck',r(-7,-16,0));
-    this.set('head',r(-3,-8-b.steer*49,tilt*67));
+    const turn=-47+Math.max(weight,catchFoot)*37+tilt*35;
+    this.set('hips',r(-8+pitch*9,turn,-tilt*50-sway*10),
+      new V(.014-tilt*.22+.057*sway+.041*catchFoot,.992-.073*compress-.07*brake-.13*brace-.052*catchFoot,.04-weight*.101+pitch*.072));
+    this.set('spine',r(-12+pitch*16-brace*8,turn*.79,-sway*20));
+    this.set('chest',r(-17-weight*7+pitch*19-brace*6,turn*.61+sway*18,-tilt*90-sway*24));
+    this.set('neck',r(-7+pitch*10,-16,-sway*13));
+    this.set('head',r(-3,-8-b.steer*49+sway*21,tilt*67-sway*8));
     for(const {s,L} of this.hand) {
       const lifted=s>0 && (k>.51||k<.14) ? weight*Math.sin(Math.PI*((k+.49)%1)/.63) : 0;
       const hip=this.set('uleg'+L,r(0));
       const reach=Math.min(1,weight+brake);
       const an=s<0 ? new V(-.026,.19,-.144) :
         new V(.034+.228*reach,.189-.095*reach+.143*lifted,.28-.128*weight-.225*push);
+      if(s>0 && catchFoot) an.lerp(v3.set(.34,.094,.1+.11*pitch),catchFoot);
       // Knees open independently. Spread the hip rotation through each
       // thigh and shin instead of twisting the entire leg at the ankle.
       const bend=s<0?.12-.39*reach:.85-.4*reach;
       const kn=this.joint(hip,an,this.len('uleg'+L,'lleg'+L),this.len('lleg'+L,'foot'+L),v5.set(bend,.1,-.82));
-      const shoe=r(-4-lifted*18,s<0?-27*(1-weight):-67*(1-reach),0);
+      const shoe=r(-4-lifted*18,s<0?-27*(1-weight):-67*(1-reach)*(1-catchFoot),0);
       this.set('uleg'+L,this.aim('uleg'+L,'lleg'+L,hip,kn,this.R[this.ix.hips]));
       this.set('lleg'+L,this.aim('lleg'+L,'foot'+L,kn,an,shoe));
       this.set('foot'+L,shoe);
@@ -58,6 +64,12 @@ export class Rider {
       this.set('clav'+L,this.R[this.ix.chest]);
       const sh=this.set('uarm'+L,r(0));
       const wrist=sh.clone().add(new V(s*(.29+Math.abs(tilt)*1.5)-tilt*.6,-.49+Math.abs(tilt)*1.5,s*(.16-push*.29)-.06));
+      if(hit) {
+        wrist.x+=s*.27*brace-.1*sway;
+        wrist.y+=.46*brace-.12*s*sway;
+        wrist.z+=.28*pitch;
+        wrist.sub(sh).clampLength(0,this.len('uarm'+L,'farm'+L)+this.len('farm'+L,'hand'+L)-.012).add(sh);
+      }
       const el=this.joint(sh,wrist,this.len('uarm'+L,'farm'+L),this.len('farm'+L,'hand'+L),v5.set(s,-.5,.9));
       this.set('uarm'+L,this.aim('uarm'+L,'farm'+L,sh,el));
       const lower=this.aim('farm'+L,'hand'+L,el,wrist);
@@ -71,11 +83,23 @@ export class Rider {
     // Rise out of the saddle on hard efforts, then settle back while braking.
     this.attack = (this.attack || 0) + ((b.sprinting ? 1 : 0) - (this.attack || 0)) * (1 - Math.exp(-dt * 6));
     const effort = this.attack, push = effort * Math.sin(b.crank);
-    const plant = b.plant || 0, first = b.first, sway = Math.sin(b.crank) * .02 * (b.effort || 0) + push * .026, breath = Math.sin(b.clock * 1.7) * .4, sit = b.brake * 5 + breath - effort * 9, st = -b.steer * 1.15, r = (x, y = 0, z = 0) => new Q().setFromEuler(e1.set(x * rad, y * rad, z * rad, 'YXZ'));
+    const hit=b.impact, brace=hit?.brace||0, shift=hit?.sway||0;
+    // The heels and bars limit backward travel more than a forward fold.
+    const pitch=hit?.pitch>0 ? hit.pitch*.54*(1-.75*Math.abs(b.steer)) : hit?.pitch||0;
+    const plant = Math.max(b.plant || 0, hit?.catch||0), first = b.first, sway = Math.sin(b.crank) * .02 * (b.effort || 0) + push * .026, breath = Math.sin(b.clock * 1.7) * .4, sit = b.brake * 5 + breath - effort * 9, st = -b.steer * 1.15, r = (x, y = 0, z = 0) => new Q().setFromEuler(e1.set(x * rad, y * rad, z * rad, 'YXZ'));
     if(b.vehicle==='skateboard')this.skate(b,r);
     else {
     const moto=b.vehicle==='motorbike';
-    this.set('hips', r(-14, 0, sway * 80), v3.set(sway * .4 - plant * .055, (moto?.975:1.085) - plant * (moto?.021:.128) + effort * .048 - Math.abs(push) * .012, (moto?.27:.235) - plant * (moto?.045:.20) - effort * .065 + b.brake * .032)); this.set('spine', r(-20 + sit * .3, 0, sway * 40)); this.set('chest', r(-24 + sit * .6, st * 8, 0)); this.set('neck', r(-14, st * 14, 0)); this.set('head', r(-3 + b.brake * 2 - effort * 3, st * 26 + b.lean * 17, b.lean * 30));
+    // The saddle limits hip travel on the motorcycle. The spine and
+    // elbows take up the motion while both grips remain in bike space.
+    this.set('hips',r(-14+pitch*6,shift*6,sway*80-shift*8),
+      v3.set(sway*.4-plant*.055+shift*(moto?.02:.047),
+        (moto?.975:1.085)-plant*(moto?.021:.128)+effort*.048-Math.abs(push)*.012-brace*(moto?.009:.029),
+        (moto?.27:.235)-plant*(moto?.045:.20)-effort*.065+b.brake*.032+pitch*(moto?.028:.061)));
+    this.set('spine',r(-20+sit*.3+pitch*14-brace*5,shift*7,sway*40-shift*15));
+    this.set('chest',r(-24+sit*.6+pitch*18-brace*6,st*19+shift*12,-shift*19));
+    this.set('neck',r(-14+pitch*11-brace*4,st*14+shift*9,-shift*10));
+    this.set('head',r(-3+b.brake*2-effort*3+(hit?.nod||0)*13,st*26+b.lean*17+shift*18,b.lean*30-shift*8));
     for (const h of this.hand) {
       const { L, s } = h; // legs: heel over the pedal
       const hip = this.set('uleg' + L, r(0)), a = b.crank, ped = v4.set(.137 * s, .3 + .17 * s * Math.cos(a), .02 + .17 * s * Math.sin(a)), tilt = r(-10 - 14 * s * Math.sin(a) * 1), an = new V().subVectors(this.J[this.ix['foot' + L]], this.J[this.ix['toe' + L]]).applyQuaternion(tilt).add(ped).add(v3.set(0, .052, 0)); an.x = .125 * s;
@@ -84,7 +108,7 @@ export class Rider {
         tilt.copy(r(-7,-s*6));
       }
       if (s < 0 && plant > 0) {
-        an.lerp(v3.set(-.285, .093, .096), plant);
+        an.lerp(v3.set(-.285-.068*(hit?.catch||0), .093, .096), plant);
         tilt.slerp(r(-4, 10, -3), plant);
       }
       const kn = this.joint(hip, an, this.len('uleg' + L, 'lleg' + L), this.len('lleg' + L, 'foot' + L), v5.set(.12 * s, .5, -1)); this.set('uleg' + L, this.aim('uleg' + L, 'lleg' + L, hip, kn)); this.set('lleg' + L, this.aim('lleg' + L, 'foot' + L, kn, an)); this.set('foot' + L, tilt); this.set('toe' + L, tilt);
@@ -93,9 +117,21 @@ export class Rider {
       const n = new V().crossVectors(ac, d), Rh = new Q().setFromRotationMatrix(m1.makeBasis(ac, d, n)).multiply(h.m), pn = n.clone().multiplyScalar(h.sg), wrist = new V().copy(c).addScaledVector(d, -h.len * .94).addScaledVector(pn, -.031);
       const ax = new V().crossVectors(d, pn).normalize(), clav = this.set('clav' + L, this.R[this.ix.chest]); let sh = this.set('uarm' + L, r(0)).clone();
       const lu = this.len('uarm' + L, 'farm' + L), lf = this.len('farm' + L, 'hand' + L); let el;
-      if (first) { el = new V(.05 * s, -.075, lf).normalize().multiplyScalar(lf).add(wrist); sh.set(.2 * s, 1.36, .4); } else el = this.joint(sh, wrist, lu, lf, v5.set(.9 * s, -.8, .35));
+      // A hard turn plus a shove from behind can put the far grip beyond
+      // the elbow's reach. Roll that shoulder forward around the clavicle.
+      if(!first && sh.distanceToSquared(wrist)>(lu+lf-.002)**2) {
+        const length=this.len('clav'+L,'uarm'+L);
+        // At full steering lock let the shoulder girdle slide forward
+        // the final centimetres instead of stretching the forearm.
+        const palm=v5.subVectors(wrist,clav);
+        const extra=palm.length()-(length+lu+lf-.004);
+        if(extra>0) clav.addScaledVector(palm.normalize(),extra);
+        sh.copy(this.joint(clav,wrist,length,lu+lf-.002,v5.subVectors(sh,clav)));
+        this.set('clav'+L,this.aim('clav'+L,'uarm'+L,clav,sh,this.R[this.ix.chest]),clav);
+      }
+      if (first) { el = new V((.05+.14*brace)*s+.05*shift, -.075-.1*brace, lf+.07*pitch).normalize().multiplyScalar(lf).add(wrist); sh.set(.2 * s, 1.36, .4); } else el = this.joint(sh, wrist, lu, lf, v5.set((.9+.43*brace)*s, -.8+.32*brace, .35));
       const Ru = this.aim('uarm' + L, 'farm' + L, sh, el), Rf = this.aim('farm' + L, 'hand' + L, el, wrist, Rh); if (first) sh = v3.subVectors(this.J[this.ix['uarm' + L]], this.J[this.ix['farm' + L]]).applyQuaternion(Ru).add(el); this.set('uarm' + L, Ru, sh); this.set('farm' + L, Rf, el); this.set('hand' + L, Rh, wrist);
-      for (let f = 2; f <= 5; f++) { const lift = f < 4 ? 1 - b.brake : 0, C = f < 4 ? [38 - 20 * lift, 92 - 40 * lift, 135 - 62 * lift] : [44, 108, 152]; for (let j = 1; j < 4; j++) this.set(`f${f}${j}${L}`, q3.setFromAxisAngle(ax, C[j - 1] * rad).multiply(Rh)); }
+      for (let f = 2; f <= 5; f++) { const lift = f < 4 ? 1 - Math.max(b.brake,brace) : 0, C = f < 4 ? [38 - 20 * lift, 92 - 40 * lift, 135 - 62 * lift] : [44, 108, 152]; for (let j = 1; j < 4; j++) this.set(`f${f}${j}${L}`, q3.setFromAxisAngle(ax, C[j - 1] * rad).multiply(Rh)); }
       // thumb: under the bar, towards the fingers
       const t0 = v1.subVectors(this.J[this.ix['f13' + L]], this.J[this.ix['f11' + L]]).applyQuaternion(Rh).normalize(), want = [[.35, .62, .7], [.2, .95, .55], [-.35, .95, .35]]; for (let j = 1; j < 4; j++) { const w = want[j - 1], dir = v2.set(0, 0, 0).addScaledVector(ac, w[0]).addScaledVector(d, w[1]).addScaledVector(pn, w[2]).normalize(); this.set(`f1${j}${L}`, q3.setFromUnitVectors(t0, dir).multiply(Rh)); }
     }

@@ -1,6 +1,7 @@
 // The bicycle, its rider, and how they move.
 import * as THREE from 'three';
 import { drive as driveVehicle, collideCart } from './drive.js';
+import { beginRide } from './impact.js';
 import { drivetrain } from './air.js';
 import { Shape } from './kit.js';
 import { closest } from './city.js';
@@ -86,6 +87,7 @@ export class Bike {
   }
   /** input: {go: -1..1, turn: -1..1, sprint} */
   update(dt, input) {
+    input=beginRide(this,dt,input);
     const other=!!this.vehicle && this.vehicle!=='bicycle', cart=this.vehicle==='carrossa', board=this.vehicle==='skateboard';
     this.sprinting = !other && input.sprint && !this.tired && input.go > 0 && this.v > 2; const top = this.sprinting ? 12.5 : 8, go = input.go; let v = this.v;
     const grip = (this.wet ? .76 : 1) * (this.surface === 'dirt' ? .61 : this.surface === 'setts' ? .78 : this.surface === 'paving' ? .9 : 1);
@@ -127,8 +129,11 @@ export class Bike {
     const slip = this.skid * (1.15 - grip * .4);
     const turn = v * Math.tan(this.steer) * (1 - .32 * slip) / (cart?2.08:board?.62:other?1.29:1.02) * (Math.abs(v) < 1 ? 1.4 : 1); this.yaw += turn * dt; this.lean += (Math.atan(v * turn / 9.8) * (cart?.035:board?.28:.75) - this.lean) * (1 - Math.exp(-dt * 7));
     const travel = this.yaw - this.slide * slip * .65;
-    const n = Math.ceil(Math.abs(v) * dt / .25) || 1; let hit = 0;
-    for (let i = 0; i < n; i++) { this.x += Math.sin(travel) * v * dt / n; this.z -= Math.cos(travel) * v * dt / n; hit = Math.max(hit, this.collide()); }
+    const motion=this.impactMotion;
+    const dx=Math.sin(travel)*v*dt+(motion?.dx||0);
+    const dz=-Math.cos(travel)*v*dt+(motion?.dz||0);
+    const n = Math.ceil(Math.max(Math.abs(v)*dt,Math.abs(dx),Math.abs(dz)) / .25) || 1; let hit = 0;
+    for (let i = 0; i < n; i++) { this.x += dx / n; this.z += dz / n; hit = Math.max(hit, this.collide()); }
     if (hit) { const loss = hit * Math.min(1, 6 * dt + (hit > .75 ? .7 : .05)); if (hit > .7 && v > 2.5) { this.bump = .5; this.hit = v; } else if (hit > .08 && v > 1.5) this.scrape = Math.min(1, v / 6); v *= 1 - loss; }
     const [x0, z0, x1, z1] = this.city.bounds; this.x = Math.max(x0 + 40, Math.min(x1 - 40, this.x)); this.z = Math.max(z0 + 40, Math.min(z1 - 40, this.z));
     this.dist += Math.abs(v) * dt; this.v = v; this.spin -= v * dt / .335; this.rearSpin -= v * (1 - this.skid) * dt / .335; this.pedal = push > .02 && v > -.1; if (this.pedal) this.crank -= this.cadence * dt; this.bump *= Math.exp(-dt * 6);

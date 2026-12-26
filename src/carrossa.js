@@ -468,6 +468,7 @@ export function* assembleCart() {
   let phase=0, spin=0, step=0, bend=0;
   function pose(bike,dt,firstPerson) {
     const t=bike.clock, speed=Math.abs(bike.v), brake=bike.brake || 0;
+    const h=bike.impact, brace=h?.brace||0, sway=h?.sway||0, jolt=h?.pitch||0;
     const trot=THREE.MathUtils.smoothstep(speed,1.75,3.55);
     const stride=1.19+trot*.91;
     const travel=bike.v*dt;
@@ -482,28 +483,30 @@ export function* assembleCart() {
     const height=.894+bounce+breath;
     body.position.set(.017*gait+.104*bend,height,-1.46);
     body.rotation.set(pitch,-.233*bend,.025*gait);
-    neck.rotation.set(.053*gait+.03*Math.sin(t*2.14),-.25*bend,0);
-    head.rotation.set(.063*gait-.082*brake+.027*Math.sin(t*1.75),
+    // A check on the reins lifts the head. Leave the leg solver's
+    // hoof contacts alone while the driver takes up the slack.
+    neck.rotation.set(.053*gait+.03*Math.sin(t*2.14)+.13*brace,-.25*bend+.09*sway,0);
+    head.rotation.set(.063*gait-.082*brake+.027*Math.sin(t*1.75)+.085*brace,
       -.29*bend+.077*Math.sin(t*1.42),.019*Math.sin(t*2.85));
     tail.rotation.set(-.03+.032*Math.sin(2*a)*step,0,.109*gait+.39*Math.sin(4.1*t)*Math.pow(.5+.5*Math.sin(1.71*t),4));
     for(let j=0;j<2;j++) {
       const side=both[j];
       wheels[j].rotation.x=spin;
       const twitch=Math.pow(.5+.5*Math.sin(2.42*t+j*4),10)*Math.cos(19*t);
-      ears[j].rotation.set(-.13+.073*gait+.25*twitch,.31*side-.38*bend,-side*(.21+.068*Math.sin(t*2+j)+.13*twitch));
-      man.hands[j].rotation.x=.045*gait+.18*bend*side+.155*brake;
+      ears[j].rotation.set(-.13+.073*gait+.25*twitch-.24*brace,.31*side-.38*bend,-side*(.21+.068*Math.sin(t*2+j)+.13*twitch));
+      man.hands[j].rotation.x=.045*gait+.18*bend*side+.155*brake+.22*brace+.09*side*sway;
     }
     const hop=.004*step*Math.sin(spin*4)+.003*step*Math.sin(spin*7+.45);
-    frame.position.y=hop;
-    frame.rotation.z=.007*step*Math.sin(spin*3.1);
-    man.seat.rotation.set(-.052+brake*.062+.009*gait,-.16*bend,.018*gait);
-    man.face.rotation.y=-.44*bend+.069*Math.sin(t*.83);
+    frame.position.y=hop-.017*brace;
+    frame.rotation.z=.007*step*Math.sin(spin*3.1)-.036*sway;
+    man.seat.rotation.set(-.052+brake*.062+.009*gait+.16*jolt,-.16*bend+.11*sway,.018*gait-.15*sway);
+    man.face.rotation.y=-.44*bend+.069*Math.sin(t*.83)+.24*sway;
     man.face.scale.setScalar(firstPerson?.0001:1);
     for(const l of legs) plant(l,phase,step*(.103+trot*.064),step,stride,trot,height,pitch);
     // Expose contacts to a sound engine without walking the skeleton again.
     group.userData.phase=phase;
     group.userData.trot=trot;
-    for(const line of leatherLines) line(brake,bend,t);
+    for(const line of leatherLines) line(Math.max(brake,brace),bend,t);
   }
   pose({clock:0,v:0,brake:0,steer:0},0,false);
   return {group,pose};

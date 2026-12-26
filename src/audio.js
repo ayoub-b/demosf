@@ -75,7 +75,24 @@ export class Audio {
   /** A locked back wheel: rubber singing on the road, falling as it slows. */
   skid(x) { const t = this.c?.currentTime; if (!t || t < (this.skd || 0)) return; this.skd = t + .07; this.hiss(620 + x * 520 + R() * 160, 0, .13, .13 * x + .02, 7); this.hiss(2300, 0, .1, .05 * x, 1.2); }
   scrape(x) { const t = this.c?.currentTime; if (!t || t < (this.scr || 0)) return; this.scr = t + .09; this.hiss(1700 + R() * 1300, 0, .14, .10 * x, 1.6); }
-  crash(v, pan) { if (!this.c) return; const to = this.chain(1, pan, .05), k = Math.min(1, v / 9); this.hiss(170, 0, .3, .9 * k, .7, to); this.tone(68, 0, .26, .5 * k, 'sine', to, .6); for (const f of [523, 871, 1340, 2210, 3170]) this.tone(f * (1 + R() * .06), .01 + R() * .03, .35, .05 * k, 'triangle', to, .97); this.hiss(4200, .05, .35, .12 * k, 1.5, to); this.ting(); if (k > .6) for (let i = 0; i < 9; i++) this.tone(i % 2 ? 640 : 860, 1 + i * .28, .26, .035, 'square', to); }
+  crash(v, pan, vehicle='bicycle', kind='car', glancing=false) {
+    if(!this.c) return;
+    const to=this.chain(1,pan,.05), k=Math.min(1,v/9);
+    const wood=vehicle==='skateboard'||vehicle==='carrossa';
+    const body=kind==='bus'?.78:kind==='moped'?1.25:1;
+    const strike=glancing?k*.52:k;
+    this.hiss(170*body,0,.3,.9*strike,.7,to);
+    this.tone(68*body,0,.26,.5*strike,'sine',to,.6);
+    // Keep ringing metal short on a wooden cart or deck. A grazing hit
+    // has a longer scrape and far less low-frequency energy.
+    for(const f of [523,871,1340,2210,3170])
+      this.tone(f*(1+R()*.06),.01+R()*.03,wood?.105:.29,.05*strike,'triangle',to,.97);
+    this.hiss(glancing?2450:4200,.025,glancing?.47:.19,(glancing?.23:.12)*k,1.5,to);
+    if(k>.48 && !glancing) {
+      this.hiss(wood?680:1320,.104,.16,.14*k,1.3,to);
+      this.tone(wood?140:265,.105,.14,.065*k,'sine',to,.7);
+    }
+  }
   breath(x) { this.br = !this.br; this.hiss(this.br ? 1500 : 950, 0, .34, .03 + .05 * x, .9); }
   whoosh(pan) { if (!this.c) return; const to = this.chain(1, pan, 0); this.hiss(700, 0, .22, .35, .7, to); this.hiss(1500, .05, .3, .16, .8, to); }
   kick(pan, far) { if (!this.c) return; const to = this.chain(1, pan, Math.min(.9, far)); this.tone(150, 0, .12, .5, 'sine', to, .55); this.hiss(900, 0, .04, .3, 1, to); if (!this.street.locations?.audible && R() < .22) this.call(pan, Math.min(.9, far + .1)); }

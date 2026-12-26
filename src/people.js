@@ -21,10 +21,12 @@ async function legacy(file) {
   return data.buffer
 }
 import { men, women } from './faces.js'
+import * as albedo from './skin.js'
 const portraits = {}
 const female=new Set(['khadija','nadia','salma','imane'])
 async function portraitMap(group) {
   const t=new THREE.Texture(await bitmap('people/'+group+(PHONE||THRIFT?'-mobile':'')+'.webp',false))
+  t.anisotropy=4
   t.colorSpace=THREE.SRGBColorSpace
   t.flipY=false
   t.needsUpdate=true
@@ -149,43 +151,82 @@ vec3 fabric(){
   return k*(1.+wv)*(.94+.10*sin(p.y*7.+p.x*5.+g*20.)*.5);
 }
 `
-// Second UVs are fitted in Blender. Fade into the original temple, ear and
-// neck textures. Use a short eyelid closure and preserve cloth and hair alpha.
+// Map in continuous rest-pose coordinates. Lids, eye inserts, inner
+// mouth and skin have separate UV islands but share one gaze and lip seam.
 const portraitFragment = `
-if(vCloth.a<1. && vMapUv.x>.6667 && vMapUv.y<.5)
-  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.36,.34,.31),vGrey*.75);
-if(vFace.z>.01) {
-  // Interpolate only valid UVs at the cheek and jaw boundary.
-  vec2 rel=(vFace.xy/vFace.z-uEyes)*vec2(1774.,887.);
+float skinMask=0.;
+float eyeCoat=0.;
+float hairMask=0.;
+if(vCloth.a<1. && vMapUv.x>.6667 && vMapUv.y<.5) {
+  hairMask=1.;
+  // Hair fibres follow the sweep of the hairline, with a warmer brown
+  // undercoat below the highlights. Filter the grain at street distance.
+  float lock=vRest.x*81.+sin((vRest.y+vRest.z)*64.)*.74;
+  float silk=lock*30.+.21*sin(vRest.y*361.);
+  float fibre=1.-smoothstep(.65,3.,fwidth(silk));
+  vec3 hair=mix(diffuseColor.rgb,vec3(.23,.222,.21),vGrey*.63);
+  hair+=vec3(.012,.008,.006);
+  hair*=.89+.14*cos(lock*3.)+.085*sin(lock*8.)+.16*cos(silk)*fibre;
+  diffuseColor.rgb=hair;
+  diffuseColor.a=smoothstep(.22,.57,diffuseColor.a);
+} else if(vCloth.a<1.) {
+  if(vMapUv.x<.6667) {
+    diffuseColor.rgb*=vBodyTone;
+    // Soft occlusion under the jaw and beside the hairline.
+    float chin=(1.-smoothstep(.035,.076,abs(vRest.x)))*(1.-smoothstep(8.,85.,abs(vFace.y-204.)));
+    diffuseColor.rgb*=1.-.23*chin;
+  }
+  if(vFace.z>.001) {
+  vec2 rel=vFace.xy;
   float lid=(1.-smoothstep(8.,20.,abs(rel.y)))*(1.-smoothstep(18.,36.,abs(abs(rel.x)-53.)));
   float brow=(1.-smoothstep(6.,21.,abs(rel.y+27.)))*(1.-smoothstep(17.,46.,abs(abs(rel.x)-53.)));
   float corner=smoothstep(8.,34.,abs(rel.x))*(1.-smoothstep(38.,64.,abs(rel.x)));
   vec2 mouth=rel-vec2(0.,119.-vLift*corner*4.);
   float weight=1.-smoothstep(.38,1.,length(mouth/vec2(58.,34.)));
   float wide=1.+vWidth*.23;
-  vec2 sampleAt=rel-vec2(0.,19.5*lid*vClose);
+  vec2 sampleAt=rel;
+  float fold=rel.y+pow(abs(abs(rel.x)-53.),2.)*.01;
+  sampleAt.y-=vClose*lid*(15.-22.*smoothstep(2.,7.,fold));
   sampleAt.y+=vLift*(brow*(rel.x<0.?6.:4.)+weight*corner*4.);
   sampleAt.y+=vSpeak*weight*(1.-smoothstep(1.,13.,abs(mouth.y+8.)))*1.8;
   // Keep the eye corners and lids stationary as the irises track a partner.
   vec2 iris=vec2(abs(rel.x)-53.,rel.y);
-  sampleAt+=vGaze*(1.-smoothstep(.42,1.,length(iris/vec2(23.,11.))))*(1.-vClose);
+  float pupilMask=1.-smoothstep(.42,1.,length(iris/vec2(23.,11.)));
+  sampleAt+=vGaze*pupilMask*(1.-vClose);
   sampleAt.x-=mouth.x*(wide-1.)*weight;
   sampleAt.y-=weight*vSpeak*6.*clamp(mouth.y*.2,-.55,1.);
   vec2 coord=uEyes+sampleAt/vec2(1774.,887.);
   vec2 uv=vFit.xy+vFit.zw*sampleAt;
-  vec3 skin=vFit.z>0.?texture2D(tExtras,uv).rgb:texture2D(tPortrait,coord).rgb;
-  skin*=uComplexion;
+  vec3 skin=vFit.z>0.?texture2D(tExtras,uv,-.37).rgb:texture2D(tPortrait,coord,-.37).rgb;
+  skin*=uComplexion/pow(vBodyTone,vec3(.81818));
+  float rim=smoothstep(69.,131.,abs(rel.x));
+  float beard=smoothstep(85.,156.,rel.y);
+  skin*=1.-rim*(.085+.1*beard);
+  float crease=1.-smoothstep(.2,2.,abs(fold-3.));
+  skin*=1.-.58*lid*vClose*crease;
   float edge=mouth.x/(wide*(24.+9.*vSpeak));
   float opening=vSpeak*8.*max(0.,1.-edge*edge);
   float seal=abs(mouth.y-1.6*vSpeak+edge*edge*1.7);
   float lip=(1.-smoothstep(.88,1.,abs(edge)))*(1.-smoothstep(opening-.9,opening+1.,seal))*smoothstep(.04,.31,vSpeak);
   vec3 cavity=vec3(.037,.008,.006)+vec3(.30,.23,.17)*smoothstep(.7,1.,vSpeak)*(1.-smoothstep(-4.,-1.,mouth.y));
   skin=mix(skin,cavity,lip);
-  diffuseColor.rgb=mix(diffuseColor.rgb,skin,.85*smoothstep(.03,.93,vFace.z));
+  skinMask=smoothstep(.04,.84,vFace.z);
+  // Catchlights shrink as the eyelids meet. A fixed roughness highlight
+  // across the entire orbit would bleach out a moving iris.
+  eyeCoat=pupilMask*(1.-vClose);
+  vec2 spot=(iris+vGaze*vec2(sign(rel.x),1.)+vec2(sign(rel.x)*3.,3.));
+  float radius=length(spot);
+  skin+=vec3(.38,.34,.29)*eyeCoat*(1.-smoothstep(.45,2.,radius));
+  diffuseColor.rgb=mix(diffuseColor.rgb,skin,skinMask);
+  diffuseColor.a=max(diffuseColor.a,skinMask);
+  }
 }`
 const centres={karim:[227,175],khadija:[664,177],nadia:[1117,184],youssef:[1560,175],
   salma:[233,618],driss:[672,614],imane:[1114,625],hassan:[1570,608]}
-const varyingFace='varying vec3 vFace;varying float vClose,vSpeak,vWidth;flat varying vec4 vFit;flat varying float vGrey,vLift;flat varying vec2 vGaze;'
+// Millimetres in the original head meshes from the Blender fit.
+const landmarks={karim:[1728,151,1.74],khadija:[1414,156,1.83],nadia:[1520,126,1.83],youssef:[1690,146,1.74],
+  salma:[1486,125,1.83],driss:[1658,146,1.74],imane:[1659,134,1.74],hassan:[1626,138,1.74]}
+const varyingFace='varying vec3 vFace;varying float vClose,vSpeak,vWidth;flat varying vec4 vFit;flat varying float vGrey,vLift;flat varying vec2 vGaze; flat varying vec3 vBodyTone;'
 
 /** A crowd that shares one body: every copy walks at its own point of the cycle. */
 export class Crowd {
@@ -248,6 +289,7 @@ export class Crowd {
         m.onBeforeCompile = s => { s.uniforms.tBones = { value: tex }; if (wear) { s.uniforms.tCloth = { value: p.wear.tex }; s.uniforms.uLim = { value: p.wear.lim * (p.name==='nadia'?.24:1) / 127 } }
           if(close) {
             const centre=centres[p.name]
+            s.uniforms.uLandmarks={value:new THREE.Vector3(...landmarks[p.name])}
             s.uniforms.tPortrait={value:p.atlas}
             const faces=female.has(p.name)?women:men
             s.uniforms.tExtras={value:p.extras||p.atlas}
@@ -255,11 +297,18 @@ export class Crowd {
             s.uniforms.uShape={value:faces.map(row=>new THREE.Vector3(row[4],row[5],row[7]))}
             const tone={youssef:[.54,.46,.42],imane:[.88,.84,.83],nadia:[.92,.88,.86]}[p.name]
             s.uniforms.uComplexion={value:new THREE.Vector3(...(tone||[1,1,1]))}
+            const index=Object.keys(centres).indexOf(p.name)
+            const samples=[albedo.base[index],...(female.has(p.name)?albedo.women:albedo.men)]
+            // Move both sides of the seam towards the same linear albedo.
+            // Retain each portrait's own warmth, freckles and beard.
+            const tones=samples.map(color=>new THREE.Vector3(...color.map((x,i)=>
+              Math.pow(x*(tone?.[i]??1)/albedo.neck[index][i],.55))))
+            s.uniforms.uSkin={value:tones}
             s.uniforms.uHead={value:new THREE.Vector3(...p.joints[p.bones.indexOf('head')])}
             s.uniforms.uEyes={value:new THREE.Vector2(centre[0]/1774,centre[1]/887)}
             s.fragmentShader=varyingFace+'uniform sampler2D tPortrait,tExtras;uniform vec3 uComplexion;uniform vec2 uEyes;\n'+s.fragmentShader
           }
-          s.vertexShader = (close?varyingFace+'attribute vec4 aPortrait,aIdentity;uniform vec4 uFit[24];uniform vec3 uShape[24];uniform vec3 uHead;uniform vec2 uEyes;attribute vec4 aAct;':'')+`uniform sampler2D tBones;attribute vec4 aWalk;attribute vec4 aCloth;attribute float aTint;attribute vec4 skinIndex,skinWeight;flat varying vec4 vCloth;varying vec3 vRest;${wear ? 'uniform sampler2D tCloth;uniform float uLim;attribute float aRef;' : ''}vec3 strayed,facing;
+          s.vertexShader = (close?varyingFace+'attribute vec4 aPortrait,aIdentity;uniform vec4 uFit[24];uniform vec3 uShape[24];uniform vec3 uHead,uLandmarks,uSkin[25];uniform vec2 uEyes;attribute vec4 aAct;':'')+`uniform sampler2D tBones;attribute vec4 aWalk;attribute vec4 aCloth;attribute float aTint;attribute vec4 skinIndex,skinWeight;flat varying vec4 vCloth;varying vec3 vRest;${wear ? 'uniform sampler2D tCloth;uniform float uLim;attribute float aRef;' : ''}vec3 strayed,facing;
 mat4 bone(float i,int f){f+=int(aWalk.w);int x=int(i)*3;vec4 a=texelFetch(tBones,ivec2(x,f),0),b=texelFetch(tBones,ivec2(x+1,f),0),c=texelFetch(tBones,ivec2(x+2,f),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}
 mat4 pose(int f){mat4 m=bone(skinIndex.x,f)*skinWeight.x;
 if(skinWeight.y>0.)m+=bone(skinIndex.y,f)*skinWeight.y;
@@ -281,19 +330,28 @@ if(aWalk.y>0. && aWalk.y<1.) {
 }
 strayed=vec3(0.);facing=vec3(0.);${wear ? `if(aRef>-.5&&aWalk.y<.99)${clothGLSL(p.wear, 'aWalk.x', '1.-aWalk.y')}` : ''}`
           if(close) sk+=`
-vFace=vec3(aPortrait.xy*aPortrait.z,aPortrait.z);vSpeak=aAct.x;vClose=aAct.y;
+vec3 mm=position*1000.;
+float vertical=uLandmarks.x-mm.y;
+float forehead=smoothstep(-91.,-43.,vertical);
+float skinSide=1.-smoothstep(39.,72.,abs(mm.x));
+float forward=smoothstep(-57.,-14.,-mm.z-uLandmarks.y);
+float blend=forehead*skinSide*forward*(1.-smoothstep(91.,126.,vertical));
+float fx=-mm.x*uLandmarks.z;
+vFace=vec3(fx*(1.+.041*fx*fx/12100.),vertical*uLandmarks.z,blend);
+vSpeak=aAct.x;vClose=aAct.y;
 vFit=aIdentity.x>0.?uFit[max(0,int(aIdentity.x)-1)]:vec4(0.);
 vec3 faceShape=aIdentity.x>0.?uShape[max(0,int(aIdentity.x)-1)]:vec3(0.);
+vBodyTone=uSkin[int(aIdentity.x)];
 vGrey=faceShape.z;
 vGaze=aIdentity.yz;
 // Cap visibility uses the integer part. The fractional part carries a
 // softened facial reaction without another mobile vertex attribute.
 vLift=fract(aIdentity.w);
 vWidth=aAct.w;
-float down=(aPortrait.y-uEyes.y)*887.;
+float down=vFace.y;
 strayed.x+=position.x*faceShape.x*vFace.z*smoothstep(8.,94.,down);
 strayed.z-=faceShape.y*vFace.z*smoothstep(68.,141.,down);
-strayed.y-=aPortrait.w*.007*vSpeak;
+strayed.y-=aPortrait.w*.004*vSpeak;
 float cheeks=(1.-smoothstep(.012,.036,abs(abs(position.x)-.043)))*(1.-smoothstep(15.,60.,abs(down-68.)));
 strayed.y+=cheeks*vFace.z*vLift*.0025;
 float lipArea=vFace.z*(1.-smoothstep(8.,34.,abs(down-119.)));
@@ -317,7 +375,20 @@ float turn=aCloth.w*neck, ct=cos(turn), st=sin(turn);
 vec2 head=position.xz+strayed.xz-uHead.xz;
 strayed.xz+=mat2(ct-1.,st,-st,ct-1.)*head;
 if(garment>251.5 && garment<252.5 && aIdentity.w<1.) strayed=uHead-position;`
-          s.vertexShader = depth ? s.vertexShader.replace('#include <begin_vertex>', sk + 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;') : s.vertexShader.replace('#include <beginnormal_vertex>', sk + 'vec3 objectNormal=mat3(S)*(dot(facing,facing)>.1?mix(normal,facing,1.-aWalk.y):normal);').replace('#include <begin_vertex>', 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;vCloth=vec4(aCloth.rgb,floor(aTint*255.+.5));vRest=position;')
+          const bentNormals=close?`
+if(neck>.0){
+  // Blend the little triangles at lid and lip margins into the cheek,
+  // orbit and jaw. Follow the moving head with the light response.
+  vec3 plane=normalize(vec3(mm.x*.013,clamp((16.-vertical)*.006,-.88,.75),-.96));
+  float features=1.-smoothstep(15.,43.,min(abs(down),abs(down-119.)));
+  float mask=aTint<.001 && (uv.x<.6667 || uv.y>.5) ? blend : 0.;
+  restNormal=mix(restNormal,plane,(.47+.48*features)*mask);
+  restNormal.yz=mat2(1.,-nod,nod,1.)*restNormal.yz;
+  restNormal.xz=mat2(ct,st,-st,ct)*restNormal.xz;
+}`:''
+          const norm=sk+'vec3 restNormal=dot(facing,facing)>.1?mix(normal,facing,1.-aWalk.y):normal;'+bentNormals+'vec3 objectNormal=mat3(S)*restNormal;';
+          const move='vec3 transformed=(S*vec4(position+strayed,1.)).xyz;'
+          s.vertexShader = depth ? s.vertexShader.replace('#include <begin_vertex>', sk + move) : s.vertexShader.replace('#include <beginnormal_vertex>',norm).replace('#include <begin_vertex>',move+'vCloth=vec4(aCloth.rgb,floor(aTint*255.+.5));vRest=position;')
           if(close) {
             // Foreground actors can pivot at the waist without rotating their
             // planted shoes. Local-space corrections keep depth and colour in sync.
@@ -340,7 +411,14 @@ if(shoes>0. && position.y<.85){
 }
 #include <project_vertex>`)
           }
-          if (!depth) s.fragmentShader = FABRIC + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nif(vCloth.a>20.)diffuseColor=vec4(fabric(),1.);'+(close?portraitFragment:'')).replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vCloth.a>20.?.93:vMapUv.x<.66?.52:vMapUv.y>.5&&vMapUv.x<.84?.42:.6;') }
+          if (!depth) {
+            const rough=close ? 'mix(mix(.69,.86,hairMask),.86+.07*eyeCoat,skinMask)' : '.76';
+            s.fragmentShader = FABRIC + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nif(vCloth.a>20.)diffuseColor=vec4(fabric(),1.);'+(close?portraitFragment:'')).replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vCloth.a>20.?.93:'+rough+';')
+            if(close) s.fragmentShader=s.fragmentShader.replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
+              material.specularColorBlended*=1.-.64*skinMask-.62*hairMask;`).replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
+              if (!gl_FrontFacing && skinMask>.7) normal=-normal;`)
+          }
+        }
         m.customProgramCacheKey = () => 'crowd' + (depth ? 1 : 0) + (wear ? p.wear.steps+'x'+p.wear.rows : '')+(close?'face':''); return m }
       const m = new THREE.InstancedMesh(g, mk(false), max); m.customDepthMaterial = mk(true); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = l < 2; m.receiveShadow = l === 0; m.renderOrder = 12; m.count = 0; m.userData = { w, c, act, identity }; return m })
   }

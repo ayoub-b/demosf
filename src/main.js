@@ -6,7 +6,8 @@ import { RoadDetails } from './road.js';
 import { PaceRider } from './ghost.js';
 import { MarketRun, clock, courses, medal, plaza } from './run.js';
 import { FrameStats, pressure } from './perf.js';
-import { Feedback } from './feedback.js';
+import { Feedback, advanceReaction } from './feedback.js';
+import { clearImpact } from './impact.js';
 import * as THREE from 'three';
 import { skyLight } from './light.js';
 import { Walks } from './walks.js';
@@ -19,7 +20,7 @@ import { buildLandmarks } from './landmarks.js';
 import { buildProps } from './props.js';
 import { Life } from './life.js';
 import { moods } from './mood.js';
-import { changeVehicle, prepareRides } from './vehicles.js';
+import { changeVehicle as equip, prepareRides } from './vehicles.js';
 import { Bike } from './bike.js';
 import { Rider } from './rider.js';
 import { loadPerson, loadCloth } from './people.js';
@@ -330,13 +331,22 @@ function framePlace(p) {
   gaze.hold = 1.6;
   gaze.arrival = true;
 }
+function resetReaction(b) {
+  clearImpact(b);
+  b.impact=null;
+  b.hit=b.bump=b.scrape=0;
+}
+function changeVehicle(b,kind) {
+  resetReaction(b);
+  equip(b,kind);
+}
 function putBike(x, z, yaw = 0) {
   gaze.yaw = gaze.up = gaze.hold = 0;
   gaze.arrival = false;
   const b = G.bike;
   if (play) { play.conversations?.reset(); play.bubbles.length = 0; ui.bubbles([], G.cam, 0); }
   rung = 0;
-   if (stops?.at) stops.leave(); Object.assign(b, { x, z, yaw, v: 0, steer: 0, lean: 0, throttle:0, rpm:.81, boosting:false, kick:0, kickWeight:0, holdBrake:false, effort: 0, gear: 1, shift: 0, cadence: 0, exposure: 0, breeze: 0, dive: 0, transfer: 0, brake: 0, skid: 0, slide: 0, pedal: false }); for (let i = 0; i < 12; i++) b.collide(); b.pose(); snap = true; here = null; }
+   if (stops?.at) stops.leave(); Object.assign(b, { x, z, yaw, v: 0, steer: 0, lean: 0, throttle:0, rpm:.81, boosting:false, kick:0, kickWeight:0, holdBrake:false, effort: 0, gear: 1, shift: 0, cadence: 0, exposure: 0, breeze: 0, dive: 0, transfer: 0, brake: 0, skid: 0, slide: 0, pedal: false }); for (let i = 0; i < 12; i++) b.collide(); resetReaction(b); b.pose(); snap = true; here = null; }
 const toStart = () => putBike(-1082, -1212, Math.atan2(-104, 228));
 
 // ---- input -----------------------------------------------------------------
@@ -445,6 +455,20 @@ function camera(dt, now) {
     cp.set(b.x - s * r + c * side, (cart?2.36:1.78) + (R - r) * .30 + gaze.up * -1.2 + bob * .5 + b.h * .35 + (calm ? 0 : .075 * b.bump), b.z + c * r + s * side); if (snap) eye.copy(cp); else eye.lerp(cp, 1 - Math.exp(-dt * (gaze.id === null ? 11 : 18)));
     cl.set(b.x + s * 5 + c * side * .55, 1.0 + gaze.up * 5, b.z - c * 5 + s * side * .55); if (snap) look.copy(cl); else look.lerp(cl, 1 - Math.exp(-dt * 13)); cam.position.copy(eye); cam.up.set(0, 1, 0); cam.lookAt(look); if (!calm) cam.rotateZ(-b.lean * .16);
   }
+  // Local offsets are re-applied to the clean view each frame, never
+  // added to the camera springs. Keep the horizon steady on reduced motion.
+  const h=b.impact;
+  if(h && !calm) {
+    if(first) {
+      cam.translateX(h.sway*.085);
+      cam.translateY(-h.brace*(board?.105:.066));
+      cam.translateZ(h.pitch*.058);
+    } else {
+      cam.translateY(-h.brace*.105);
+    }
+    cam.rotateX(h.nod*(first?.07:.025));
+    cam.rotateZ(-h.roll*(first?.082:.045));
+  }
   snap = false;
 }
 
@@ -467,7 +491,9 @@ function step(dt, now, catchUp = false) {
   if (live) { if (onFoot > 0 && !auto) { onFoot = 0; b.onFoot = false; } let i = input();
     if (open) return;
     if (run && !run.started && i.go <= 0) i.go = 0;
-    stops.look(dt, mode === 'ride' && !auto && !run); if (stops.at) { stops.update(dt, i); i = { go: 0, turn: 0 }; b.v = 0; } else { stops.update(dt, i); if (auto) { if (i.go || i.turn) { if (mode !== 'tour') auto = false; else if (i.go < 0) i = { go: -1, turn: 0 }; else i = steerSelf(b, dt); } else i = steerSelf(b, dt); } } b.first=set.cam==='first' && !stops.seated; b.update(dt, i); G.road.update(b, audio, auto ? null : feedback, calm); if (!open && !auto) feedback.ride(b); if (run && !open) { run.update(i.go > 0, dt); run.track(b); } if (set.flow) hour = (hour + dt / (hour > 17 && hour < 19 ? 150 : hour > 20 || hour < 5.5 ? 28 : 75)) % 24; } // slow while the light is golden, quick through the night
+    stops.look(dt, mode === 'ride' && !auto && !run); if (stops.at) { stops.update(dt, i); i = { go: 0, turn: 0 }; b.v = 0; } else { stops.update(dt, i); if (auto) { if (i.go || i.turn) { if (mode !== 'tour') auto = false; else if (i.go < 0) i = { go: -1, turn: 0 }; else i = steerSelf(b, dt); } else i = steerSelf(b, dt); } } b.first=set.cam==='first' && !stops.seated;
+    advanceReaction(b,dt);
+    b.update(dt, i); G.road.update(b, audio, auto ? null : feedback, calm); if (!open && !auto) feedback.ride(b); if (run && !open) { run.update(i.go > 0, dt); run.track(b); } if (set.flow) hour = (hour + dt / (hour > 17 && hour < 19 ? 150 : hour > 20 || hour < 5.5 ? 28 : 75)) % 24; } // slow while the light is golden, quick through the night
   b.starting = !!run && !run.started;
   if (!open || mode === 'title') life.sees(gazeAt(), G.half || 1), life.update(dt, mode === 'title' ? { x: -900, z: -1000, yaw: 0, v: 0 } : b, coast, rung > 0, cam.position);
   if (live && (b.wet || G.spray.live)) G.spray.update(dt,b,life.cars,gazeAt(),audio);
