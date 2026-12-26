@@ -119,14 +119,14 @@ const act = {
     gaze.hold = 0;
     feedback.stop();
   },
-  start(m) { stopJobs(); audio.start(); audio.mute(!set.sound); mode = m; ui.title(false); canvas.focus(); target = null; auto = false; setRoute(null); if (m !== 'title' && save.x !== undefined && m !== 'tour') putBike(save.x, save.z, save.yaw); else toStart(); if (shared) { if (m === 'ride') { const s = G.find.spot(shared); if (s) { putBike(s.x, s.z, s.yaw); if (shared.fr) ui.toast(placeName(shared)); } } shared = null; } if (m === 'tour') { tourSeen.clear(); tourKm = G.bike.dist; nextTour(); } if (set.radio) ui.onair(set.radio); snap = true; slowTick = 0; },
+  start(m) { stopJobs(); audio.start(); audio.mute(!set.sound); mode = m; ui.title(false); canvas.focus(); target = null; auto = false; setRoute(null); if (m !== 'title' && save.x !== undefined && m !== 'tour') putBike(save.x, save.z, save.yaw); else toStart(); if (shared) { if (m === 'ride') { const s = G.find.spot(shared); if (s) { putBike(s.x, s.z, s.yaw); framePlace(shared); if (shared.fr) ui.toast(placeName(shared)); } } shared = null; } if (m === 'tour') { tourSeen.clear(); tourKm = G.bike.dist; nextTour(); } if (set.radio) ui.onair(set.radio); snap = true; slowTick = 0; },
   menu() { open = true; ui.menu(hour, { reached: reached.size, cats: save.cats.length, racing: !!run, metrics: stats.read(), scenes: byScene() }); }, map() { act.find(false); },
   find(type) { G.maps.finish(1e9); G.find ||= new Finder(G.city); open = true; ui.find(G.maps, G.find, G.bike, { route, target, reached, recent: save.recent ||= [] }, type); },
   /** To a place found on the map: at once, or by the streets. */
   place(o, ride) {
     const s = G.find.spot(o); if (!s) return; if (o.kind !== 'place') save.recent = [{ kind: o.kind, x: o.x, z: o.z, fr: o.fr, en: o.en, ar: o.ar, ...(o.street !== undefined && { street: o.street }) }, ...(save.recent || []).filter(q => Math.hypot(q.x - o.x, q.z - o.z) > 20)].slice(0, 5);
     if (mode === 'title') { const at = [G.bike.x, G.bike.z]; ui.close(); open = false; act.start('ride'); if (!ride) putBike(s.x, s.z, s.yaw); else if (at[0] !== G.bike.x) snap = true; } else act.close(); stopJobs(); setRoute(null); target = null; const p = o.id ? PLACES.find(q => q.id === o.id) : { x: s.x, z: s.z, en: o.en || o.fr, fr: o.fr, ar: o.ar || o.fr };
-    if (ride) aim(p); else { putBike(s.x, s.z, s.yaw); snap = true; if (!o.id && o.fr) ui.toast(placeName(p)); } keep();
+    if (ride) aim(p); else { putBike(s.x, s.z, s.yaw); framePlace(p); snap = true; if (!o.id && o.fr) ui.toast(placeName(p)); } keep();
   },
   link(o) { const [a, b] = toGeo(o.x, o.z); return `${location.href.split('#')[0]}#@${a.toFixed(5)},${b.toFixed(5)}`; },
   share(o, done) { const u = act.link(o); if (navigator.share && matchMedia('(pointer:coarse)').matches) navigator.share({ url: u, title: placeName(o) || T().city }).then(() => 0, e => { if (e.name !== 'AbortError') copy(); }); else copy(); function copy() { (navigator.clipboard?.writeText(u) || Promise.reject()).then(() => done(true), () => done(false)); } }, close() { ui.close(); open = false; if (mode === 'title') return; canvas.focus(); keep(); },
@@ -191,7 +191,7 @@ const act = {
     }
     if (run) stopJobs(); const s = G.city.nearestStreet(G.bike.x, G.bike.z, e => e.kind <= 4 && e.w > 3); if (s) { const p = s.edge.path.at(s.s); putBike(s.x, s.z, Math.atan2(p.dx, -p.dz)); } act.close(); },
   home() { stopJobs(); keep(); Object.assign(save, { x: G.bike.x, z: G.bike.z, yaw: G.bike.yaw }); ui.close(); open = false; mode = 'title'; setRoute(null); target = null; ui.title(true); },
-  jump(id) { const p = PLACES.find(q => q.id === id); act.close(); stopJobs(); setRoute(null); target = null; putBike(p.x, p.z, Math.atan2(p.look[0] - p.x, -(p.look[1] - p.z))); snap = true; },
+  jump(id) { const p = PLACES.find(q => q.id === id); act.close(); stopJobs(); setRoute(null); target = null; putBike(p.x, p.z, Math.atan2(p.look[0] - p.x, -(p.look[1] - p.z))); framePlace(p); snap = true; },
   photo() { ui.close(); open = true; const { renderer, scene, cam } = G, vis = guide.visible; guide.visible = beacon.visible = false; const r = renderer.getPixelRatio(); renderer.setPixelRatio(Math.min(2, Math.sqrt((PHONE ? 2250000 : 5400000) / (innerWidth * innerHeight)), Math.max(r, 1920 / innerWidth))); G.post.fit(); paintAll(); const url = canvas.toDataURL('image/jpeg', .92); renderer.setPixelRatio(r); guide.visible = vis; ui.photo(url); } };
 let shared = null; // a point in the address of the page: https://…/#@33.59,-7.62
 const ui = new UI(set, act); let snap = true, rung = 0, guide, beacon;
@@ -298,7 +298,17 @@ function steerSelf(b, dt = .016) { // follow the line, slowing for corners
   if (--lookAt < 0) { lookAt = 5; let best = 1e9; const reach = Math.max(5, Math.hypot(p.x - b.x, p.z - b.z)); for (const w of [0, .9, -.9, 1.8, -1.8, 2.7, -2.7]) { const X = p.x - p.dz * w, Z = p.z + p.dx * w; if (w && G.city.clearance(X, Z, 1) < .8) continue; const yaw = b.yaw + d + Math.atan2(w, reach); for (const k of [1, .55, 0]) { const t = G.life.ahead(b, yaw, Math.max(b.v * k, max * k)), cost = Math.abs(w) * 1.3 + (1 - k) * 5 + Math.abs(w - self.w) * .8 + (t < 3 ? 5 + (3 - t) * 5 : 0); if (cost < best) { best = cost; self.next = w; self.k = k; self.t = t; } } } self.w = self.next; if (self.k < 1 && self.t > 2 && ++self.n % 9 === 0 && !(rung > 0)) act.bell(); }
   const top = max * self.k, side = Math.atan2(self.w, Math.max(5, Math.hypot(p.x - b.x, p.z - b.z))); return { go: b.v < top - .2 ? .9 : b.v > top + (self.k < 1 ? .3 : 1.2) ? self.k < .3 ? -1 : -.7 : 0, turn: Math.max(-1, Math.min(1, (d + side) * 2.6)) };
 }
+// Briefly frame the marquee or balcony on a deliberate map jump. A look
+// gesture overrides it immediately, and moving off returns eyes to the road.
+function framePlace(p) {
+  if (!p.elevation || set.game || calm) return;
+  gaze.up = p.elevation * (set.cam === 'first' ? .81 : 1);
+  gaze.hold = 1.6;
+  gaze.arrival = true;
+}
 function putBike(x, z, yaw = 0) {
+  gaze.yaw = gaze.up = gaze.hold = 0;
+  gaze.arrival = false;
   const b = G.bike;
   if (play) { play.bubbles.length = 0; ui.bubbles([], G.cam, 0); }
   rung = 0;
@@ -390,6 +400,10 @@ const eye = new THREE.Vector3(), look = new THREE.Vector3(), cp = new THREE.Vect
 function camera(dt, now) {
   const { cam, bike: b } = G;
   if (mode === 'title') { if (!calm) orbit += dt * .05; const a = .55 + Math.sin(orbit) * .5, s = Math.sin(a), c = Math.cos(a), off = cam.aspect < 1 ? 0 : 150; eye.set(-1186 + s * 520, 120, -1450 + c * 520); look.set(-1186 - c * off, cam.aspect < 1 ? -70 : 74, -1450 + s * off); cam.position.copy(eye); cam.lookAt(look); snap = true; b.group.visible = false; b.lamp.intensity = 0; return; }
+  if (gaze.arrival && (gaze.id !== null || Math.abs(b.v) > .3)) {
+    gaze.arrival = false;
+    gaze.hold = 0;
+  }
   if (gaze.id === null) { if (gaze.hold > 0) gaze.hold -= dt * (Math.abs(b.v) > 1 ? 1 : .25); else { const k = Math.exp(-dt * 3); gaze.yaw *= k; gaze.up *= k; } } { const z = calm ? 0 : (b.sprinting ? 6 : 0) - b.brake * 1.6; if (Math.abs(z - zoom) > .02) zoom += (z - zoom) * (1 - Math.exp(-dt * 3)); lens(zoom); } b.group.visible = true; if (stops.seated) { b.first = false; stops.view(cam, look, gaze); snap = true; return; } const first = set.cam === 'first'; b.first = first; const rest = Math.abs(b.v) < .4 && mode !== 'tour' ? Math.min(1, idle += dt * .5) : (idle = 0), shake = calm ? 0 : Math.min(1, Math.abs(b.v) / 9), bob = Math.sin(b.crank * 2) * .008 * shake * (b.effort || 0) + Math.sin(b.dist * 5.1) * .003 * shake;
   if (first) { let d = b.yaw - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw = snap ? b.yaw : camYaw + d * (1 - Math.exp(-dt * 14)); const s = Math.sin(camYaw), c = Math.cos(camYaw), port = cam.aspect < 1 ? .16 : 0;
     const dive = calm ? 0 : b.dive || 0;
@@ -525,7 +539,15 @@ async function boot() {
   loadMore = stream(THRIFT > 1 ? 0 : level > 1 ? 2 : 1); (async () => { for (const n of ['nadia', 'youssef', 'salma', 'hassan', 'imane', 'driss'].slice(0, [6, 4, 2][THRIFT])) G.life.join(await loadPerson(n)); if (level > 1) { const b = await bitmap('people/rider-big.webp', false); fill(me.map, b); } })().catch(() => 0); { const draw = () => { if (!G.maps.finish(5)) setTimeout(draw, 40); }; setTimeout(draw, 300); }
   if (!document.hidden) { const t = []; for (let i = 0; i < 14; i++) t.push(await Promise.race([new Promise(requestAnimationFrame), new Promise(f => setTimeout(f, 120, 0))])); const d = t.slice(1).map((x, i) => x - t[i]).filter(x => x > 2 && x < 110).sort((a, b) => a - b); if (d.length > 6) beat = d[d.length >> 1]; }
   mark('100%'); { let more = 20; const t = setInterval(() => { if (!document.hidden && --more < 0) { clearInterval(t); landed(); } }, 1000); } // twenty seconds in, it holds
-  { const h = location.hash.match(/^#(@.+)/); if (h) { G.find = new Finder(city); shared = G.find.point(h[1]); if (shared?.off) shared = null; } }
+  {
+    const h = location.hash.match(/^#(@.+)/);
+    const id = new URLSearchParams(location.search).get('place');
+    if (h || id) {
+      G.find = new Finder(city);
+      shared = h ? G.find.point(h[1]) : PLACES.find(p => p.id === id);
+      if (shared?.off) shared = null;
+    }
+  }
   ui.progress(1); ui.ready();
   const startupMs = Math.round(performance.now());
   window.ride = {

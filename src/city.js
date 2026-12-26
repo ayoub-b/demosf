@@ -62,6 +62,11 @@ export class Path {
   }
 }
 
+function footprint(points,x,z,angle) {
+  const c = Math.cos(angle*Math.PI/180), s = Math.sin(angle*Math.PI/180);
+  return Float32Array.from(points, (v,i) => i%2 ? z + points[i-1]*s + v*c : x + v*c - points[i+1]*s);
+}
+
 export class City {
   constructor(d) {
     this.bounds = d.bounds; this.areas = d.areas || [d.bounds]; this.names = d.names.map(([fr, ar]) => [fr, (ar || '').replace(/[A-Za-zÀ-ÿ'’.-]+/g, '').trim()]); this.nodes = decode(d.nodes);
@@ -71,6 +76,18 @@ export class City {
     this.buildings = d.buildings.concat(d.infill || []).map(([h, style, seed, rings]) => ({ h: h / 10, style, seed: seed / 256, rings: rings.map(decode) })); for (const b of this.buildings) if (b.style === 5) { const r = b.rings[0]; let a = 0; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) a += r[j] * r[i + 1] - r[i] * r[j + 1]; a = Math.abs(a / 2); if (a > 560) b.style = 2; else b.h = a < 45 ? 3.3 : a > 260 && Math.floor(b.seed * 256 + .5) / 256 * 3 % 1 > .75 ? 9.6 : 6.4; } // villas have one floor over the ground floor
     { const f = this.buildings.find(b => b.h > 118 && b.rings[0].length === 8 && Math.hypot(b.rings[0][0] + 3798, b.rings[0][1] - 3485) < 45); if (f) f.bare = true; } // src/anfa.js draws the tower of Casablanca Finance City
     for (const [ids, o] of SPECIAL) for (const i of ids) Object.assign(this.buildings[i], o);
+    // Rialto replaces a generic corner. The café is missing from this
+    // building layer, so also register its walls for routing, shadows and sound.
+    const rialto = this.buildings[25796];
+    if (Math.abs(rialto.rings[0][0] - 521.2) < .3) {
+      rialto.bare = true;
+      rialto.style = -1;
+      rialto.h = 12.5;
+      const front = [14,0, 4,0, 2.47,.31, 1.17,1.17, .31,2.47, 0,4, 0,11, 14,11];
+      rialto.rings[0] = footprint(front,508.2,64.6,22.4);
+    }
+    this.buildings.push({ bare:true, style:-1, seed:0, h:10.4,
+      rings:[footprint([-7,-5.5, 7,-5.5, 7,5.5, -7,5.5],-30,-1116,-22)] });
     this.ground = Object.fromEntries(Object.entries(d.ground).map(([k, v]) => [k, v.map(p => p.map(decode))]));
     const pt = l => l.map(p => [p[0] / 10, p[1] / 10]);
     for (const k of ['trees', 'signals', 'crossings', 'fountains', 'stops']) this[k] = pt(d[k]);

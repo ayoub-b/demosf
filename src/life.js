@@ -90,11 +90,16 @@ export class Life {
     // Shoppers by the two stalls flanking the clock, clear of the tramway.
     for (const side of [-1,1]) {
       const x = 757.4 + side * 16.4, z = -17.5 + side * 3.8;
-      if (c.clearance(x,z,2) < 1.5) continue;
+      if (c.clearance(x,z,2) < 1.5 ||
+          cell.get(Math.floor(x/60)*4096+Math.floor(z/60))?.some(q => Math.hypot(x-q.x,z-q.z)<1.9)) continue;
       const pair = [-1,1].map(s => put({ x: x+s*.61, z: z+s*.14, yaw: s>0 ? -1.35 : 1.79,
         who: s>0 ? 3 : side>0 ? 1 : 7, market: true }));
       pair[0].pair = pair;
     }
+    // Two friends outside the café, beside the eastern palm.
+    const patrons = [-1,1].map(s => put({ x:-27.4+s*.53, z:-1125.58-s*.21,
+      yaw: s>0 ? -1.95 : 1.19, who:s>0 ? 1 : 6, terrace:true }));
+    patrons[0].pair = patrons;
     // A couple checking the time outside Cinéma Rialto.
     if (c.clearance(506,65,2) > 1.4) {
       const pair = [-1,1].map(s => put({ x: 506+s*.46, z: 65-s*.46, yaw: s>0 ? -2.35 : .79,
@@ -136,7 +141,7 @@ export class Life {
   stay(p, dt, bell, eye) {
     this.pairs.length = 0;
     const T = this.time.value, I = Math.floor(eye.x / 60), J = Math.floor(eye.z / 60); this.waved = Math.max(0, (this.waved || 0) - dt); this.scared = (this.scared || 0) - dt; this.around = 0; this.groupX = this.groupZ = 0;
-    for (let i = I - 1; i <= I + 1; i++) for (let j = J - 1; j <= J + 1; j++) for (const q of this.cell.get(i * 4096 + j) || NONE) { if (q.here === undefined || Math.hypot(q.x - eye.x, q.z - eye.z) > 34) { if (q.mood === undefined) { const s = this.city.nearestStreet(q.x, q.z, () => true, 40); q.mood = s ? s.edge.mood : 1; } q.here = q.cinema ? this.hour > 11 && this.hour < 23 : q.market ? this.hour > 6 && this.hour < 20 : q.vendor ? true : q.guard ? this.hour > 6.5 && this.hour < 23.5 : q.wake < awake(q.mood, this.hour ?? 16) * (q.sits ? q.mood ? 1.25 : .5 : q.mood ? .95 : .16); } if (!q.here) { q.X = 1e6; continue; }
+    for (let i = I - 1; i <= I + 1; i++) for (let j = J - 1; j <= J + 1; j++) for (const q of this.cell.get(i * 4096 + j) || NONE) { if (q.here === undefined || Math.hypot(q.x - eye.x, q.z - eye.z) > 34) { if (q.mood === undefined) { const s = this.city.nearestStreet(q.x, q.z, () => true, 40); q.mood = s ? s.edge.mood : 1; } q.here = q.terrace ? this.hour > 10 && this.hour < 23 : q.cinema ? this.hour > 11 && this.hour < 23 : q.market ? this.hour > 6 && this.hour < 20 : q.vendor ? true : q.guard ? this.hour > 6.5 && this.hour < 23.5 : q.wake < awake(q.mood, this.hour ?? 16) * (q.sits ? q.mood ? 1.25 : .5 : q.mood ? .95 : .16); } if (!q.here) { q.X = 1e6; continue; }
       const dx = q.X - p.x, dz = q.Z - p.z, d = Math.hypot(dx, dz); if (d < 20) {
         this.around++;
         if (q.pair && d < 14 && !obstructed(this.city,p,dx,dz)) {

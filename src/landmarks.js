@@ -1,3 +1,4 @@
+import { frontages } from './frontages.js';
 // The places people come to see, modelled by hand on their real footprints. Sizes in metres; angles follow the mapped outlines.
 import * as THREE from 'three';
 import { Shape, paint, gather } from './kit.js';
@@ -71,15 +72,19 @@ export function buildLandmarks(scene, city, time, night) {
     for (let i = 0; i < e.count; i += 2) { const a = [e.getX(i), e.getY(i), e.getZ(i)], b = [e.getX(i + 1), e.getY(i + 1), e.getZ(i + 1)]; if (a[1] < -3.3 || b[1] < -3.3) continue; const k = [...a, ...b].map(v => v.toFixed(1)).join(); if (seen.has(k)) continue; seen.add(k); s.tube([a, b], .11, { color: '#2b6fb3' }); }
     s.torus(7.35, .3, { rot: [Math.PI / 2, 0, 0], at: [0, -3.2, 0], color: '#e9e2d2' }, 6, 40); mesh(g, s.build(), painted, 0, 3.35, 0); for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283, b = (i + 1) / 12 * 6.283; if (i % 3) city.addSolid(x + Math.cos(a) * 7.3, z + Math.sin(a) * 7.3, x + Math.cos(b) * 7.3, z + Math.sin(b) * 7.3, .2); } root.userData.globe = [x, z];
   }
-  { // Marché Central: a walled market with a green-tiled gatehouse
+  let updateSigns;
+  { // Marché Central on Boulevard Mohammed V
     const X = 749, Z = 19, A = 13, g = site(X, Z, A), foot = l => l.map((p, i) => i === 0 || i === l.length - 1 ? new THREE.Vector2(p.x, .001) : p);
     const bay = (W, H, w, h, y1) => { const b = new Parts(), a = horseshoe(w, h), o = horseshoe(w + .55, h + .35); b.add('stone', slab(rect(W, H), [foot(a)], .7)); spandrel(b, w + 1.1, y1 - h * .55, o.map(p => new THREE.Vector2(p.x, Math.max(0, p.y - h * .55))), 0, h * .55); b.add('tint', strip(o, .28, .16)).add('tint', strip([new THREE.Vector2(-w / 2 - .6, 0), new THREE.Vector2(-w / 2 - .6, y1 + .05), new THREE.Vector2(w / 2 + .6, y1 + .05), new THREE.Vector2(w / 2 + .6, 0)], .2, .16)).box('stall', w * 1.2, h * 1.05, .1, 0, h * .5, 2.2).box('stone', W, .3, .3, 0, H - .5, -.15); for (const s of [-1, 1]) b.box('zellige', (W - w) / 2 - .02, 1.3, .06, s * (W + w) / 4, .65, -.03); return b; };
-    const stall = new THREE.MeshStandardMaterial({ map: twin('shops.webp', true), color: '#8f8a80', emissive: '#ffd9a0', emissiveIntensity: 0, roughness: .9 }); stall.map.repeat.set(1 / 8, 1 / 8); root.userData.stall = stall; stall.emissiveMap = stall.map; const MK = { ...WALL, stall }, low = bay(5.62, 6.5, 3.2, 4.7, 5.4), big = bay(8.5, 11, 5, 7.6, 8.8), M4 = THREE.Matrix4, lowAt = [], bigAt = [], core = new Parts();
+    const stall = new THREE.MeshStandardMaterial({ map: twin('shops.webp', true), color: '#8f8a80', emissive: '#ffd9a0', emissiveIntensity: 0, roughness: .9 }); stall.map.repeat.set(1 / 8, 1 / 8); root.userData.stall = stall; stall.emissiveMap = stall.map; const MK = { ...WALL, stall }, low = bay(5.62, 6.5, 3.2, 4.7, 5.4), M4 = THREE.Matrix4, lowAt = [], core = new Parts();
     const ring = (l, bw, W, D2, x, z) => { for (const [len, off, a] of [[W, D2 / 2, Math.PI], [W, D2 / 2, 0], [D2, W / 2, -Math.PI / 2], [D2, W / 2, Math.PI / 2]]) { const n = Math.max(1, Math.round(len / bw)); for (let i = 0; i < n; i++) l.push(new M4().makeTranslation(x, 0, z).multiply(new M4().makeRotationY(a)).multiply(new M4().makeTranslation((i + .5) * len / n - len / 2, 0, -off)).multiply(new M4().makeScale(len / n / bw, 1, 1))); } };
     for (const [w, d, x, z] of [[118, 9, 0, 25], [118, 9, 0, -25], [9, 42, -54.5, 0], [9, 42, 54.5, 0]]) { ring(lowAt, 5.62, w, d, x, z); core.box('stone', w - 4.4, 6.4, d - 4.4, x, 3.2, z); const h = new Parts(); greenHip(h, Math.max(w, d) + 1.6, Math.min(w, d) + 1.6, 2.6, 0, 0, 0, .33); const q = new THREE.Group(); q.position.set(x, 6.5, z); q.rotation.y = w < d ? Math.PI / 2 : 0; g.add(q); h.put(q, MK); }
-    ring(bigAt, 8.5, 17, 12, 0, -26); core.box('stone', 12.4, 10.8, 7.4, 0, 5.4, -26); greenHip(core, 19, 14, 4.5, 0, 11, -26, .3); for (const x of [-10.5, 10.5]) { core.box('stone', 5, 13, 5, x, 6.5, -28).box('zellige', 5.1, 1.4, 5.1, x, 11.2, -28).box('tint', 5.3, .3, 5.3, x, 10.3, -28).box('zellige', 5.1, 1.3, 5.1, x, .65, -28); greenHip(core, 6.2, 6.2, 2.6, x, 13, -28, .33); }
-    low.put(g, MK, lowAt); big.put(g, MK, bigAt); core.put(g, MK);
-    const oct = new Shape().cyl(9, 9, 5.5, 12, { at: [0, 2.75, 0], color: '#e6ddca' }).cone(11, 5, 12, { at: [0, 8, 0], color: '#17694c' }).cyl(3, 3, 1.4, 12, { at: [0, 10.4, 0], color: '#f0e8d8' }).cone(3.8, 2, 12, { at: [0, 12, 0], color: '#17694c' }); mesh(g, oct.build(), painted); solid(X, Z, A, 118, 59); solid(...rel(X, Z, A, 0, -28), A, 26, 7);
+    for (const z of [-26,26]) core.box('stone', 13.95, 10.96, 7.4, 0, 5.48, z);
+    low.put(g, MK, lowAt); core.put(g, MK);
+    updateSigns = frontages({site,mesh,tex,painted,clock:mats.clock,market:g});
+    const oct = new Shape().cyl(9, 9, 5.5, 12, { at: [0, 2.75, 0], color: '#e6ddca' }).cone(11, 5, 12, { at: [0, 8, 0], color: '#17694c' }).cyl(3, 3, 1.4, 12, { at: [0, 10.4, 0], color: '#f0e8d8' }).cone(3.8, 2, 12, { at: [0, 12, 0], color: '#17694c' }); mesh(g, oct.build(), painted); solid(X, Z, A, 118, 59); for (const z of [-28,28]) solid(...rel(X, Z, A, 0, z), A, 14, 7.7);
+    for (const sign of [-1,1]) for (const side of [-1,1]) for(let i=0;i<3;i++)
+      solid(...rel(X,Z,A,side*(14.05+i*5.62),sign*30),A,2.77,1.05);
   }
   { // Casa-Port: a glass hall under a deep white roof, behind a pierced screen
     const X = 677, Z = -498, A = 134, g = site(X, Z, A), lat = std('lat', { map: T.lattice, emissiveMap: T.lattice, emissive: '#ffd9a0', emissiveIntensity: 0, roughness: .5 }); root.userData.lattice = lat;
@@ -120,7 +125,7 @@ export function buildLandmarks(scene, city, time, night) {
     const m = new THREE.InstancedMesh(hull, painted, spots.length), o = new THREE.Object3D(), c = new THREE.Color(); spots.forEach(([x, z, k], i) => { o.position.set(x, 0, z); o.rotation.set(0, .7 + (k < .5 ? Math.PI : 0), 0); o.scale.setScalar(.8 + k * .8); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.set(['#f7f7f4', '#24507e', '#f7f7f4', '#a5332b', '#dfe6e8'][Math.floor(k * 50) % 5])); }); m.renderOrder = 10; m.castShadow = true; root.add(m);
   }
   gather(root, 420);
-  root.traverse(o => o.layers.enable(1)); root.userData.update = () => { const n = night.value; anfa?.(); civic.userData.theatre.emissiveIntensity = n * .9; mats.clock.emissiveIntensity = n * .9; mats.lat.emissiveIntensity = n * .8; root.userData.hall.emissiveIntensity = n * .35; root.userData.portsign.emissiveIntensity = .1 + n; mats.stained.emissiveIntensity = n * 1.3; root.userData.stall.emissiveIntensity = n * .7; root.userData.laser.material.opacity = n * .28; };
+  root.traverse(o => o.layers.enable(1)); root.userData.update = () => { const n = night.value; anfa?.(); updateSigns(n); civic.userData.theatre.emissiveIntensity = n * .9; mats.clock.emissiveIntensity = n * .9; mats.lat.emissiveIntensity = n * .8; root.userData.hall.emissiveIntensity = n * .35; root.userData.portsign.emissiveIntensity = .1 + n; mats.stained.emissiveIntensity = n * 1.3; root.userData.stall.emissiveIntensity = n * .7; root.userData.laser.material.opacity = n * .28; };
   return root.userData;
 }
 

@@ -55,7 +55,7 @@ export class Conversations {
         if (pair.until > now || pair.some(q => !q.here || q.wave || q.hop)) continue;
         for (const [topic, cast, lines] of scripts) {
           if (this.recent.get(topic) > now) continue;
-          if (topic === 'cinema' && !cinema || topic === 'sea' && !sea || topic === 'seat' && !pair[0].sits ||
+          if (topic === 'cinema' && !cinema || topic === 'sea' && !sea || topic === 'seat' && !pair[0].sits && !pair[0].terrace ||
               topic === 'market' && !market || topic === 'tram' && (!tram || pair[0].sits) ||
               topic === 'lunch' && (sky.hour < 10 || sky.hour > 15) ||
               topic === 'cafe' && !pair[0].sits || topic === 'match' && sky.hour > 20) continue;

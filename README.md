@@ -83,11 +83,25 @@ Run `node scripts/check.mjs screenshots systems audio phone challenge` for featu
 
 For real-time sampling, run `node scripts/check.mjs screenshots benchmark`. The default harness uses SwiftShader for compatibility. Set `NATIVE_GPU=1` to let Chromium choose the graphics driver and verify the renderer in the output. Use `SCENE_SECONDS=200` for three 200-second scenes. The benchmark includes transitions and reports each scene separately. Software rendering rates do not establish device performance. For phone validation, ride through the market, a busy boulevard and a night street, then check frame times after the device has warmed up.
 
+## A short ride through the centre
+
+Choose [Cinéma Rialto](https://ayoub-b.github.io/casablanca-by-bicycle/?place=rialto), [Marché Central](https://ayoub-b.github.io/casablanca-by-bicycle/?place=market) or [Rick’s Café](https://ayoub-b.github.io/casablanca-by-bicycle/?place=ricks) and start a ride. The landmark links position the bike for a view of the street front. You can also find all three by name in **Go to**. Try the afternoon with headphones and the radio off.
+
+The street fronts in `src/frontages.js` are original 3D interpretations of these Wikimedia Commons photographs.
+
+- [Cinéma Rialto](https://commons.wikimedia.org/wiki/File:Cinéma_Rialto_à_Casablanca_le_19_juillet_2026_-_Photo_Bertrand_SOUBEYRAND.jpg) inspired the drum, stepped roofline and red wraparound lettering.
+- [Rick’s Café](https://commons.wikimedia.org/wiki/File:Entrance_to_Rick’s_Café_in_Casablanca.jpg) shows the twin palms, grilled salon windows, white balustrade and wooden doors.
+- The [Marché Central clock arch](https://commons.wikimedia.org/wiki/File:Κεντρική_Αγορά_Καζαμπλάνκα_1821.jpg) and [produce displays](https://commons.wikimedia.org/wiki/File:Casa_didier55_004.jpg) informed the market gate and stalls.
+
+Dimensions and street positions are approximate. The café footprint was added near its mapped point of interest. The two sides of the market share a gate design. The interiors are closed. No photographs are bundled.
+
 ## Street audio
 
 New rides start with the radio off. Existing settings are preserved. Press R to cycle stations. Try the bell near people at Marché Central, let go of the pedals to hear the freewheel and ride toward the seafront to hear the surf.
 
 After a map jump, the game populates nearby streets immediately. At crossings, walkers look both ways and approaching cyclists can prompt a sidestep. Vendors turn toward the rider. Cars and buses have separate acceleration profiles and brighter brake lights when slowing down.
+
+Drivers choose their outgoing street before reaching the intersection. They ease off for a bend and keep rolling when the street continues straight. Listen for changes in engine load and the air valve as a bus stops. On the bicycle, pressure peaks twice each crank revolution. The chain responds to that pressure, the frame rocks from side to side and the rider shifts weight during braking. Full vibration adds a light tap when you take up the pedals at low speed.
 
 The camera direction controls stereo placement. The sound engine uses the building height map to soften voices and engines behind walls and adjusts reverb to nearby façades. Bus engines, tram wheels and bicycle chain sounds follow their own vehicle speeds.
 
@@ -95,7 +109,7 @@ Audio loads on demand after sound is enabled. The MP3s in `assets/audio` are gen
 
 The ambient exchanges in `src/conversations.js` use 23 edited takes from the six saved fictional voices. Two people take turns using their own positions. For example, listen for shoppers by the market gate during the day, a couple outside the Rialto in the afternoon or friends ordering tea. Turning the camera pans the speakers. Moving out of earshot cancels the next reply. Each group has a 90-second cooldown.
 
-Run `node scripts/check.mjs screenshots audio` with Playwright for the audio checks. Set `CHROMIUM_PATH` to use a local Chromium executable.
+Run `node scripts/check.mjs screenshots audio streetVisit frontages` with Playwright for the audio, phone and street view checks. Set `CHROMIUM_PATH` to use a local Chromium executable.
 
 ## Credits
 
@@ -107,6 +121,6 @@ Run `node scripts/check.mjs screenshots audio` with Playwright for the audio che
 - The other textures, vehicles, buildings, music, sounds and the walk were made for this project; the brands on the billboards are invented.
 - Photographs on Wikimedia Commons and Openverse were looked at to get the trams, buses, taxis and buildings right. None of them is part of the game.
 
-Landmarks are models on their real footprints; the heights of most ordinary buildings, and what their fronts look like, are estimates. The tram stops stand near their real places, moved to where the map leaves room.
+Most landmarks follow their mapped footprints; the heights of most ordinary buildings, and what their fronts look like, are estimates. The tram stops stand near their real places, moved to where the map leaves room.
 
 The idea comes from [Mastafa Foufa’s Casablanca ride](https://mastafafoufa.com/ride/casablanca/). This is an independent version: its code, models and design were written from scratch.

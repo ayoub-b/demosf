@@ -3,9 +3,9 @@ import { createServer } from 'node:http'; import { readFile } from 'node:fs/prom
 const { chromium } = createRequire(import.meta.url)('playwright'), root = fileURLToPath(new URL('..', import.meta.url)), out = process.argv[2], only = process.argv.slice(3), types = { '.mp3': 'audio/mpeg', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.webp': 'image/webp', '.jpg': 'image/jpeg' };
 const srv = createServer(async (q, r) => { try { const p = normalize(decodeURIComponent(q.url.split('?')[0])); const b = await readFile(join(root, p.endsWith('/') ? p + 'index.html' : p)); r.writeHead(200, { 'content-type': types[extname(p)] || (p.endsWith('/') ? 'text/html' : 'application/octet-stream') }); r.end(b); } catch { r.writeHead(404); r.end(); } }).listen(0); const url = `http://localhost:${srv.address().port}/`;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: process.env.NATIVE_GPU ? ['--enable-pinch'] : ['--enable-pinch', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok  ' : 'FAIL', n, x); if (!v) bad++; };
-const page = async (o = {}, real) => { const c = await browser.newContext({ viewport: { width: 1120, height: 640 }, locale: 'en-GB', ...o }), p = await c.newPage(); let broke; const dead = new Promise((_, no) => { broke = no; }); dead.catch(() => {}); p.on('pageerror', e => { ok('no page error', false, e.message); broke(e); }); p.on('console', m => { if (m.type() === 'error' || /THREE\.(WebGLProgram|WebGLShader)/.test(m.text())) ok('no console error', false, m.text().slice(0, 600)); }); if (!real) await p.addInitScript(() => { window.requestAnimationFrame = f => { window.__raf = f; return 1; }; }); await p.goto(url); await Promise.race([dead, p.waitForFunction(() => window.ride || /:/.test(document.getElementById('loadText').textContent), null, { timeout: +(process.env.BOOT_MS || 240000), polling: 200 })]); return p; };
+const page = async (o = {}, real, suffix = '') => { const c = await browser.newContext({ viewport: { width: 1120, height: 640 }, locale: 'en-GB', ...o }), p = await c.newPage(); let broke; const dead = new Promise((_, no) => { broke = no; }); dead.catch(() => {}); p.on('pageerror', e => { ok('no page error', false, e.message); broke(e); }); p.on('console', m => { if (m.type() === 'error' || /THREE\.(WebGLProgram|WebGLShader)/.test(m.text())) ok('no console error', false, m.text().slice(0, 600)); }); if (!real) await p.addInitScript(() => { window.requestAnimationFrame = f => { window.__raf = f; return 1; }; }); await p.goto(url+suffix); await Promise.race([dead, p.waitForFunction(() => window.ride || /:/.test(document.getElementById('loadText').textContent), null, { timeout: +(process.env.BOOT_MS || 240000), polling: 200 })]); return p; };
 const fast = async (o = {}) => { const p = await page({ viewport: { width: 640, height: 360 }, ...o }); await p.evaluate(() => ride.level(0)); return p; }; // the logic does not need the full picture
-const shot = async (p, n) => { await p.waitForFunction(() => !ride.busy(), null, { timeout: 40000, polling: 50 }); await p.evaluate(() => { ride.G.maps.finish(1e9); ride.level(2); ride.G.renderer.setPixelRatio(1); for (let i = 0; i < 7; i++) ride.step(.003, 500); ride.draw(); }); if (out) await p.screenshot({ path: `${out}/${n}.png`, timeout: 40000 }); };
+const shot = async (p, n) => { await p.waitForFunction(() => !ride.busy(), null, { timeout: 40000, polling: 50 }); await p.evaluate(() => { ride.G.maps.finish(1e9); ride.level(2); ride.G.renderer.setPixelRatio(1); for (let i = 0; i < 7; i++) ride.step(.003, 500); ride.draw(); }); if (out) await p.screenshot({ path: `${out}/${n}.png`, timeout: 120000 }); };
 const jobs = {
   async systems() {
     const p = await browser.newPage();
@@ -86,6 +86,54 @@ const jobs = {
     ok('personal best marker interpolates the saved line', r.ghost.x === 12.5 && r.ghost.z === 2.5);
     await p.close();
   },
+  async streetVisit() {
+    const p = await page({ viewport:{width:390,height:780}, isMobile:true, hasTouch:true }, false, '?place=rialto');
+    await p.evaluate(() => ride.level(0));
+    await p.click('[data-mode=ride]');
+    const v = await p.evaluate(async () => {
+      const {play, G, gaze, act, step} = ride;
+      const street = play.h.audio.street;
+      await street.ready;
+      act.hour(16);
+      for (let i=0;i<60;i++) step(.02,i*20);
+      const x = G.bike.x, z = G.bike.z, up = gaze.up;
+      play.chat = 0;
+      play.conversations.next = 0;
+      street.nextVoice = 0;
+      step(.02,1300);
+      const scene = play.conversations.scene?.topic;
+      const first = street.voice?.person;
+      const pan = street.voice?.stereo.pan.value;
+      const next = play.conversations.next;
+      // Use the real audio clock for the response, independent of render speed.
+      await new Promise(resolve => setTimeout(resolve, Math.max(0,next-street.c.currentTime+.12)*1000));
+      step(.02,3200);
+      const swapped = first && first !== street.voice?.person && street.voice?.person?.cinema;
+      G.bike.v = 2;
+      for(let i=0;i<35;i++) step(.02,3300+i*20);
+      return { x,z,up,scene,swapped,pan,exit:gaze.up };
+    });
+    ok('phone link arrives facing the cinema and levels on departure', Math.hypot(v.x-506.5,v.z-57.3)<1 && v.up>.4 && v.exit<.15,JSON.stringify(v));
+    ok('the cinema reply changes speakers on the audio clock',v.scene==='cinema' && v.swapped);
+    await p.close();
+  },
+  async frontages() {
+    const p = await fast({viewport:{width:960,height:600}});
+    await p.evaluate(() => { ride.act.start('ride'); ride.act.set('clearView',true); ride.act.set('flow',false); });
+    for (const [id,hour] of [['rialto',15],['ricks',16],['market',14],['rialto',20.5]]) {
+      const stats = await p.evaluate(([id,hour]) => {
+        ride.act.hour(hour);
+        ride.act.jump(id);
+        const {bike,city,life} = ride.G;
+        for (let i=0;i<40;i++) ride.step(.02,i*20);
+        const pairs = life.pairs.map(pair => pair.map(q => [q.X,q.Z,q.here,q.f]));
+        return { x:bike.x, z:bike.z, clearance:city.clearance(bike.x,bike.z,3), pairs };
+      },[id,hour]);
+      ok(id+' has room for the rider',stats.clearance>.6,JSON.stringify(stats).slice(0,320));
+      await shot(p,id+'-'+hour);
+    }
+    await p.close();
+  },
   async challenge() {
     const p = await fast();
     await p.evaluate(() => {
@@ -140,9 +188,12 @@ const jobs = {
       key('ArrowUp','ArrowUp');
       for (let i = 0; i < 30; i++) step(1/30, i);
       result.speed = b.v;
+      result.effort = b.effort;
       key('ArrowUp','ArrowUp','keyup');
       key('ArrowDown','ArrowDown');
-      for (let i = 0; i < 60; i++) step(1/30, i);
+      result.dive = 0;
+      for (let i = 0; i < 60; i++) { step(1/30, i); result.dive = Math.max(result.dive,b.dive); }
+      result.settled = b.dive < .01 && b.effort < .01;
       result.stop = [b.v, b.plant];
       act.menu();
       const elapsed = run.elapsed;
@@ -165,6 +216,7 @@ const jobs = {
       return result;
     });
     ok('clock tower start, manual riding, two routed gates', r.wait && r.length > 150 && r.length < 300 && r.manual && r.split[0] === 'market' && r.split[1] > 450, JSON.stringify(r));
+    ok('weight transfers under braking and settles at rest', r.effort>.9 && r.dive>.5 && r.dive<=1 && r.settled);
     ok('braking stops and plants a foot', r.speed > 2 && r.stop[0] === 0 && r.stop[1] > .95);
     ok('vibration events, pause and impact debounce', r.vibration.some(Array.isArray) && r.pause && r.penalty === 3000);
     ok('finish records penalised best', r.record?.time >= 3000 && r.record.trace.at(-3) === r.record.time && r.finish);

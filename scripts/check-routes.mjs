@@ -31,3 +31,15 @@ for (const [i,stop] of stops.slice(1).entries()) {
   assert.ok(exposed < path.length*.06, 'Too much time in motor lane');
   console.log(stop.id, { metres: Math.round(path.length), oncoming, exposed });
 }
+
+// Named landmarks should resolve to their arrival point, never inside the model.
+const { Finder } = await import('../src/find.js');
+const finder = new Finder(city);
+finder.data = JSON.parse(await readFile(new URL('../data/places.json',import.meta.url)));
+for (const [name,id] of [['Ricks','ricks'],['مقهى ريك','ricks'],['Cinema Rialto','rialto'],['مارشي سنطرال','market']]) {
+  const match = finder.search(name,{x:0,z:0})[0];
+  assert.equal(match.id,id,name);
+  const {x,z,yaw} = finder.spot(match);
+  assert.ok(city.clearance(x,z,2)>1 && !city.roof(x,z) && Number.isFinite(yaw),name);
+}
+assert.ok(city.roof(-30,-1116)>9 && city.roof(513,71)>11);

@@ -6,7 +6,7 @@ const SMALL = new Set('r rue bd bld blvd boulevard av ave avenue all allee place
 /** One spelling for all: no accents, and the same letter for the many ways an Arabic name is written in French. */
 export const plain = s => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u0652\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/œ/g, 'oe').replace(/[^a-z0-9\u0621-\u064a]+/g, ' ').trim();
 const sound = w => /^[a-z]/.test(w) ? w.replace(/ou|oo|w/g, 'u').replace(/sh|sch/g, 'ch').replace(/ph/g, 'f').replace(/[qk]|c(?![ehi])/g, 'k').replace(/gu(?=[ei])/g, 'g').replace(/[ij]e?y|y/g, 'i').replace(/ee|ea/g, 'i').replace(/dh/g, 'd').replace(/gh/g, 'g').replace(/kh/g, 'k').replace(/h/g, '').replace(/(.)\1+/g, '$1') || w : w.replace(/^ال(?=..)/, '');
-const TYPES = { rue: 'rue', r: 'rue', bd: 'boulevard', bld: 'boulevard', blvd: 'boulevard', boulevard: 'boulevard', av: 'avenue', ave: 'avenue', avenue: 'avenue', شارع: 'boulevard', زنقه: 'rue' }, ALSO = { 'Casablanca Finance City': 'CFC', 'Ancienne Medina': 'old medina', 'Assoukhour Assawda': 'Roches Noires', Habous: 'Quartier Habous' };
+const TYPES = { rue: 'rue', r: 'rue', bd: 'boulevard', bld: 'boulevard', blvd: 'boulevard', boulevard: 'boulevard', av: 'avenue', ave: 'avenue', avenue: 'avenue', شارع: 'boulevard', زنقه: 'rue' }, ALSO = { 'Rick’s Café': 'Ricks Cafe', 'Marché Central': 'مارشي سنطرال', 'Casablanca Finance City': 'CFC', 'Ancienne Medina': 'old medina', 'Assoukhour Assawda': 'Roches Noires', Habous: 'Quartier Habous' };
 const words = s => plain(s).split(' ').filter(Boolean), key = s => { const all = words(s), big = all.filter(w => !SMALL.has(w)); return (big.length ? big : all).map(sound); };
 /** Is b one slip of the finger away from a? */
 const near = (a, b) => { if (Math.abs(a.length - b.length) > 1) return false; let i = 0, j = 0, slips = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (slips++) return false; if (a[i + 1] === b[j] && a[i] === b[j + 1]) { i += 2; j += 2; } else if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } } return slips + (a.length - i) + (b.length - j) <= 1; };
@@ -28,7 +28,7 @@ export class Finder {
     for (const [i, l] of S) { // the middle of the street, or of the longest of its pieces
       const n = C.names[i], sum = l.reduce((s, e) => s + e.len, 0); let x = 0, z = 0; for (const e of l) { const p = e.path.at(e.len / 2); x += p.x * e.len / sum; z += p.z * e.len / sum; } let D = 1e9, at = null; for (const e of l) { const p = e.path.at(e.len / 2), d = Math.hypot(p.x - x, p.z - z); if (d < D) { D = d; at = p; } }
       add({ kind: 'street', street: i, x: at.x, z: at.z, fr: n[0] || n[1], en: n[0] || n[1], ar: n[1] || n[0], w: 1 + Math.min(.12, sum / 20000) }, n[0], n[1]); }
-    const d = this.data; if (d) { for (const [fr, ar, x, z] of d.areas) add({ kind: 'area', x, z, fr, en: fr, ar: ar || fr, w: 1.16, off: !this.inside(x, z) }, fr, ar, ALSO[fr]); for (const [n, k, x, z] of d.list) if (this.inside(x, z)) add({ kind: d.kinds[k], x, z, fr: n, en: n, ar: n, w: 1 }, n); }
+    const d = this.data; if (d) { for (const [fr, ar, x, z] of d.areas) add({ kind: 'area', x, z, fr, en: fr, ar: ar || fr, w: 1.16, off: !this.inside(x, z) }, fr, ar, ALSO[fr]); for (const [n, k, x, z] of d.list) if (n !== 'Cinema Rialto' && n !== "Rick's Café Casablanca" && this.inside(x, z)) add({ kind: d.kinds[k], x, z, fr: n, en: n, ar: n, w: 1 }, n); }
     return L;
   }
   get all() { return this.items || this.build(); }
