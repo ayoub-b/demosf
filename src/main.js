@@ -1,3 +1,6 @@
+import { MarketRun, clock, course, plaza } from './run.js';
+import { FrameStats, pressure } from './perf.js';
+import { Feedback } from './feedback.js';
 import * as THREE from 'three';
 import { skyLight } from './light.js';
 import { Walks } from './walks.js';
@@ -29,15 +32,55 @@ import { PHONE, THRIFT, falls, fell, mark, landed, left, retry } from './device.
 
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window: nothing is kept */ } } };
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, guess = (navigator.language || 'en').slice(0, 2);
-const set = store.get('casa.settings', { lang: W[guess] ? guess : 'en', cam: 'third', quality: 'auto', sound: true, flow: true, hour: 16, radio: 0, look: false }), save = store.get('casa.ride', { reached: [] });
+const set = store.get('casa.settings', { lang: W[guess] ? guess : 'en', cam: 'third', quality: 'auto', sound: true, flow: true, hour: 16, radio: 0, look: false, haptics: calm ? 'off' : 'full' }), save = store.get('casa.ride', { reached: [] });
 if (!W[set.lang]) set.lang = 'en';
 const reached = new Set(save.reached), canvas = document.getElementById('view'), audio = new Audio(); audio.on = set.sound; audio.station = set.radio;
 let mode = 'title', open = false, route = null, target = null, auto = false, play = null, stops = null, G = null, hour = set.hour, present = [], onStreet = 0;
 const keep = () => { store.set('casa.settings', { ...set, hour }); store.set('casa.ride', { reached: [...reached], cats: save.cats, recent: save.recent, wear: save.wear, joys: save.joys, told: save.told, ...(G && mode !== 'title' ? { x: G.bike.x, z: G.bike.z, yaw: G.bike.yaw } : { x: save.x, z: save.z, yaw: save.yaw }) }); };
 
+const stats = new FrameStats();
+const feedback = new Feedback(set);
+let run = null;
+const bestRun = () => store.get('casa.market', {});
 const act = {
-  start(m) { audio.start(); audio.mute(!set.sound); mode = m; ui.title(false); canvas.focus(); target = null; auto = false; setRoute(null); if (m !== 'title' && save.x !== undefined && m !== 'tour') putBike(save.x, save.z, save.yaw); else toStart(); if (shared) { if (m === 'ride') { const s = G.find.spot(shared); if (s) { putBike(s.x, s.z, s.yaw); if (shared.fr) ui.toast(placeName(shared)); } } shared = null; } if (m === 'tour') { tourSeen.clear(); tourKm = G.bike.dist; nextTour(); } if (set.radio) ui.onair(set.radio); snap = true; slowTick = 0; },
-  menu() { open = true; ui.menu(hour, { reached: reached.size, cats: save.cats.length }); }, map() { act.find(false); },
+  brief() {
+    const t = T(), best = bestRun();
+    ui.card({ over: t.city, head: t.run, text: t.runInfo, lines: [[t.bestRun, best.time ? clock(best.time) : '—']],
+      go: t.startRun, on: 'startRun' });
+  },
+  startRun() {
+    act.jump(course[0]);
+    play.stam = 1;
+    stops.boost = 0;
+    const b = G.bike;
+    Object.assign(b, { tired: false, holdBrake: false, slide: 0, bump: 0, h: 0, vh: 0, brake: 0 });
+    gaze.yaw = gaze.up = 0;
+    lost = 0;
+    for (const q of [...G.life.cars, ...G.life.mopeds]) {
+      if (Math.hypot(q.X - b.x, q.Z - b.z) < 32) q.off = true;
+    }
+    G.life.beat = 0;
+    run = new MarketRun(bestRun());
+    const line = aim(PLACES.find(p => p.id === course[1]));
+    if (line) {
+      const q = line.at(9);
+      b.yaw = Math.atan2(q.x - b.x, b.z - q.z);
+    }
+    slowTick = 0;
+    ui.race(run, placeName(target), line?.length);
+  },
+  quitRun() { stopJobs(); act.close(); },
+  feedback,
+  release() {
+    stats.last = null;
+    down.clear();
+    ui.release?.();
+    gaze.id = null;
+    gaze.hold = 0;
+    feedback.stop();
+  },
+  start(m) { stopJobs(); audio.start(); audio.mute(!set.sound); mode = m; ui.title(false); canvas.focus(); target = null; auto = false; setRoute(null); if (m !== 'title' && save.x !== undefined && m !== 'tour') putBike(save.x, save.z, save.yaw); else toStart(); if (shared) { if (m === 'ride') { const s = G.find.spot(shared); if (s) { putBike(s.x, s.z, s.yaw); if (shared.fr) ui.toast(placeName(shared)); } } shared = null; } if (m === 'tour') { tourSeen.clear(); tourKm = G.bike.dist; nextTour(); } if (set.radio) ui.onair(set.radio); snap = true; slowTick = 0; },
+  menu() { open = true; ui.menu(hour, { reached: reached.size, cats: save.cats.length, racing: !!run, metrics: stats.read() }); }, map() { act.find(false); },
   find(type) { G.maps.finish(1e9); G.find ||= new Finder(G.city); open = true; ui.find(G.maps, G.find, G.bike, { route, target, reached, recent: save.recent ||= [] }, type); },
   /** To a place found on the map: at once, or by the streets. */
   place(o, ride) {
@@ -48,12 +91,14 @@ const act = {
   link(o) { const [a, b] = toGeo(o.x, o.z); return `${location.href.split('#')[0]}#@${a.toFixed(5)},${b.toFixed(5)}`; },
   share(o, done) { const u = act.link(o); if (navigator.share && matchMedia('(pointer:coarse)').matches) navigator.share({ url: u, title: placeName(o) || T().city }).then(() => 0, e => { if (e.name !== 'AbortError') copy(); }); else copy(); function copy() { (navigator.clipboard?.writeText(u) || Promise.reject()).then(() => done(true), () => done(false)); } }, close() { ui.close(); open = false; if (mode === 'title') return; canvas.focus(); keep(); },
   pause() { open = true; }, click() { audio.click(); }, garage() { open = true; ui.garage(save, by => play.has(by), (k, id) => play.wear(k, id)); }, tour() { act.close(); act.start('tour'); },
-  bell() { audio.bell(); rung = .4; }, stop() { if (G && !open && mode !== 'title') { if (!stops.at) auto = false; stops.go(); } }, lang(l) { ui.lang(l); slowTick = 0; if (G) keep(); },
-  set(k, v) { set[k] = v; if (k === 'sound') { audio.start(); audio.mute(!v); } if (k === 'radio') { audio.start(); audio.tuneTo(v); ui.onair(v); } if (k === 'quality') quality(); if (k === 'cam') snap = true; keep(); }, hour(h) { hour = h; G.sky.setHour(h); lights(); },
-  street() { const s = G.city.nearestStreet(G.bike.x, G.bike.z, e => e.kind <= 4 && e.w > 3); if (s) { const p = s.edge.path.at(s.s); putBike(s.x, s.z, Math.atan2(p.dx, -p.dz)); } act.close(); },
-  home() { keep(); Object.assign(save, { x: G.bike.x, z: G.bike.z, yaw: G.bike.yaw }); ui.close(); open = false; mode = 'title'; setRoute(null); target = null; ui.title(true); },
+  bell() { feedback.pulse('bell'); if (!calm) ui.ring(); audio.bell(); rung = .4; }, stop() { if (G && !open && !run && mode !== 'title') { if (!stops.at) auto = false; stops.go(); } }, lang(l) { ui.lang(l); slowTick = 0; if (G) keep(); },
+  set(k, v) { set[k] = v;
+    if (k === 'haptics') { feedback.stop(); feedback.pulse('bell'); }
+    if (k === 'sound') { audio.start(); audio.mute(!v); } if (k === 'radio') { audio.start(); audio.tuneTo(v); ui.onair(v); } if (k === 'quality') quality(); if (k === 'cam') snap = true; keep(); }, hour(h) { hour = h; G.sky.setHour(h); lights(); },
+  street() { if (run) stopJobs(); const s = G.city.nearestStreet(G.bike.x, G.bike.z, e => e.kind <= 4 && e.w > 3); if (s) { const p = s.edge.path.at(s.s); putBike(s.x, s.z, Math.atan2(p.dx, -p.dz)); } act.close(); },
+  home() { stopJobs(); keep(); Object.assign(save, { x: G.bike.x, z: G.bike.z, yaw: G.bike.yaw }); ui.close(); open = false; mode = 'title'; setRoute(null); target = null; ui.title(true); },
   jump(id) { const p = PLACES.find(q => q.id === id); act.close(); stopJobs(); setRoute(null); target = null; putBike(p.x, p.z, Math.atan2(p.look[0] - p.x, -(p.look[1] - p.z))); snap = true; },
-  photo() { ui.close(); open = true; const { renderer, scene, cam } = G, vis = guide.visible; guide.visible = beacon.visible = false; const r = renderer.getPixelRatio(); renderer.setPixelRatio(Math.min(2, Math.max(r, 1920 / innerWidth))); G.post.fit(); paintAll(); const url = canvas.toDataURL('image/jpeg', .92); renderer.setPixelRatio(r); guide.visible = vis; ui.photo(url); } };
+  photo() { ui.close(); open = true; const { renderer, scene, cam } = G, vis = guide.visible; guide.visible = beacon.visible = false; const r = renderer.getPixelRatio(); renderer.setPixelRatio(Math.min(2, Math.sqrt((PHONE ? 2250000 : 5400000) / (innerWidth * innerHeight)), Math.max(r, 1920 / innerWidth))); G.post.fit(); paintAll(); const url = canvas.toDataURL('image/jpeg', .92); renderer.setPixelRatio(r); guide.visible = vis; ui.photo(url); } };
 let shared = null; // a point in the address of the page: https://…/#@33.59,-7.62
 const ui = new UI(set, act); let snap = true, rung = 0, guide, beacon;
 const T = () => W[set.lang];
@@ -61,8 +106,27 @@ const T = () => W[set.lang];
 // ---- jobs: finding the way, delivering, being carried ------------------------
 function setRoute(r) { route = r; if (!G) return; guide.visible = !!r; if (r) { guide.geometry.dispose(); const f = new Flat(9e9); f.ribbon(r.pts, .75); guide.geometry = f.geos()[0][0]; } }
 const open2 = (x, z, X, Z) => { const l = Math.hypot(X - x, Z - z); for (let s = 0; s <= l; s += 1) if (G.city.clearance(x + (X - x) * s / l, z + (Z - z) * s / l, 1.2) < 1) return false; return l > 0; };
-function aim(p) { target = p; const b = G.bike; let r = null; if (Math.hypot(p.x - b.x, p.z - b.z) < 220 && open2(b.x, b.z, p.x, p.z)) r = new Path([b.x, b.z, p.x, p.z]); else { r = G.city.route(b.x, b.z, p.x, p.z); if (r) { const x = r.pts.at(-2), z = r.pts.at(-1), d = Math.hypot(p.x - x, p.z - z); if (d > 1 && d < 80 && open2(x, z, p.x, p.z)) r = new Path([...r.pts, p.x, p.z]); } } setRoute(r); if (!r) ui.toast(T().noWay); return r; }
-function stopJobs() { auto = false; mode = 'ride'; ui.job(null); }
+function aim(p) { target = p; const b = G.bike; let r = null;
+  if (run?.stage === 1 && Math.hypot(b.x - 240, b.z + 190) < 12) {
+    const points = plaza(b, p, open2);
+    if (points) { r = new Path(points); setRoute(r); return r; }
+  }
+  if (Math.hypot(p.x - b.x, p.z - b.z) < 220 && open2(b.x, b.z, p.x, p.z)) r = new Path([b.x, b.z, p.x, p.z]); else { r = G.city.route(b.x, b.z, p.x, p.z); if (r) { const x = r.pts.at(-2), z = r.pts.at(-1), d = Math.hypot(p.x - x, p.z - z); if (d > 1 && d < 80 && open2(x, z, p.x, p.z)) r = new Path([...r.pts, p.x, p.z]); } } setRoute(r); if (!r) ui.toast(T().noWay); return r; }
+function finishRun() {
+  const t = T(), { time, split, penalty, best } = run;
+  const record = !best.time || time < best.time;
+  run.track(G.bike, true);
+  if (record) store.set('casa.market', { time, split, trace: run.trace });
+  const lines = [[t.split, clock(split)], [t.penalty, '+' + penalty / 1000 + ' s'], [t.bestRun, clock(record ? time : best.time)]];
+  stopJobs();
+  audio.fanfare();
+  ui.card({ over: t.run, head: clock(time), text: record ? t.record : t.finished,
+    lines, go: t.retryRun, on: 'startRun' });
+  feedback.pulse('reward');
+}
+function stopJobs() {
+  if (run) { run = target = null; setRoute(null); ui.race(null); }
+  auto = false; mode = 'ride'; ui.job(null); }
 const placeName = p => p[set.lang];
 /** The nearest place not seen yet; the marina, and the sun going down behind it, is kept for the end. */
 function nextTour() { const b = G.bike, left = PLACES.filter(p => !tourSeen.has(p.id)); if (!left.length) { auto = false; stopJobs(); setRoute(null); target = null; const t = T(); audio.fanfare(); ui.card({ over: t.tour, head: t.tourDone, text: t.tourE, lines: [[t.places, PLACES.length], [t.km, ((b.dist - tourKm) / 1000).toFixed(1) + ' km']], go: t.ride, on: 'close', alt: t.garage, onAlt: 'garage' }); return; } const p = left.filter(q => q.id !== 'marina' || left.length === 1).map(q => [Math.hypot(q.x - b.x, q.z - b.z), q]).sort((a, c) => a[0] - c[0])[0][1]; if (p.id === 'marina' && (hour < 17.6 || hour > 18.6)) hour = 17.7; auto = !!aim(p); if (!auto) { tourSeen.add(p.id); pauseTour = .5; } }
@@ -70,13 +134,23 @@ let tourKm = 0, party = 0;
 const tourSeen = new Set();
 function arrive(dt) {
   const b = G.bike;
-  for (const p of PLACES) if (Math.hypot(p.x - b.x, p.z - b.z) < 26 && here !== p.id) { here = p.id; tourSeen.add(p.id); if (!reached.has(p.id)) { reached.add(p.id); keep(); audio.chime(); ui.place(placeName(p), p.t[set.lang]); present.push([p.id, 7]); if (reached.size === PLACES.length) party = 14; } else if (mode === 'tour' || target === p) ui.place(placeName(p), p.t[set.lang]); if (mode === 'ride' && target === p) { target = null; setRoute(null); auto = false; } if (mode === 'tour') { pauseTour = 10; } }
-  if (present[0] && (present[0][1] -= dt) <= 0) { const g = play.gift(present.shift()[0]); if (g) { audio.gift(); ui.toast(g, T().gift, 4200); } }
+  for (const p of PLACES) if (Math.hypot(p.x - b.x, p.z - b.z) < (run && target === p ? 10 : 26) && here !== p.id && (!run || target !== p || run.started)) { here = p.id; tourSeen.add(p.id); if (!reached.has(p.id)) { reached.add(p.id); keep(); if (!run) { audio.chime(); feedback.pulse('reward'); ui.place(placeName(p), p.t[set.lang]); } present.push([p.id, 7]); if (reached.size === PLACES.length) party = 14; } else if (!run && (mode === 'tour' || target === p)) ui.place(placeName(p), p.t[set.lang]); if (mode === 'ride' && target === p) { target = null; setRoute(null); auto = false; } if (mode === 'tour') { pauseTour = 10; } }
+  if (!run && present[0] && (present[0][1] -= dt) <= 0) { const g = play.gift(present.shift()[0]); if (g) { audio.gift(); ui.toast(g, T().gift, 4200); } }
   if (here) { const p = PLACES.find(q => q.id === here); if (Math.hypot(p.x - b.x, p.z - b.z) > 60) here = null; }
   if (mode === 'ride' && target && !target.id && Math.hypot(target.x - b.x, target.z - b.z) < 14) { if (target.fr) ui.toast(placeName(target)); audio.chime(); target = null; setRoute(null); auto = false; }
   if (mode === 'tour') { if (pauseTour > 0) { pauseTour -= dt; if (pauseTour <= 0) nextTour(); } ui.job({ head: target ? placeName(target) : '', sub: T().tourS, link: T().stopTour, off: () => { stopJobs(); setRoute(null); target = null; canvas.focus(); } }); }
-  if (party > 0 && (party -= dt) <= 0) { const t = T(); audio.fanfare(); if (mode === 'tour') ui.toast(t.cityDone, t.finale, 6000); else ui.card({ over: t.cityS, head: t.cityDone, text: t.finale, lines: [[t.cat, `${save.cats.length}/30`], [t.km, (b.dist / 1000).toFixed(1) + ' km']], go: t.rideOn, on: 'close', alt: t.garage, onAlt: 'garage' }); }
+  if (!run && party > 0 && (party -= dt) <= 0) { const t = T(); audio.fanfare(); if (mode === 'tour') ui.toast(t.cityDone, t.finale, 6000); else ui.card({ over: t.cityS, head: t.cityDone, text: t.finale, lines: [[t.cat, `${save.cats.length}/30`], [t.km, (b.dist / 1000).toFixed(1) + ' km']], go: t.rideOn, on: 'close', alt: t.garage, onAlt: 'garage' }); }
   if (mode !== 'tour') ui.job(null);
+  if (run?.started && !target) {
+    if (run.pass()) { finishRun(); return; }
+    audio.chime();
+    feedback.pulse('reward');
+    aim(PLACES.find(p => p.id === course[run.stage]));
+  }
+  if (run && slowTick <= dt) {
+    const distance = route ? route.length - route.project(b.x, b.z).s : Math.hypot(target.x - b.x, target.z - b.z);
+    ui.race(run, placeName(target), distance);
+  }
   if (route && target) { const q = route.project(b.x, b.z); if (q.d > 32 && (lost += dt) > 1) { lost = 0; aim(target); } else if (q.d <= 32) lost = 0; }
 }
 let laneAt = 0, lane = 1, laneIs = 1, lookAt = 0; const self = { w: 0, k: 1, t: 9, n: 0, next: 0 };
@@ -87,34 +161,42 @@ function steerSelf(b, dt = .016) { // follow the line, slowing for corners
     laneIs += (lane - laneIs) * .035; const X = p.x - p.dz * laneIs, Z = p.z + p.dx * laneIs; if (G.city.clearance(X, Z, 1) > .75) { p.x = X; p.z = Z; } }
   if (onFoot > 0) { // hemmed in: off the saddle, and past whatever it is at walking pace
     onFoot -= dt; const g = route.at(Math.min(route.length, q.s + 1.6), {}), X = g.x - b.x, Z = g.z - b.z, l = Math.hypot(X, Z) || 1, k = Math.min(l, 1.5 * dt) / l; b.x += X * k; b.z += Z * k; const w = Math.atan2(X, -Z) - b.yaw; b.yaw += Math.atan2(Math.sin(w), Math.cos(w)) * Math.min(1, dt * 3); b.v = 0; if (onFoot < 6 && G.city.clearance(b.x, b.z, 1) > .8 && !G.life.crowded(b)) onFoot = 0; b.onFoot = onFoot > 0; held = jam = 0; heldX = b.x; heldZ = b.z; return { go: 0, turn: 0 }; }
-  if ((held += dt) > 6) { if (Math.hypot(b.x - heldX, b.z - heldZ) < 2.5) { onFoot = 12; b.onFoot = true; } held = 0; heldX = b.x; heldZ = b.z; } jam = b.v < .5 ? jam + dt : Math.max(0, jam - .05); if (jam > 2.4) { if (jam - dt <= 2.4) act.bell(); if (jam > 5.5) jam = 0; else if (jam > 3.2) return { go: -1, turn: jamSide ||= Math.random() < .5 ? -.8 : .8 }; } else jamSide = 0; const want = Math.atan2(p.x - b.x, -(p.z - b.z)), d = Math.atan2(Math.sin(want - b.yaw), Math.cos(want - b.yaw)), far = Math.atan2(f.x - b.x, -(f.z - b.z)) - b.yaw, bend = Math.abs(Math.atan2(Math.sin(far), Math.cos(far))), max = 7.6 - Math.min(5, bend * 5.5); if (route.length - q.s < 5) return { go: b.v > .4 ? -.6 : 0, turn: 0 };
+  if ((held += dt) > 6) { if (Math.hypot(b.x - heldX, b.z - heldZ) < 2.5) { onFoot = 12; b.onFoot = true; } held = 0; heldX = b.x; heldZ = b.z; } jam = b.v < .5 ? jam + dt : Math.max(0, jam - .05); if (jam > 2.4) { if (jam - dt <= 2.4) act.bell(); if (jam > 5.5) jam = 0; else if (jam > 3.2) return { go: -1, reverse: true, turn: jamSide ||= Math.random() < .5 ? -.8 : .8 }; } else jamSide = 0; const want = Math.atan2(p.x - b.x, -(p.z - b.z)), d = Math.atan2(Math.sin(want - b.yaw), Math.cos(want - b.yaw)), far = Math.atan2(f.x - b.x, -(f.z - b.z)) - b.yaw, bend = Math.abs(Math.atan2(Math.sin(far), Math.cos(far))), max = 7.6 - Math.min(5, bend * 5.5); if (route.length - q.s < 5) return { go: b.v > .4 ? -.6 : 0, turn: 0 };
   // looks three seconds ahead: a little to one side, a little slower, or a stop, whichever is safe with the least fuss
   if (--lookAt < 0) { lookAt = 5; let best = 1e9; const reach = Math.max(5, Math.hypot(p.x - b.x, p.z - b.z)); for (const w of [0, .9, -.9, 1.8, -1.8, 2.7, -2.7]) { const X = p.x - p.dz * w, Z = p.z + p.dx * w; if (w && G.city.clearance(X, Z, 1) < .8) continue; const yaw = b.yaw + d + Math.atan2(w, reach); for (const k of [1, .55, 0]) { const t = G.life.ahead(b, yaw, Math.max(b.v * k, max * k)), cost = Math.abs(w) * 1.3 + (1 - k) * 5 + Math.abs(w - self.w) * .8 + (t < 3 ? 5 + (3 - t) * 5 : 0); if (cost < best) { best = cost; self.next = w; self.k = k; self.t = t; } } } self.w = self.next; if (self.k < 1 && self.t > 2 && ++self.n % 9 === 0 && !(rung > 0)) act.bell(); }
   const top = max * self.k, side = Math.atan2(self.w, Math.max(5, Math.hypot(p.x - b.x, p.z - b.z))); return { go: b.v < top - .2 ? .9 : b.v > top + (self.k < 1 ? .3 : 1.2) ? self.k < .3 ? -1 : -.7 : 0, turn: Math.max(-1, Math.min(1, (d + side) * 2.6)) };
 }
-function putBike(x, z, yaw = 0) { const b = G.bike; if (stops?.at) stops.leave(); Object.assign(b, { x, z, yaw, v: 0, steer: 0, lean: 0 }); for (let i = 0; i < 12; i++) b.collide(); b.pose(); snap = true; here = null; }
+function putBike(x, z, yaw = 0) {
+  const b = G.bike;
+  if (play) { play.bubbles.length = 0; ui.bubbles([], G.cam, 0); }
+  rung = 0;
+   if (stops?.at) stops.leave(); Object.assign(b, { x, z, yaw, v: 0, steer: 0, lean: 0 }); for (let i = 0; i < 12; i++) b.collide(); b.pose(); snap = true; here = null; }
 const toStart = () => putBike(-1082, -1212, Math.atan2(-104, 228));
 
 // ---- input -----------------------------------------------------------------
 const down = new Set();
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return; if (e.code === 'Escape') { if (open) act.close(); else if (mode !== 'title' && G) act.menu(); return; } if (open || mode === 'title' || !G) return; if (/^(Arrow|Space)/.test(e.code)) { if (e.code === 'Space' && e.target.closest?.('button')) return; e.preventDefault(); } down.add(e.code); down.add('k:' + e.key.toLowerCase()); if (e.repeat) return;
-  const k = e.key.toLowerCase(); if (e.code === 'Space') act.bell(); else if (k === 'e') act.stop(); else if (k === 'm') act.map(); else if (k === 'f' || e.key === '/') { e.preventDefault(); act.find(true); } else if (k === 'c') act.set('cam', set.cam === 'first' ? 'third' : 'first'); else if (k === 'p') act.photo(); else if (k === 'g' && route) auto = !auto; else if (k === 'r') act.set('radio', (set.radio + 1) % STATIONS.length);
+  const k = e.key.toLowerCase(); if (e.code === 'Space') act.bell(); else if (k === 'e') act.stop(); else if (k === 'm') act.map(); else if (k === 'f' || e.key === '/') { e.preventDefault(); act.find(true); } else if (k === 'c') act.set('cam', set.cam === 'first' ? 'third' : 'first'); else if (k === 'p') act.photo(); else if (k === 'g' && route && !run) auto = !auto; else if (k === 'r') act.set('radio', (set.radio + 1) % STATIONS.length);
 });
-addEventListener('keyup', e => { down.delete(e.code); down.delete('k:' + e.key.toLowerCase()); }); addEventListener('blur', () => down.clear());
+addEventListener('keyup', e => { down.delete(e.code); down.delete('k:' + e.key.toLowerCase()); }); addEventListener('blur', () => { act.release(); if (run && !open) act.menu(); });
 const gaze = { yaw: 0, up: 0, id: null, x: 0, y: 0, hold: 0 };
 // the mouse looks around; a finger on the picture does so only if the rider asked for it in the menu, and never by a mere tap
 canvas.addEventListener('pointerdown', e => { if (mode === 'title') return; if (e.pointerType === 'touch') { ui.fingers(); if (!set.look) return; } if (gaze.id === null) { Object.assign(gaze, { id: e.pointerId, x: e.clientX, y: e.clientY, far: e.pointerType !== 'touch' }); canvas.setPointerCapture(e.pointerId); } });
 canvas.addEventListener('pointermove', e => { if (gaze.id !== e.pointerId) return; if (!gaze.far) { if (Math.hypot(e.clientX - gaze.x, e.clientY - gaze.y) < 14) return; gaze.far = true; gaze.x = e.clientX; gaze.y = e.clientY; } const k = 2.6 / Math.min(innerWidth, 1000); gaze.yaw = Math.max(-2.3, Math.min(2.3, gaze.yaw - (e.clientX - gaze.x) * k)); gaze.up = Math.max(-.45, Math.min(1.05, gaze.up + (e.clientY - gaze.y) * k)); gaze.x = e.clientX; gaze.y = e.clientY; gaze.hold = 1.6; });
-for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, e => { if (gaze.id === e.pointerId) gaze.id = null; });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, e => { if (gaze.id === e.pointerId) gaze.id = null; });
 /** With thumbs on glass, a bicycle that already points down the street keeps to its line by itself. */
 let rails = null, railsAt = 0;
 function along() { const b = G.bike; if (b.v < 1.5) return 0; if (--railsAt < 0) { railsAt = 6; const s = G.city.nearestStreet(b.x, b.z, e => e.kind <= 5, 30); rails = s && s.d < s.edge.w / 2 + 1 ? s.edge.path.at(s.s) : null; } if (!rails) return 0; const fx = Math.sin(b.yaw), fz = -Math.cos(b.yaw), c = fx * rails.dx + fz * rails.dz, d = (fx * rails.dz - fz * rails.dx) * Math.sign(c); return Math.abs(c) < .9 ? 0 : Math.max(-.22, Math.min(.22, d * 1.1)); }
 let nextUp = 0, padBell = false, padMenu = false, padStop = false;
+function connectedPad() {
+  const pads = navigator.getGamepads?.();
+  if (pads) for (const p of pads) if (p?.connected) return p;
+}
 function input() {
   const has = (...k) => k.some(q => down.has(q)); let go = +has('ArrowUp', 'KeyW', 'k:w', 'k:z') - +has('ArrowDown', 'KeyS', 'k:s'), turn = +has('ArrowRight', 'KeyD', 'k:d') - +has('ArrowLeft', 'KeyA', 'k:a', 'k:q'), sprint = has('ShiftLeft', 'ShiftRight');
-  { const h = ui.held; if (h.go || h.fast) go = 1; if (h.brake) go = -1; if (h.fast) sprint = true; if (h.turn) turn = h.turn; else if (ui.touch && !turn && go > 0) turn = along(); }
-  const p = [...(navigator.getGamepads?.() || [])].find(q => q?.connected); if (p) { const a = p.axes[0] || 0, r = p.buttons[7]?.value || 0, l = p.buttons[6]?.value || 0; if (Math.abs(a) > .12) turn = a; if (r > .05) go = r; if (l > .05) go = -l; sprint ||= !!p.buttons[0]?.pressed; const gx = p.axes[2] || 0, gy = p.axes[3] || 0; if (Math.hypot(gx, gy) > .15) { gaze.yaw += (gx * 2 - gaze.yaw) * .12; gaze.up += (-gy * .9 - gaze.up) * .12; gaze.hold = .5; } const b = !!p.buttons[2]?.pressed, m = !!p.buttons[9]?.pressed; const x = !!p.buttons[3]?.pressed; if (x && !padStop) act.stop(); padStop = x; if (b && !padBell) act.bell(); if (m && !padMenu) open ? act.close() : act.menu(); padBell = b; padMenu = m; }
+  { const h = ui.held; if (h.go || h.fast) go = 1; if (h.brake) go = -h.brake; if (h.fast) sprint = true; if (h.steering) turn = h.turn; else if (ui.touch && !turn && go > 0) turn = along(); }
+  const p = connectedPad(); feedback.pad = p?.vibrationActuator; if (p) { const a = p.axes[0] || 0, r = p.buttons[7]?.value || 0, l = p.buttons[6]?.value || 0; if (Math.abs(a) > .12) turn = a; if (r > .05) go = r; if (l > .05) go = -l; sprint ||= !!p.buttons[0]?.pressed; const gx = p.axes[2] || 0, gy = p.axes[3] || 0; if (Math.hypot(gx, gy) > .15) { gaze.yaw += (gx * 2 - gaze.yaw) * .12; gaze.up += (-gy * .9 - gaze.up) * .12; gaze.hold = .5; } const b = !!p.buttons[2]?.pressed, m = !!p.buttons[9]?.pressed; const x = !!p.buttons[3]?.pressed; if (x && !padStop) act.stop(); padStop = x; if (b && !padBell) act.bell(); if (m && !padMenu) open ? act.close() : act.menu(); padBell = b; padMenu = m; }
   return { go, turn, sprint };
 }
 
@@ -127,18 +209,36 @@ const auto0 = () => THRIFT ? 2 - THRIFT : PHONE ? 2 : 4;
 function quality() { const q = set.quality; stepAt = q === 'low' ? 1 : q === 'high' ? 6 : auto0(); useStep(); }
 function useStep() { [level, ratio] = STEPS[stepAt]; apply(); }
 function apply() {
-  const { renderer, sky, post, scatters, life } = G; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, ratio)); const px = [1024, 1024, 2048, 4096][level]; if (px !== G.px) { G.px = px; sky.shadowSize(px, level > 2 ? 120 : level ? 85 : 60); renderer.shadowMap.needsUpdate = true; } post.samples([0, 2, 4, 4][level]); post.full = level > 1; { const O = post.mOut, on = level > 1 && !calm; const key = (on ? 2 : 0) + (level ? 1 : 0); if (O.key !== key) { O.key = key; O.defines = { ...(on ? { BLUR: '' } : {}), ...(level ? { SHARP: '' } : {}) }; O.needsUpdate = true; } } post.glow = level > 0; for (const [o, need] of G.casts) o.castShadow = level >= need;
-  const k = level === 1 && ratio > 1.4 ? .8 : [.4, .6, 1, 1.25][level]; if (k !== Scatter.reach) { Scatter.reach = k; tidy[0] = 1e9; life.near = 40 * k; life.fine = k; const f = G.cam.position; for (const s of scatters) s.update(f.x, f.z, true, gazeAt(), G.half); } fit(); times.length = 0; ignore = Math.max(ignore, .6);
+  const { renderer, sky, post, scatters, life } = G; renderer.setPixelRatio(pixelRatio(ratio)); const px = [1024, 1024, 2048, 4096][level]; if (px !== G.px) { G.px = px; sky.shadowSize(px, level > 2 ? 120 : level ? 85 : 60); renderer.shadowMap.needsUpdate = true; } post.samples([0, 2, 4, 4][level]); post.full = level > 1; { const O = post.mOut, on = level > 1 && !calm; const key = (on ? 2 : 0) + (level ? 1 : 0); if (O.key !== key) { O.key = key; O.defines = { ...(on ? { BLUR: '' } : {}), ...(level ? { SHARP: '' } : {}) }; O.needsUpdate = true; } } post.glow = level > 0; for (const [o, need] of G.casts) o.castShadow = level >= need;
+  const k = level === 1 && ratio > 1.4 ? .8 : [.4, .6, 1, 1.25][level]; life.near = (PHONE ? 28 : 33) * k; life.fine = k; if (k !== Scatter.reach) { Scatter.reach = k; tidy[0] = 1e9; const f = G.cam.position; for (const s of scatters) s.update(f.x, f.z, true, gazeAt(), G.half); } fit(); times.length = 0; ignore = Math.max(ignore, .6);
 }
-/** Watches the middle of the last forty frame times. Hitches do not count, a run of them does. A step up that turns out too heavy is taken back and not tried again for a while;
+/** Check median and 95th percentile over each forty-frame window. A step up that turns out too heavy is taken back and not tried again for a while;
     a step down that gains nothing means the device itself holds the pace (a battery saver, a 30 Hz screen), so the better picture returns. */
-let beat = 16.7; /* the screen's own pace, measured while nothing is drawn */ const tidy = [1e9, 0]; let slow = 0, down1 = null, pace = 21.5;
-const seen = i => STEPS[i][0] * 10 + Math.min(devicePixelRatio || 1, STEPS[i][1]), other = d => { let i = stepAt + d; while (i >= 0 && i < STEPS.length && seen(i) === seen(stepAt)) i += d; return i >= 0 && i < STEPS.length - PHONE && (d < 0 || seen(i) > seen(stepAt)) ? i : -1; };
+let beat = 16.7; /* the screen's own pace, measured while nothing is drawn */ const tidy = [1e9, 0]; let slow = 0, down1 = null, pace = PHONE ? 34 : 21.5;
+function pixelRatio(max) {
+  const budget = (PHONE ? 1500000 : 3600000) * (set.quality === 'high' ? 1.5 : set.quality === 'low' ? .7 : 1);
+  return Math.min(devicePixelRatio || 1, max, Math.sqrt(budget / (innerWidth * innerHeight)));
+}
+const seen = i => STEPS[i][0] * 10 + pixelRatio(STEPS[i][1]), other = d => { let i = stepAt + d; while (i >= 0 && i < STEPS.length && seen(i) === seen(stepAt)) i += d; return i >= 0 && i < STEPS.length - PHONE && (d < 0 || seen(i) > seen(stepAt)) ? i : -1; };
 function adapt(ms) {
-  if (set.quality !== 'auto' || document.hidden) return; if ((ignore -= Math.min(ms, 200) / 1000) > 0) return; if (ms > 120) { if (++slow < 6) return; } else slow = Math.max(0, slow - .25);
-  times.push(ms); calmFor += ms / 1000; if (times.length < 40 && slow < 6) return; const m = slow >= 6 ? ms : times.sort((a, b) => a - b)[20]; times = []; slow = 0;
-  if (down1) { const o = down1; down1 = null; if (beat > 26 && o.m < beat * 1.25 && m > o.m * .9 && m < o.m * 1.15) { pace = o.m * 1.2; stepAt = o.at; calmFor = 0; useStep(); return; } }
-  if (m > pace) { calmFor = 0; let i = other(-1); if (i < 0) return; if (tried) patience = Math.min(120, patience * 3); else down1 = { at: stepAt, m }; tried = false; stepAt = i; if (m > 42 && (i = other(-1)) >= 0) stepAt = i; if (m > 120 && (i = other(-1)) >= 0) stepAt = i; useStep(); }
+  if (set.quality !== 'auto' || document.hidden) return;
+  if (ms >= 240 && stepAt > 0) {
+    if (++slow >= 3) {
+      stepAt = slow = calmFor = 0;
+      down1 = null;
+      useStep();
+    }
+    return;
+  }
+  slow = ms > 120 ? slow + 1 : 0;
+  if ((ignore -= Math.min(ms, 200) / 1000) > 0) return;
+  times.push(ms);
+  if (times.length < 40 && slow < 6) return;
+  const { mid: m, heavy, spare } = pressure(times, pace);
+  calmFor = spare ? calmFor + times.reduce((a, b) => a + b, 0) / 1000 : 0;
+  times.length = slow = 0;
+  if (down1) { const o = down1; down1 = null; if (beat > 26 && o.m < beat * 1.25 && m > o.m * .9 && m < o.m * 1.15 && o.m > pace) { pace = o.m * 1.2; stepAt = o.at; calmFor = 0; useStep(); return; } }
+  if (heavy) { calmFor = 0; let i = other(-1); if (i < 0) return; if (tried) patience = Math.min(120, patience * 3); else down1 = { at: stepAt, m }; tried = false; stepAt = i; if (m > 42 && (i = other(-1)) >= 0) stepAt = i; if (m > 120 && (i = other(-1)) >= 0) stepAt = i; useStep(); }
   else { if (calmFor > 6 && tried) tried = false; const i = other(1); if (calmFor > patience && i >= 0) { stepAt = i; tried = true; calmFor = 0; useStep(); } }
 }
 let trimming = false; const gd = new THREE.Vector3(), gazeAt = () => { G.cam.getWorldDirection(gd); return Math.atan2(gd.x, -gd.z); };
@@ -153,30 +253,52 @@ const eye = new THREE.Vector3(), look = new THREE.Vector3(), cp = new THREE.Vect
 function camera(dt, now) {
   const { cam, bike: b } = G;
   if (mode === 'title') { if (!calm) orbit += dt * .05; const a = .55 + Math.sin(orbit) * .5, s = Math.sin(a), c = Math.cos(a), off = cam.aspect < 1 ? 0 : 150; eye.set(-1186 + s * 520, 120, -1450 + c * 520); look.set(-1186 - c * off, cam.aspect < 1 ? -70 : 74, -1450 + s * off); cam.position.copy(eye); cam.lookAt(look); snap = true; b.group.visible = false; b.lamp.intensity = 0; return; }
-  if (gaze.id === null) { if (gaze.hold > 0) gaze.hold -= dt * (Math.abs(b.v) > 1 ? 1 : .25); else { const k = Math.exp(-dt * 3); gaze.yaw *= k; gaze.up *= k; } } { const z = b.sprinting && !calm ? 6 : 0; if (Math.abs(z - zoom) > .02) zoom += (z - zoom) * (1 - Math.exp(-dt * 3)); lens(zoom); } b.group.visible = true; if (stops.seated) { b.first = false; stops.view(cam, look, gaze); snap = true; return; } const first = set.cam === 'first'; b.first = first; const rest = Math.abs(b.v) < .4 && mode !== 'tour' ? Math.min(1, idle += dt * .5) : (idle = 0), shake = calm ? 0 : Math.min(1, Math.abs(b.v) / 9), bob = Math.sin(b.crank * 2) * .008 * shake + Math.sin(b.dist * 5.1) * .003 * shake;
-  if (first) { let d = b.yaw - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw = snap ? b.yaw : camYaw + d * (1 - Math.exp(-dt * 14)); const s = Math.sin(camYaw), c = Math.cos(camYaw), port = cam.aspect < 1 ? .16 : 0; cam.position.set(b.x - s * (.36 + port), 1.6 + bob + b.h * 1.4, b.z + c * (.38 + port)); const t = b.steer * .5, g = camYaw + t + gaze.yaw; up += ((rest > .6 ? .10 : 0) - up) * (1 - Math.exp(-dt * 1.6)); const e = -.178 + up + gaze.up, ce = Math.cos(e) * 10; look.set(cam.position.x + Math.sin(g) * ce, cam.position.y + Math.sin(e) * 10, cam.position.z - Math.cos(g) * ce); cam.up.set(0, 1, 0); cam.lookAt(look); cam.rotateZ(-b.lean * (calm ? .1 : .42)); }
+  if (gaze.id === null) { if (gaze.hold > 0) gaze.hold -= dt * (Math.abs(b.v) > 1 ? 1 : .25); else { const k = Math.exp(-dt * 3); gaze.yaw *= k; gaze.up *= k; } } { const z = calm ? 0 : (b.sprinting ? 6 : 0) - b.brake * 1.6; if (Math.abs(z - zoom) > .02) zoom += (z - zoom) * (1 - Math.exp(-dt * 3)); lens(zoom); } b.group.visible = true; if (stops.seated) { b.first = false; stops.view(cam, look, gaze); snap = true; return; } const first = set.cam === 'first'; b.first = first; const rest = Math.abs(b.v) < .4 && mode !== 'tour' ? Math.min(1, idle += dt * .5) : (idle = 0), shake = calm ? 0 : Math.min(1, Math.abs(b.v) / 9), bob = Math.sin(b.crank * 2) * .008 * shake + Math.sin(b.dist * 5.1) * .003 * shake;
+  if (first) { let d = b.yaw - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw = snap ? b.yaw : camYaw + d * (1 - Math.exp(-dt * 14)); const s = Math.sin(camYaw), c = Math.cos(camYaw), port = cam.aspect < 1 ? .16 : 0; cam.position.set(b.x - s * (.36 + port), 1.6 + bob + b.h * 1.4, b.z + c * (.38 + port)); const t = b.steer * .5, g = camYaw + t + gaze.yaw; up += ((rest > .6 ? .10 : 0) - up) * (1 - Math.exp(-dt * 1.6)); const e = -.178 + up + gaze.up - (calm ? 0 : .028 * b.brake + .037 * b.bump), ce = Math.cos(e) * 10; look.set(cam.position.x + Math.sin(g) * ce, cam.position.y + Math.sin(e) * 10, cam.position.z - Math.cos(g) * ce); cam.up.set(0, 1, 0); cam.lookAt(look); cam.rotateZ(-b.lean * (calm ? .1 : .42)); }
   else { // over the right shoulder. The camera has weight: it swings out in bends, falls back when the rider pulls away and leans a little with the bike
     let d = b.yaw - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); swing += (d * 10 - swing * 5.2) * Math.min(dt, .05); camYaw = snap ? b.yaw : camYaw + swing * Math.min(dt, .05); if (snap) { swing = 0; pull = b.v; } pull += (b.v - pull) * (1 - Math.exp(-dt * 1.7));
-    const a = camYaw + gaze.yaw, s = Math.sin(a), c = Math.cos(a), tall = cam.aspect < 1, side = tall ? .25 : .62; let r = 0; const R = Math.max(2.9, Math.min(4.6, 3.45 + (b.v - pull) * .22 + Math.abs(b.v) * .05)) + (tall ? .5 : 0); while (r < R && G.city.clearance(b.x - s * (r + .5) + c * side, b.z + c * (r + .5) + s * side, .35) > .28) r += .3; r = Math.min(r, R);
-    cp.set(b.x - s * r + c * side, 1.78 + (R - r) * .30 + gaze.up * -1.2 + bob * .5 + b.h * .35, b.z + c * r + s * side); if (snap) eye.copy(cp); else eye.lerp(cp, 1 - Math.exp(-dt * (gaze.id === null ? 11 : 18)));
-    cl.set(b.x + s * 5 + c * side * .55, 1.34 + gaze.up * 5, b.z - c * 5 + s * side * .55); if (snap) look.copy(cl); else look.lerp(cl, 1 - Math.exp(-dt * 13)); cam.position.copy(eye); cam.up.set(0, 1, 0); cam.lookAt(look); if (!calm) cam.rotateZ(-b.lean * .16);
+    const a = camYaw + gaze.yaw, s = Math.sin(a), c = Math.cos(a), tall = cam.aspect < 1, side = tall ? .25 : .62; let r = 0; const R = Math.max(2.9, Math.min(4.9, (tall ? 4.1 : 4.45) + (b.v - pull) * .22 + Math.abs(b.v) * .05)) + (tall ? .5 : 0); while (r < R && G.city.clearance(b.x - s * (r + .5) + c * side, b.z + c * (r + .5) + s * side, .35) > .28) r += .3; r = Math.min(r, R);
+    cp.set(b.x - s * r + c * side, 1.78 + (R - r) * .30 + gaze.up * -1.2 + bob * .5 + b.h * .35 + (calm ? 0 : .075 * b.bump), b.z + c * r + s * side); if (snap) eye.copy(cp); else eye.lerp(cp, 1 - Math.exp(-dt * (gaze.id === null ? 11 : 18)));
+    cl.set(b.x + s * 5 + c * side * .55, 1.0 + gaze.up * 5, b.z - c * 5 + s * side * .55); if (snap) look.copy(cl); else look.lerp(cl, 1 - Math.exp(-dt * 13)); cam.position.copy(eye); cam.up.set(0, 1, 0); cam.lookAt(look); if (!calm) cam.rotateZ(-b.lean * .16);
   }
   snap = false;
 }
 
 let still = 0, hearTick = 0, under = 'asphalt'; let last = 0, slowTick = 0, name = null, coast = 999;
 function frame(now) {
-  requestAnimationFrame(frame); const raw = Math.min(1, (now - last) / 1000); last = now; const dt = Math.min(.05, raw); if (document.hidden) return; step(dt, now); if (open && mode !== 'title') { if ((still += raw) < .25) return; still = 0; ignore = 1; paintAll(); return; } adapt(raw * 1000); paintAll(); if (loadMore && !loadMore()) loadMore = null;
+  requestAnimationFrame(frame); const raw = Math.min(1, (now - last) / 1000); last = now; const dt = Math.min(.05, raw); stats.sample(now, !document.hidden && !open && mode !== 'title'); if (document.hidden) return;
+  if (raw > .05 && !open && mode !== 'title') {
+    const half = Math.min(.05, raw / 2);
+    step(half, now - half * 1000, true);
+    step(half, now);
+  } else step(dt, now); if (open && mode !== 'title') { if ((still += raw) < .25) return; still = 0; ignore = 1; paintAll(); return; } adapt(raw * 1000); paintAll(); if (loadMore && !loadMore()) loadMore = null;
 }
-function step(dt, now) {
+function step(dt, now, catchUp = false) {
   const { bike: b, sky, life, cam } = G, live = mode !== 'title' && !open; rung = Math.max(0, rung - dt);
-  if (live) { if (onFoot > 0 && !auto) { onFoot = 0; b.onFoot = false; } let i = input(); stops.look(dt, mode === 'ride' && !auto); if (stops.at) { stops.update(dt, i); i = { go: 0, turn: 0 }; b.v = 0; } else { stops.update(dt, i); if (auto) { if (i.go || i.turn) { if (mode !== 'tour') auto = false; else if (i.go < 0) i = { go: -1, turn: 0 }; else i = steerSelf(b, dt); } else i = steerSelf(b, dt); } } b.update(dt, i); arrive(dt); if (set.flow) hour = (hour + dt / (hour > 17 && hour < 19 ? 150 : hour > 20 || hour < 5.5 ? 28 : 75)) % 24; } // slow while the light is golden, quick through the night
+  if (open && mode !== 'title') {
+    const menu = !!connectedPad()?.buttons[9]?.pressed;
+    if (menu && !padMenu) act.close();
+    padMenu = menu;
+  }
+  if (live) { if (onFoot > 0 && !auto) { onFoot = 0; b.onFoot = false; } let i = input();
+    if (open) return;
+    if (run && !run.started && i.go <= 0) i.go = 0;
+    stops.look(dt, mode === 'ride' && !auto && !run); if (stops.at) { stops.update(dt, i); i = { go: 0, turn: 0 }; b.v = 0; } else { stops.update(dt, i); if (auto) { if (i.go || i.turn) { if (mode !== 'tour') auto = false; else if (i.go < 0) i = { go: -1, turn: 0 }; else i = steerSelf(b, dt); } else i = steerSelf(b, dt); } } b.update(dt, i); if (!open && !auto) feedback.ride(b); if (run && !open) { run.update(i.go > 0, dt); run.track(b); } if (set.flow) hour = (hour + dt / (hour > 17 && hour < 19 ? 150 : hour > 20 || hour < 5.5 ? 28 : 75)) % 24; } // slow while the light is golden, quick through the night
+  b.starting = !!run && !run.started;
   if (!open || mode === 'title') life.sees(gazeAt(), G.half || 1), life.update(dt, mode === 'title' ? { x: -900, z: -1000, yaw: 0, v: 0 } : b, coast, rung > 0, cam.position);
-  if (live) { play.update(dt, true); if (life.horn) audio.horn(life.horn.pan, .1); if (life.ding) { audio.tram(life.heard?.tram.pan); life.ding = false; } if (life.flutter) { audio.flutter(); life.flutter = false; } } if ((hearTick -= dt) <= 0 && audio.c) { const yaw = gazeAt(), H = life.hear(b, yaw); audio.update({ rider: b, city: G.city, yaw, crowdPan: H.crowdPan, dt: .05 - hearTick, v: live ? b.v : 0, pedal: b.pedal && live, brake: live ? b.brake : 0, coast: mode === 'title' ? 200 : coast, calm: H.calm || 0, hour, flow: set.flow, tram: H.tram, cars: H.cars, ground: under, crowd: H.crowd, green: Math.hypot(b.x + 395, b.z - 640) < 330 ? 1 : .25, medina: b.x > -260 && b.x < 340 && b.z > -950 && b.z < -230 ? 1 : 0, night: sky.night.value, mosque: Math.hypot(b.x + 1186, b.z + 1440), fountain: Math.hypot(b.x - G.marks.fountain[0], b.z - G.marks.fountain[1]) }); hearTick = .05; }
+  if (live) { play.update(dt, true); if (!open) arrive(dt); if (life.horn) audio.horn(life.horn.pan, .1); if (life.ding) { audio.tram(life.heard?.tram.pan); life.ding = false; } if (life.flutter) { audio.flutter(); life.flutter = false; } } if ((hearTick -= dt) <= 0 && audio.c) { const yaw = gazeAt(), H = life.hear(b, yaw); audio.update({ rider: b, city: G.city, yaw, crowdPan: H.crowdPan, dt: .05 - hearTick, v: live ? b.v : 0, pedal: b.pedal && live, brake: live ? b.brake : 0, coast: mode === 'title' ? 200 : coast, calm: H.calm || 0, hour, flow: set.flow, tram: H.tram, cars: H.cars, ground: under, crowd: H.crowd, green: Math.hypot(b.x + 395, b.z - 640) < 330 ? 1 : .25, medina: b.x > -260 && b.x < 340 && b.z > -950 && b.z < -230 ? 1 : 0, night: sky.night.value, mosque: Math.hypot(b.x + 1186, b.z + 1440), fountain: Math.hypot(b.x - G.marks.fountain[0], b.z - G.marks.fountain[1]) }); hearTick = .05; }
+  if (catchUp) {
+    slowTick -= dt;
+    sky.time.value += dt;
+    return;
+  }
   if (trimming) trimming = G.trim(b.x, b.z);
-  if ((slowTick -= dt) <= 0) { slowTick = .15; if (mode !== 'title' && !trimming) trimming = G.trim(b.x, b.z); if (Math.abs(hour - sky.hour) > .004) { sky.setHour(hour); lights(); } G.hours(life.hour = hour); if (mode !== 'title') { const s = G.city.nearestStreet(b.x, b.z, e => G.city.names[e.name].some(Boolean), 60); { const q = G.city.nearestStreet(b.x, b.z, e => e.kind <= 6, 30); const u0 = under; under = !q || q.d > q.edge.w / 2 + (q.edge.side || 0) + .4 ? (Math.hypot(b.x + 1150, b.z + 1300) < 260 || Math.hypot(b.x - 95, b.z - 385) < 90 ? 'paving' : 'dirt') : q.d > q.edge.w / 2 || q.edge.kind === 6 ? 'paving' : q.edge.kind === 5 || q.edge.w < 4.6 ? 'setts' : 'asphalt'; if (under !== u0 && (under === 'paving' || u0 === 'paving') && Math.abs(b.v) > 2.5 && mode !== 'title') { b.bump = Math.max(b.bump, .3); b.vh = Math.min(5.5, 1.8 + Math.abs(b.v) * .4); audio.kerb(); navigator.vibrate?.(18); } b.rough = { asphalt: .12, paving: .4, setts: 1, dirt: .8 }[under] * (calm ? .3 : 1); } { const n0 = name; name = s && s.d < s.edge.w / 2 + 14 ? G.city.names[s.edge.name] : null; const f = name?.[0], told = save.told ||= []; onStreet = n0 && f === n0[0] ? onStreet + .15 : 0; if (onStreet > 2.5 && LORE[f] && !told.includes(f) && ui.quiet && !here && live) { told.push(f); ui.note(set.lang === 'ar' && name[1] || f, LORE[f][set.lang], 10000); } } G.props.wires(b.x, b.z, G.half); coast = 999; G.coast.near(b.x, b.z, 400, p => { coast = Math.min(coast, Math.hypot(p[0] - b.x, p[1] - b.z)); }); ui.tick(Math.abs(b.v) * 3.6, name); const c = document.getElementById('mini'); if (c && !open) G.maps.mini(c, b, route, target, reached, play.cat || play.tip); } }
-  camera(dt, now); if (mode !== 'title' && level > 1) G.probe.update(b.x, b.z, sky.hour); if (mode !== 'title') b.lamp.intensity = sky.night.value * 60; const f = mode === 'title' ? { x: cam.position.x, z: cam.position.z } : b; { const y = gazeAt(); const L = G.scatters; let n = 0, i = nextUp; do { i = (i + 1) % L.length; if (L[i].update(f.x, f.z, false, y, G.half)) n++; } while (n < 8 && i !== nextUp); nextUp = i; if (Math.hypot(f.x - tidy[0], f.z - tidy[1]) > 15) { if (Math.hypot(f.x - tidy[0], f.z - tidy[1]) > 60) G.trim(f.x, f.z, true); tidy[0] = f.x; tidy[1] = f.z; near(f.x, f.z); } } sky.update(dt, cam, mode === 'title' ? { x: -1100, z: -1300 } : b);
-  beacon.visible = !!target && mode !== 'title'; if (target) { beacon.position.set(target.x, 0, target.z); beacon.rotation.y = now * .0012; }
+  if ((slowTick -= dt) <= 0) { slowTick = .15; if (mode !== 'title' && !trimming) trimming = G.trim(b.x, b.z); if (Math.abs(hour - sky.hour) > .004) { sky.setHour(hour); lights(); } G.hours(life.hour = hour); if (mode !== 'title') { const s = G.city.nearestStreet(b.x, b.z, e => G.city.names[e.name].some(Boolean), 60); { const q = G.city.nearestStreet(b.x, b.z, e => e.kind <= 6, 30); const u0 = under; under = !q || q.d > q.edge.w / 2 + (q.edge.side || 0) + .4 ? (Math.hypot(b.x + 1150, b.z + 1300) < 260 || Math.hypot(b.x - 95, b.z - 385) < 90 ? 'paving' : 'dirt') : q.d > q.edge.w / 2 || q.edge.kind === 6 ? 'paving' : q.edge.kind === 5 || q.edge.w < 4.6 ? 'setts' : 'asphalt'; if (live && under !== u0 && (under === 'paving' || u0 === 'paving') && Math.abs(b.v) > 2.5 && mode !== 'title') { b.bump = Math.max(b.bump, .3); b.vh = Math.min(5.5, 1.8 + Math.abs(b.v) * .4); audio.kerb(); feedback.pulse('kerb'); } b.surface = under; b.rough = { asphalt: .12, paving: .4, setts: 1, dirt: .8 }[under] * (calm ? .3 : 1); } { const n0 = name; name = s && s.d < s.edge.w / 2 + 14 ? G.city.names[s.edge.name] : null; const f = name?.[0], told = save.told ||= []; onStreet = n0 && f === n0[0] ? onStreet + .15 : 0; if (!run && Math.abs(b.v) < 3 && onStreet > 2.5 && LORE[f] && !told.includes(f) && ui.quiet && !here && live) { told.push(f); ui.note(set.lang === 'ar' && name[1] || f, LORE[f][set.lang], 10000); } } G.props.wires(b.x, b.z, G.half); coast = 999; G.coast.near(b.x, b.z, 400, p => { coast = Math.min(coast, Math.hypot(p[0] - b.x, p[1] - b.z)); }); ui.tick(Math.abs(b.v) * 3.6, name); const c = document.getElementById('mini'); if (c && !open) G.maps.mini(c, b, route, target, reached, run ? null : play.cat || play.tip, run?.ghost()); } }
+  camera(dt, now); if (mode !== 'title' && level > 1) G.probe.update(b.x, b.z, sky.hour); if (mode !== 'title') b.lamp.intensity = sky.night.value * 60; const f = mode === 'title' ? { x: cam.position.x, z: cam.position.z } : b; { const y = gazeAt(); const L = G.scatters; let n = 0, i = nextUp; do { i = (i + 1) % L.length; if (L[i].update(f.x, f.z, false, y, G.half)) n++; } while (n < 8 && i !== nextUp); nextUp = i; if (Math.hypot(f.x - tidy[0], f.z - tidy[1]) > 15) { if (Math.hypot(f.x - tidy[0], f.z - tidy[1]) > 60) trimming = G.trim(f.x, f.z); tidy[0] = f.x; tidy[1] = f.z; near(f.x, f.z); } } sky.update(dt, cam, mode === 'title' ? { x: -1100, z: -1300 } : b);
+  beacon.visible = !!target && mode !== 'title'; if (target) { beacon.position.set(target.x, 0, target.z);
+    G.gate.visible = !!run;
+    if (run) G.gate.material.color.setHex(run.stage === 1 ? 0x28daff : 0xffc64a);
+     beacon.rotation.y = now * .0012; }
 }
 
 /** Draws one triangle of everything, seen or not, by day and in shadow, so that all shaders and shapes are on the card before the ride. */
@@ -208,12 +330,18 @@ async function boot() {
   city.roofs = null; G = { renderer, scene, cam, sky, city, signs, trim: detail.trim, hours: detail.hours, marks, props, scatters: [...detail, ...props.scatters, ...signs.scatters], bike, life, maps: new Maps(city), coast: coastG, post: new Post(renderer, PHONE), probe: new Probe(renderer, scene, sky.pm) };
   // on small machines only the big shapes throw shadows: not every capital and window grille, nor cars far down the street
   G.casts = []; scene.traverse(o => { if (!o.isMesh || !o.castShadow) return; const g = o.geometry, n = (g.index || g.attributes.position)?.count / 3, all = n * (o.isInstancedMesh ? o.count : 1); if (o.isInstancedMesh && o.count > 3 && n > 200 && all > 20000) G.casts.push([o, all > 60000 && o.count > 100 ? 2 : 1]); }); for (const k in G.life.fleet) G.life.fleet[k].forEach((m, i) => { if (i) G.casts.push([m, i]); });
-  sky.setHour(hour, true); play = new Play({ G, save, set, ui, audio, reached, T, keep, coast: () => coast }); play.setup(); stops = play.stops = new Stops({ G, save, set, ui, audio, T, play, gaze, keep, calm, cafes: detail.cafes });
+  sky.setHour(hour, true); play = new Play({ G, save, set, ui, audio, feedback, impact: () => run?.hit(), reached, T, keep, coast: () => coast }); play.setup(); stops = play.stops = new Stops({ G, save, set, ui, audio, T, play, gaze, keep, calm, cafes: detail.cafes });
   G.probe.use(sky.env.texture, ...G.life.shiny, ...props.shiny, ...bike.shiny);
   { const g = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000, 80, 80).rotateX(-Math.PI / 2).translate((city.bounds[0] + city.bounds[2]) / 2, 0, (city.bounds[1] + city.bounds[3]) / 2), new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 40 })); g.position.y = -.05; g.renderOrder = 90; scene.add(g); } // the ground is painted without depth; this gives it one
   guide = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: sky.time }, vertexShader: 'attribute vec2 aS;varying vec2 v;varying float d;void main(){v=aS;vec4 m=modelViewMatrix*vec4(position,1.);d=-m.z;gl_Position=projectionMatrix*m;}', fragmentShader: 'varying vec2 v;varying float d;uniform float uT;void main(){float k=abs(v.y*2.-1.),c=fract((v.x+k*.75)/2.6-uT*.55);float a=smoothstep(.42,.5,c)*(1.-smoothstep(.92,1.,c))*(1.-smoothstep(.86,1.,k));gl_FragColor=vec4(.07,.33,.80,(.25+.65*a)*(1.-smoothstep(90.,170.,d)));\n#include <colorspace_fragment>\n}' })); guide.position.y = .045; guide.frustumCulled = false; guide.renderOrder = 80; guide.visible = false; scene.add(guide);
   beacon = new THREE.Group(); const red = new THREE.MeshBasicMaterial({ color: '#d5241f' }), col = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 60, 24, 1, true).translate(0, 30, 0), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: 'varying float y;void main(){y=position.y/60.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying float y;void main(){gl_FragColor=vec4(.84,.12,.10,.5*pow(1.-y,2.2));}' })), pin = new THREE.Mesh(new THREE.ConeGeometry(.7, 1.3, 4).rotateX(Math.PI), red), halo = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.2, 40).rotateX(-Math.PI / 2), red); pin.position.y = 4.4; halo.position.y = .06; beacon.add(col, pin, halo); beacon.traverse(o => { o.renderOrder = 21; }); beacon.visible = false; scene.add(beacon);
-  quality(); sky.setHour(hour, true); lights(); addEventListener('resize', fit); addEventListener('pagehide', keep); document.addEventListener('visibilitychange', () => { if (document.hidden) { down.clear(); if (G && mode !== 'title') keep(); audio.c?.suspend(); } else audio.c?.resume(); });
+  // Match the exact scoring radius. The bright annulus is visible through the turn.
+  G.gate = new THREE.Mesh(new THREE.RingGeometry(9.42, 10, 72).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: .8, depthWrite: false }));
+  G.gate.position.y = .065;
+  G.gate.visible = false;
+  beacon.add(G.gate);
+  quality(); sky.setHour(hour, true); lights(); addEventListener('resize', () => { G.renderer.setPixelRatio(pixelRatio(ratio)); fit(); }); addEventListener('pagehide', keep); document.addEventListener('visibilitychange', () => { if (document.hidden) { stats.last = null; act.release(); if (G && mode !== 'title') keep(); audio.c?.suspend(); } else audio.c?.resume(); });
   await Promise.all(waiting); await wait(.97);
   // every shader is made now, for the target it will be used on, so that nothing has to be compiled on the road
   toStart(); renderer.setSize(96, 54, false); step(.016, 0); await b0(wait); await wait(.99); fit(); step(.001, 0); shadowTick = 0; paintAll(); ui.job(null);
@@ -221,6 +349,10 @@ async function boot() {
   if (!document.hidden) { const t = []; for (let i = 0; i < 14; i++) t.push(await Promise.race([new Promise(requestAnimationFrame), new Promise(f => setTimeout(f, 120, 0))])); const d = t.slice(1).map((x, i) => x - t[i]).filter(x => x > 2 && x < 110).sort((a, b) => a - b); if (d.length > 6) beat = d[d.length >> 1]; }
   mark('100%'); { let more = 20; const t = setInterval(() => { if (!document.hidden && --more < 0) { clearInterval(t); landed(); } }, 1000); } // twenty seconds in, it holds
   { const h = location.hash.match(/^#(@.+)/); if (h) { G.find = new Finder(city); shared = G.find.point(h[1]); if (shared?.off) shared = null; } }
-  ui.progress(1); ui.ready(); window.ride = { G, act, step, set, play, stops, gaze, state: () => ({ mode, open, target, route, auto, reached: reached.size, name, hour, coast }), aim: id => { aim(PLACES.find(p => p.id === id)); auto = true; }, draw: paintAll, info: () => G.post.calls, level: n => { level = n; ratio = 1; set.quality = 'fixed'; apply(); }, busy: () => { if (loadMore && !loadMore()) loadMore = null; return !!loadMore; } }; last = performance.now(); requestAnimationFrame(frame);
+  ui.progress(1); ui.ready();
+  const startupMs = Math.round(performance.now());
+  window.ride = {
+    perf: () => ({ ...stats.read(), startupMs, stepAt, level, ratio: renderer.getPixelRatio(), pcmBytes: audio.street?.pcmBytes || 0 }),
+    resetPerf: () => stats.reset(), G, act, step, set, play, stops, gaze, state: () => ({ mode, open, target, route, auto, run, reached: reached.size, name, hour, coast }), aim: id => { aim(PLACES.find(p => p.id === id)); auto = true; }, draw: paintAll, info: () => G.post.calls, level: n => { level = n; ratio = 1; set.quality = 'fixed'; apply(); }, busy: () => { if (loadMore && !loadMore()) loadMore = null; return !!loadMore; } }; last = performance.now(); requestAnimationFrame(frame);
 }
 boot().catch(e => { console.error(e); ui.fail(T().loadFail, T().again); });

@@ -2,11 +2,135 @@
 import { createServer } from 'node:http'; import { readFile } from 'node:fs/promises'; import { createRequire } from 'node:module'; import { extname, join, normalize } from 'node:path'; import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright'), root = fileURLToPath(new URL('..', import.meta.url)), out = process.argv[2], only = process.argv.slice(3), types = { '.mp3': 'audio/mpeg', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.webp': 'image/webp', '.jpg': 'image/jpeg' };
 const srv = createServer(async (q, r) => { try { const p = normalize(decodeURIComponent(q.url.split('?')[0])); const b = await readFile(join(root, p.endsWith('/') ? p + 'index.html' : p)); r.writeHead(200, { 'content-type': types[extname(p)] || (p.endsWith('/') ? 'text/html' : 'application/octet-stream') }); r.end(b); } catch { r.writeHead(404); r.end(); } }).listen(0); const url = `http://localhost:${srv.address().port}/`;
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--enable-pinch', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok  ' : 'FAIL', n, x); if (!v) bad++; };
-const page = async (o = {}, real) => { const c = await browser.newContext({ viewport: { width: 1120, height: 640 }, locale: 'en-GB', ...o }), p = await c.newPage(); let broke; const dead = new Promise((_, no) => { broke = no; }); dead.catch(() => {}); p.on('pageerror', e => { ok('no page error', false, e.message); broke(e); }); p.on('console', m => { if (m.type() === 'error' || /THREE\.(WebGLProgram|WebGLShader)/.test(m.text())) ok('no console error', false, m.text().slice(0, 600)); }); if (!real) await p.addInitScript(() => { window.requestAnimationFrame = f => { window.__raf = f; return 1; }; }); await p.goto(url); await Promise.race([dead, p.waitForFunction(() => window.ride || /:/.test(document.getElementById('loadText').textContent), null, { timeout: 90000, polling: 200 })]); return p; };
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: process.env.NATIVE_GPU ? ['--enable-pinch'] : ['--enable-pinch', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok  ' : 'FAIL', n, x); if (!v) bad++; };
+const page = async (o = {}, real) => { const c = await browser.newContext({ viewport: { width: 1120, height: 640 }, locale: 'en-GB', ...o }), p = await c.newPage(); let broke; const dead = new Promise((_, no) => { broke = no; }); dead.catch(() => {}); p.on('pageerror', e => { ok('no page error', false, e.message); broke(e); }); p.on('console', m => { if (m.type() === 'error' || /THREE\.(WebGLProgram|WebGLShader)/.test(m.text())) ok('no console error', false, m.text().slice(0, 600)); }); if (!real) await p.addInitScript(() => { window.requestAnimationFrame = f => { window.__raf = f; return 1; }; }); await p.goto(url); await Promise.race([dead, p.waitForFunction(() => window.ride || /:/.test(document.getElementById('loadText').textContent), null, { timeout: +(process.env.BOOT_MS || 240000), polling: 200 })]); return p; };
 const fast = async (o = {}) => { const p = await page({ viewport: { width: 640, height: 360 }, ...o }); await p.evaluate(() => ride.level(0)); return p; }; // the logic does not need the full picture
 const shot = async (p, n) => { await p.waitForFunction(() => !ride.busy(), null, { timeout: 40000, polling: 50 }); await p.evaluate(() => { ride.G.maps.finish(1e9); ride.level(2); ride.G.renderer.setPixelRatio(1); for (let i = 0; i < 7; i++) ride.step(.003, 500); ride.draw(); }); if (out) await p.screenshot({ path: `${out}/${n}.png`, timeout: 40000 }); };
 const jobs = {
+  async systems() {
+    const p = await browser.newPage();
+    await p.goto(url + 'src/feedback.js');
+    const r = await p.evaluate(async () => {
+      const { Feedback } = await import('./feedback.js');
+      const { FrameStats, pressure } = await import('./perf.js');
+      const { MarketRun } = await import('./run.js');
+      const { light, signalSpeed } = await import('./traffic.js');
+      const opt = { haptics: 'full' }, f = new Feedback(opt), pulses = [], pad = [];
+      const phone = value => Object.defineProperty(navigator, 'vibrate', { configurable: true, value });
+      phone(pattern => (pulses.push(pattern), true));
+      f.pulse('bell'); f.pulse('touch'); f.pulse('crash'); f.stop();
+      opt.haptics = 'light';
+      f.pulse('gravel'); f.pulse('bell'); f.stop();
+      opt.haptics = 'off'; f.pulse('crash');
+      opt.haptics = 'full';
+      phone(undefined);
+      f.pulse('bell');
+      const unavailable = !f.available;
+      f.pad = { playEffect: (name, data) => pad.push([name, data.weakMagnitude]), reset: () => pad.push('reset') };
+      f.pulse('brake'); f.stop();
+      const stats = new FrameStats();
+      stats.sample(0, true);
+      for (let i = 1; i <= 100; i++) stats.sample(i * 16, true);
+      stats.sample(1616, false); stats.sample(9000, true); stats.sample(9100, true);
+      const m = stats.read(), stable = pressure(Array(40).fill(16), 21.5);
+      const hitch = pressure([...Array(37).fill(16), 64, 77, 120], 21.5);
+      const car = { dir: 1, s: 7.5, v: 0, half: 2, edge: { signals: [{ dir: 1, s: 10, cross: false }] } };
+      const green = signalSpeed(car, 0, 8), red = signalSpeed(car, 20, 8);
+      car.dir = -1;
+      const opposite = signalSpeed(car, 20, 8);
+      const run = new MarketRun({});
+      run.update(false, 1);
+      run.update(true, .5); run.track({ x: 10, z: 5 });
+      run.update(false, .5); run.track({ x: 15, z: 0 });
+      const replay = new MarketRun(run);
+      replay.update(true, .75);
+      const ghost = replay.ghost();
+      return { pulses, unavailable, pad, m, stable, hitch, red, green, opposite,
+        bothRed: light(15.5, true) === 3 && light(15.5, false) === 3, ghost };
+    });
+    ok('haptic priority, cancellation, light and off', JSON.stringify(r.pulses) === '[[10,47,8],[66,54,25],0,[6,47,5],0]', JSON.stringify(r.pulses));
+    ok('missing vibration and gamepad fallback', r.unavailable && r.pad[0][0] === 'dual-rumble' && r.pad[1] === 'reset');
+    ok('pause excluded from frame stats', r.m.frames === 101 && r.m.p95 === 16 && r.m.over50 === 1);
+    ok('quality accounts for tail latency', r.stable.spare && r.hitch.heavy && !r.hitch.spare);
+    ok('signals stop only their lane and allow clearance', r.red === 0 && r.green === 8 && r.opposite === 8 && r.bothRed);
+    ok('personal best marker interpolates the saved line', r.ghost.x === 12.5 && r.ghost.z === 2.5);
+    await p.close();
+  },
+  async challenge() {
+    const p = await fast();
+    await p.evaluate(() => {
+      Object.defineProperty(navigator, 'vibrate', { value: x => (window.pulses.push(x), true) });
+      window.pulses = [];
+      ride.act.start('ride');
+      ride.act.menu();
+    });
+    await p.click('[data-a=brief]');
+    await p.click('[data-a=startRun]');
+    const r = await p.evaluate(() => {
+      const { state, act, G, step, play } = ride;
+      const b = G.bike, run = state().run, result = { length: state().route?.length };
+      for (let i = 0; i < 35; i++) step(1/30, i);
+      const key = (code, key, type = 'keydown') => dispatchEvent(new KeyboardEvent(type, { code, key }));
+      key('ArrowDown','ArrowDown');
+      step(.05, 0);
+      result.wait = !run.started && b.v === 0;
+      key('ArrowDown','ArrowDown','keyup');
+      key('KeyG','g');
+      result.manual = !state().auto;
+      key('ArrowUp','ArrowUp');
+      for (let i = 0; i < 30; i++) step(1/30, i);
+      result.speed = b.v;
+      key('ArrowUp','ArrowUp','keyup');
+      key('ArrowDown','ArrowDown');
+      for (let i = 0; i < 60; i++) step(1/30, i);
+      result.stop = [b.v, b.plant];
+      act.menu();
+      const elapsed = run.elapsed;
+      step(.05, 0);
+      result.pause = elapsed === run.elapsed;
+      act.close();
+      act.bell();
+      result.vibration = window.pulses;
+      play.knock(4); play.knock(5);
+      result.penalty = run.penalty;
+      const gate = () => {
+        Object.assign(b, { x: state().target.x, z: state().target.z, v: 0 });
+        step(.02,0);
+      };
+      gate();
+      result.split = [state().target?.id, state().route?.length];
+      gate();
+      result.record = JSON.parse(localStorage.getItem('casa.market'));
+      result.finish = !state().run && state().open;
+      return result;
+    });
+    ok('clock tower start, manual riding, two routed gates', r.wait && r.length > 150 && r.length < 300 && r.manual && r.split[0] === 'market' && r.split[1] > 450, JSON.stringify(r));
+    ok('braking stops and plants a foot', r.speed > 2 && r.stop[0] === 0 && r.stop[1] > .95);
+    ok('vibration events, pause and impact debounce', r.vibration.some(Array.isArray) && r.pause && r.penalty === 3000);
+    ok('finish records penalised best', r.record?.time >= 3000 && r.record.trace.at(-3) === r.record.time && r.finish);
+    await p.click('[data-a=startRun]');
+    ok('retry resets the clock and retains the best', await p.evaluate(() => {
+      const { run } = ride.state();
+      return run.time === 0 && run.best.time >= 3000;
+    }));
+    if (out) await shot(p, 'market-run');
+    const pad = await p.evaluate(() => {
+      const controller = { connected: true, axes: [], buttons: Array.from({ length: 10 }, () => ({ pressed: false, value: 0 })) };
+      Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [controller] });
+      const press = pressed => { controller.buttons[9].pressed = pressed; ride.step(.02, 0); };
+      press(true);
+      const paused = ride.state().open;
+      press(false); press(true); press(false);
+      delete navigator.getGamepads;
+      return paused && !ride.state().open;
+    });
+    ok('gamepad can pause and resume', pad);
+    await p.evaluate(() => ride.act.menu());
+    await p.click('[data-a=quitRun]');
+    ok('exit clears route', await p.evaluate(() => !ride.state().target && !ride.state().open && !ride.state().run));
+    await p.close();
+  },
+
   async audio() {
     // Exercise the real Web Audio graph independently of the GPU and city load.
     const p = await browser.newPage();
@@ -37,9 +161,10 @@ const jobs = {
       s.update(w, 1, 0, 0); // A stationary greeting may have no world coordinates.
       const mix = await c.startRendering();
       const energy = ch => mix.getChannelData(ch).slice(14400, 43000).reduce((sum, v) => sum + v * v, 0);
-      return { valid, stable, wall, released: !s.traffic.size, count: Object.keys(s.buffers).length, left: energy(0), right: energy(1) };
+      return { valid, stable, wall, bytes: s.pcmBytes, released: !s.traffic.size, count: Object.keys(s.buffers).length, left: energy(0), right: energy(1) };
     });
     ok('all sound files decode and voice cues match captions', r.count === 15 && r.valid, JSON.stringify(r));
+    ok('decoded street audio stays under 45 MiB', r.bytes > 0 && r.bytes < 45 * 1048576);
     ok('vehicle audio follows identity and releases distant sources', r.stable && r.released);
     ok('a building blocks the bus but leaves the taxi audible', r.wall);
     ok('a left-hand greeting reaches the speakers', r.left > 1 && r.left > r.right * 2);
@@ -61,7 +186,7 @@ const jobs = {
     const first = async s => { await p.fill('#q', s); return p.evaluate(() => document.querySelector('#found .p')?.innerText.replace(/\n/g, ' ') || document.querySelector('#found .fine')?.innerText || ''); }, all = {}; for (const [s, want] of [['bd zerktoni', /Zerktouni/], ['شارع الزرقطوني', /Zerktouni/], ['anfa zerktouni', /Anfa × .*Zerktouni/], ['23 rue tata', /Rue de Tata/], ['33.5842, -7.6325', /This point/], ['https://www.google.com/maps/place/X/@33.59,-7.62,17z/data=!3m1!3d33.6012!4d-7.6194', /This point/], ['https://maps.app.goo.gl/abc', /Short links/], ['xqxqxq', /Nothing found/]]) { const g = await first(s); if (!want.test(g)) all[s] = g; } ok('addresses, corners and map links are found', !Object.keys(all).length, JSON.stringify(all));
     await p.fill('#q', 'anfa zerktouni'); await p.press('#q', 'Enter'); await p.click('[data-do=here]'); const a = await p.evaluate(() => { const b = ride.G.bike, s = ride.G.city.nearestStreet(b.x, b.z, e => e.kind <= 5); return { open: ride.state().open, s: s.d, clear: ride.G.city.clearance(b.x, b.z, 2) }; }); ok('one jump and the bike is on the street there', !a.open && a.s < 6 && a.clear > .5, JSON.stringify(a));
     await p.click('#bMap'); { const r = await p.locator('#big').boundingBox(); await p.mouse.click(r.x + r.width * .6, r.y + r.height * .7); } ok('a tap on the map picks that point', await p.evaluate(() => !!document.querySelector('[data-do=ride]') && ride.G.maps.pin.kind === 'point')); await p.click('[data-do=ride]'); const r = await p.evaluate(() => { const s = ride.state(); return [!!s.route, s.target && Math.round(s.route.length)]; }); ok('and the way there is drawn', r[0], r[1] + ' m'); const u = await p.evaluate(() => ride.act.link({ x: 500, z: 200 })); ok('a link to a point can be shared', /#@33\.59\d+,-7\.61\d+$/.test(u), u.slice(-20)); },
-  async extras() { const p = await fast(); await p.click('[data-mode=tour]'); const t = await p.evaluate(() => { for (let i = 0; i < 900; i++) ride.step(1 / 30, i * 33); return { ...ride.state(), route: 0, target: ride.state().target?.id, v: ride.G.bike.v, job: document.getElementById('job').innerText }; }); ok('the tour rides by itself', t.mode === 'tour' && t.auto && (t.v > 1 || t.reached > 0), JSON.stringify(t)); await p.click('#job button'); await p.evaluate(() => ride.act.photo()); ok('a photo is taken', await p.evaluate(() => document.querySelector('#veil img').src.length) > 20000); await p.click('#veil .x'); await p.evaluate(() => ride.act.jump('park')); const a = await p.evaluate(() => [ride.G.bike.x, ride.G.bike.z]); await p.evaluate(() => ride.act.menu()); await p.reload(); await p.waitForFunction(() => window.ride, null, { timeout: 90000, polling: 200 }); await p.click('[data-mode=ride]'); const b = await p.evaluate(() => [ride.G.bike.x, ride.G.bike.z]); ok('the ride resumes where it stopped', Math.hypot(a[0] - b[0], a[1] - b[1]) < 3, a + ' / ' + b); },
+  async extras() { const p = await fast(); await p.click('[data-mode=tour]'); const t = await p.evaluate(() => { for (let i = 0; i < 900; i++) ride.step(1 / 30, i * 33); return { ...ride.state(), route: 0, target: ride.state().target?.id, v: ride.G.bike.v, job: document.getElementById('job').innerText }; }); ok('the tour rides by itself', t.mode === 'tour' && t.auto && (t.v > 1 || t.reached > 0), JSON.stringify(t)); await p.click('#job button'); await p.evaluate(() => ride.act.photo()); ok('a photo is taken', await p.evaluate(() => document.querySelector('#veil img').src.length) > 20000); await p.click('#veil .x'); await p.evaluate(() => ride.act.jump('park')); const a = await p.evaluate(() => [ride.G.bike.x, ride.G.bike.z]); await p.evaluate(() => ride.act.menu()); await p.reload(); await p.waitForFunction(() => window.ride, null, { timeout: +(process.env.BOOT_MS || 240000), polling: 200 }); await p.click('[data-mode=ride]'); const b = await p.evaluate(() => [ride.G.bike.x, ride.G.bike.z]); ok('the ride resumes where it stopped', Math.hypot(a[0] - b[0], a[1] - b[1]) < 3, a + ' / ' + b); },
   async loop() { const p = await page({ viewport: { width: 480, height: 300 } }, true); await p.click('[data-mode=ride]'); await p.keyboard.down('ArrowUp'); await p.waitForFunction(() => ride.G.bike.dist > 6, null, { timeout: 40000, polling: 300 }).catch(() => {}); ok('it runs in a normal page', await p.evaluate(() => ride.G.bike.dist) > 6, await p.evaluate(() => 'dist ' + ride.G.bike.dist.toFixed(1))); },
   async phone() { const p = await page({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, locale: 'fr-FR' }); await shot(p, 'phone-title'); ok('French is picked up', /Rouler/.test(await p.innerText('#modes'))); ok('nothing is cut off', await p.evaluate(() => [...document.querySelectorAll('#title>*')].every(e => { const r = e.getBoundingClientRect(); return !r.width || r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; }))); await p.click('[data-mode=ride]');
     const seen = await p.evaluate(() => [...document.querySelectorAll('[data-p]')].map(e => { const r = e.getBoundingClientRect(); return [e.dataset.p, r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && r.width >= 44 && r.height >= 44]; })); ok('six buttons to ride with', seen.length === 6 && seen.every(q => q[1]), JSON.stringify(seen));
@@ -69,9 +194,80 @@ const jobs = {
     const go = await mid('go'), right = await mid('right'), left = await mid('left'), brake = await mid('brake'); await touch('touchStart', go); const a = await run(60); ok('the pedal button rides', a[0] > 2.5, a[0].toFixed(1)); await touch('touchStart', go, right); const c = await run(20); ok('the right arrow turns right', c[2] > .05, c[2].toFixed(2)); await touch('touchMove', go, left); const d = await run(20); ok('sliding to the left arrow turns left', d[2] < -.05, d[2].toFixed(2)); await p.waitForTimeout(250); await touch('touchMove', brake, left); await p.waitForTimeout(250); const e = await run(45); ok('sliding to the brake stops', e[0] < .5, e[0].toFixed(1)); await touch('touchEnd');
     await touch('touchStart', { x: 200, y: 330 }); await touch('touchMove', { x: 330, y: 300 }); const f = await run(3); ok('a finger on the picture leaves the camera alone', Math.abs(f[3]) < .01, f[3].toFixed(2)); await touch('touchEnd'); await shot(p, 'phone-ride');
     await p.evaluate(() => ride.act.menu()); await touch('touchStart', { x: 200, y: 370 }); for (let i = 0; i < 10; i++) { await touch('touchMove', { x: 200, y: 370 - i * 12 }, { x: 200, y: 430 + i * 12 }); await p.waitForTimeout(25); } await touch('touchEnd'); await p.waitForTimeout(400); const g = await p.evaluate(() => visualViewport.scale); ok('two fingers do not zoom the page', g < 1.01, g.toFixed(2));
+    await p.evaluate(() => ride.act.startRun());
+    await shot(p, 'phone-market-run');
+    ok('race clock clears the speed and menu', await p.evaluate(() => {
+      const r = document.querySelector('#race').getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && ['#speed','#mini','#tools'].every(id => {
+        const b = document.querySelector(id).getBoundingClientRect();
+        return r.top >= b.bottom || r.left >= b.right || r.right <= b.left;
+      });
+    }));
     { // a phone that failed three times is told so, instead of going round in circles
       await p.evaluate(() => { addEventListener('pagehide', () => localStorage.setItem('casa.start', JSON.stringify({ n: 3, at: '97%', t: Date.now() }))); location.reload(); }); await p.waitForSelector('#loadText button', { timeout: 20000 }); ok('three failed starts end the loop', await p.evaluate(() => !window.ride && document.getElementById('loadText').textContent.includes('97%'))); } } };
 const views = { hall: [-1150, -1330, -.25, 16], tower: [-1150, -1375, -.7, 10], mosque: [-1082, -1212, -.43, 17.4], globe: [168, 45, 0, 12], square: [95, 352, 3.1, 10], market: [742, -32, 2.95, 9.5], boulevard: [420, -40, 1.8, 16], medina: [100, -700, 2.6, 13], night: [560, -20, 1.8, 22], coeur: [-372, 340, 3.55, 9.5], twins: [-1000, 760, 3.9, 18.6], port: [600, -400, .7, 15], third: [420, -40, 1.8, 16] };
 const view = async names => { const p = await page(); await p.click('[data-mode=ride]'); for (const n of names) { const [x, z, yaw, h] = views[n]; await p.evaluate(([x, z, yaw, h, third, street]) => { ride.act.set('cam', third ? 'third' : 'first'); ride.set.flow = false; ride.act.hour(h); const b = ride.G.bike; Object.assign(b, { x, z, yaw, v: 0, steer: 0 }); const s = ride.G.city.nearestStreet(x, z, e => e.kind <= 5 && e.w > 3); if ((street || ride.G.city.clearance(x, z, 1.5) < 1.5) && s) { b.x = s.x; b.z = s.z; if (street) { const q = s.edge.path.at(s.s), k = q.dx * Math.sin(yaw) - q.dz * Math.cos(yaw) < 0 ? -1 : 1; b.yaw = Math.atan2(q.dx * k, -q.dz * k); b.x -= q.dz * k * s.edge.w * .28; b.z += q.dx * k * s.edge.w * .28; } } for (let i = 0; i < 50; i++) ride.step(1 / 30, i * 33); }, [x, z, yaw, h, n === 'third', ['boulevard', 'medina', 'night', 'third', 'twins'].includes(n)]); await p.evaluate(() => { document.getElementById('toast').style.display = 'none'; }); await shot(p, 'v-' + n); if (process.env.COUNT) console.log(n, await p.evaluate(() => { const l = {}; ride.G.scene.traverseVisible(o => { if (!o.isMesh || !o.geometry.attributes.position) return; const t = (o.geometry.index?.count || o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1), k = (o.parent?.parent ? 'group' : 'top') + '/' + (o.isInstancedMesh ? 'inst' : 'mesh') + (o.castShadow ? '+shadow' : ''); l[k] = (l[k] || 0) + t | 0; }); return JSON.stringify([ride.info().calls, ride.info().triangles, l]); })); } };
+// Follow the ribbon through both gates using only virtual gamepad inputs.
+// Live traffic can block the way. Report position and progress on a failed attempt.
+if (only.includes('course')) jobs.course = async () => {
+    const p = await fast();
+    const drive = await p.evaluate(() => {
+      const { state, act, G, step } = ride, b = G.bike;
+      act.start('ride');
+      act.startRun();
+      const pad = { connected: true, axes: [0], buttons: Array.from({length: 10}, () => ({ value: 0 })) };
+      Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad] });
+      const log = [];
+      let stage = 0, blocked = 0;
+      for(let t = 0; t < 8000 && state().run; t++) {
+        const { run, route } = state(), q = route.project(b.x, b.z);
+        if(stage !== run.stage) {
+          stage=run.stage;
+          log.push({ stage, metres: Math.round(route.length) });
+        }
+        const ahead = route.at(q.s+2.6+b.v*.55);
+        const turn = Math.atan2(ahead.x - b.x, b.z - ahead.z)-b.yaw;
+        const angle = Math.atan2(Math.sin(turn),Math.cos(turn));
+        pad.axes[0]=Math.max(-1,Math.min(1,angle*2.7));
+        const speed = 6.4 - Math.min(4.5, Math.abs(angle)*6);
+        pad.buttons[7].value = b.v < speed ? 1 : 0;
+        pad.buttons[6].value = b.v > speed+.7 ? .75 : 0;
+        step(1/25,t*40);
+        if (b.v < .3) blocked++; else blocked = 0;
+        if(blocked>100)break;
+      }
+      delete navigator.getGamepads;
+      return {log, finished:!state().run, last:[b.x,b.z],dist:b.dist};
+    });
+    ok('ride the full course with steering and pedals', drive.finished && drive.log.length === 2, JSON.stringify(drive));
+    await p.close();
+};
+
+// Explicit opt-in. The normal browser test harness uses software rendering.
+if (only.includes('benchmark')) jobs.benchmark = async () => {
+  const p = await page({ viewport: { width: 896, height: 512 } }, true);
+  await p.click('[data-mode=ride]');
+  const seconds = Number(process.env.SCENE_SECONDS || 30);
+  console.log('GPU', await p.evaluate(() => {
+    const gl = ride.G.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+    return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  }));
+  for (const name of ['market', 'boulevard', 'night']) {
+    const from = await p.evaluate(([x, z, yaw, hour]) => {
+      ride.act.jump('market');
+      ride.act.hour(hour);
+      ride.set.flow = false;
+      Object.assign(ride.G.bike, { x, z, yaw });
+      ride.aim('globe');
+      ride.resetPerf();
+      return ride.G.bike.dist;
+    }, views[name]);
+    await p.waitForTimeout(seconds * 1000);
+    await p.waitForFunction(() => ride.perf().frames >= 3, null, { polling: 500, timeout: 150000 });
+    const r = await p.evaluate(() => ({ ...ride.perf(), ...ride.info(), distance: ride.G.bike.dist }));
+    ok(name + ' live frame sample', r.frames > 0 && r.p95 > 0 && r.distance > from, JSON.stringify(r));
+  }
+  await p.close();
+};
 const names = only.length ? only : [...Object.keys(jobs), ...(out ? Object.keys(views) : [])], queue = names.filter(n => jobs[n]).map(n => jobs[n]), vs = names.filter(n => views[n]); if (vs.length) for (let k = 0; k < 2; k++) { const l = vs.filter((_, i) => i % 2 === k); if (l.length) queue.push(() => view(l)); }
 await Promise.all([0, 1, 2].map(async () => { while (queue.length) await queue.shift()().catch(e => ok('finished', false, e.message.slice(0, 300))); })); await browser.close(); srv.close(); process.exit(bad ? 1 : 0);

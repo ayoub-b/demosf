@@ -38,18 +38,31 @@ export class Soundscape {
   }
 
   load() {
-    return this.ready ??= Promise.all([...Object.keys(fades), 'horns', 'voices', 'brass', 'birds', 'gulls'].map(async name => {
+    if (this.ready) return this.ready;
+    this.pcmBytes = 0;
+    const queue = ['chain', 'tread', 'hub', 'avenue', 'motor', 'voices', 'scooter', 'horns',
+      'bus', 'rail', 'terrace', 'surf', 'brass', 'birds', 'gulls'];
+    // Keep stereo ambience at its native rate. Speech doesn't need a 48/96 kHz device buffer.
+    const decoder = rate => {
+      try { return new OfflineAudioContext(1, 1, rate); } catch { return this.c; }
+    };
+    const street = decoder(32000), speech = decoder(24000);
+    const loadOne = async name => {
       try {
         const response = await fetch(new URL('../assets/audio/' + name + '.mp3', import.meta.url));
         if (!response.ok) throw Error(response.status);
-        const buffer = await this.c.decodeAudioData(await response.arrayBuffer());
+        const bytes = await response.arrayBuffer();
+        const buffer = await (name === 'voices' ? speech : street).decodeAudioData(bytes);
+        this.pcmBytes += buffer.numberOfChannels * buffer.length * 4;
         if (fades[name]) this.ends[name] = splice(buffer, fades[name]);
         this.buffers[name] = buffer;
         if (fades[name] && !['bus', 'motor', 'scooter'].includes(name)) this.beds[name] = this.loop(name);
       } catch (error) {
         console.warn('Street audio unavailable:', name, error);
       }
-    }));
+    };
+    const worker = async () => { while (queue.length) await loadOne(queue.shift()); };
+    return this.ready = Promise.all([worker(), worker()]);
   }
 
   loop(name) {

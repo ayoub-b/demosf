@@ -1,3 +1,4 @@
+import { clock } from './run.js';
 // Screens and signs. It draws what it is told and calls back; it knows nothing about the city.
 import { W, F, LANGS, PLACES } from './words.js';
 import { STATIONS } from './radio.js';
@@ -24,10 +25,32 @@ export class UI {
   fail(m, again, go = () => location.reload()) { const l = $('loadText'); l.textContent = m + ' '; const b = document.createElement('button'); b.className = 'link'; b.textContent = again; b.onclick = go; l.append(b); b.focus(); }
   title(on) { $('title').hidden = !on; $('langs').hidden = !on; if (on) $('hud')?.remove(); else this.hud(); }
   hud() {
-    if ($('hud')) return; const t = this.t; el(`<div id="hud"><div id="where"><canvas id="mini" role="button" aria-label="${t.map}"></canvas><div id="speed" dir="ltr"><span>0</span><small>km/h</small><i id="breath"><b></b></i></div><div id="street" class="plaque" style="opacity:0"><b lang="ar" dir="rtl"></b><span lang="fr" dir="ltr"></span></div></div><div id="tools">${this.touch ? `<button class="tool eye" id="bEye" aria-label="${t.camera}">${ICON('<path d="M4 9h4l2-3h6l2 3h4v11H4z"/><circle cx="13" cy="14" r="4"/>')}</button>` : ''}<button class="tool with" id="bMap">${G('find')}<span>${this.f.goto}</span></button><button class="tool" id="bMenu">${t.menu}</button></div><div id="job" hidden></div><div id="says"></div><div id="air"></div><div id="toast" class="plaque" role="status"></div><div id="note" role="status"></div><button id="stop" hidden></button>${this.touch ? this.pads() : ''}</div>`);
+    if ($('hud')) return; const t = this.t; el(`<div id="hud"><div id="where"><canvas id="mini" role="button" aria-label="${t.map}"></canvas><div id="speed" dir="ltr"><span>0</span><small>km/h</small><i id="breath"><b></b></i></div><div id="street" class="plaque" style="opacity:0"><b lang="ar" dir="rtl"></b><span lang="fr" dir="ltr"></span></div></div><div id="tools">${this.touch ? `<button class="tool eye" id="bEye" aria-label="${t.camera}">${ICON('<path d="M4 9h4l2-3h6l2 3h4v11H4z"/><circle cx="13" cy="14" r="4"/>')}</button>` : ''}<button class="tool with" id="bMap">${G('find')}<span>${this.f.goto}</span></button><button class="tool" id="bMenu">${t.menu}</button></div><div id="race" hidden><b dir="ltr"></b><span></span><small dir="ltr"></small></div><div id="job" hidden></div><div id="says"></div><div id="air"></div><div id="toast" class="plaque" role="status"></div><div id="note" role="status"></div><button id="stop" hidden></button>${this.touch ? this.pads() : ''}</div>`);
     $('mini').onclick = () => this.act.map(); $('bMap').onclick = () => this.act.find(true); $('bMenu').onclick = () => this.act.menu(); $('stop').onclick = () => { this.act.stop(); $('view').focus(); }; this.lastPrompt = null; if (this.touch) this.grip(); this.lastName = undefined; this.jobKey = null;
   }
-  tick(kmh, name) { if (!$('hud')) return; $('speed').firstChild.textContent = Math.round(kmh); const k = name ? name.join('|') : ''; if (k !== this.lastName) { this.lastName = k; const s = $('street'); s.style.opacity = k ? 1 : 0; if (k) { s.children[0].textContent = name[1]; s.children[1].textContent = name[0]; s.children[0].hidden = !name[1]; s.children[1].hidden = !name[0]; } } }
+  tick(kmh, name) { if (!$('hud')) return; $('hud').classList.toggle('moving', kmh > 12); $('speed').firstChild.textContent = Math.round(kmh); const k = name ? name.join('|') : ''; if (k !== this.lastName) { this.lastName = k; const s = $('street'); s.style.opacity = k ? 1 : 0; if (k) { s.children[0].textContent = name[1]; s.children[1].textContent = name[0]; s.children[0].hidden = !name[1]; s.children[1].hidden = !name[0]; } } }
+  ring() {
+    // A visible cue even when the speaker is muted or vibration is unavailable.
+    const bell = document.querySelector('.p-bell');
+    bell?.animate?.([
+      { outline: '2px solid rgba(255,255,255,.95)', outlineOffset: '1px' },
+      { outline: '2px solid rgba(255,255,255,0)', outlineOffset: '15px' }
+    ], { duration: 410, easing: 'ease-out' });
+  }
+  race(run, name, metres) {
+    const box = $('race');
+    if (!box) return;
+    box.hidden = !run;
+    $('hud').classList.toggle('racing', !!run);
+    if (!run) return;
+    const [time, goal, delta] = box.children;
+    time.textContent = clock(run.time);
+    goal.textContent = (run.stage === 2 ? '⚑ ' : '1/2 · ') + name + ' · ' + Math.round(metres || 0) + ' m';
+    const diff = run.split - run.best.split;
+    const comparison = run.split && run.best.split ? (diff > 0 ? '+' : '−') + (Math.abs(diff) / 1000).toFixed(1) + ' s' : run.split ? '✓ ' + clock(run.split) : '';
+    delta.textContent = run.elapsed < run.nextHit ? '+3 s' : comparison || (run.best.time ? '★ ' + clock(run.best.time) : '');
+    delta.classList.toggle('late', run.elapsed < run.nextHit || diff > 0);
+  }
   job(j) { const b = $('job'); if (!b) return; if (!j) { b.hidden = true; this.jobKey = null; return; } const k = j.head + j.sub + j.link; if (k !== this.jobKey) { this.jobKey = k; b.hidden = false; b.innerHTML = `<div class="row"><div id="clock" hidden></div><div style="flex:1"><h2>${esc(j.head)}</h2><p>${esc(j.sub)}</p></div></div><button>${esc(j.link)}</button>`; b.querySelector('button').onclick = j.off; } const c = $('clock'); c.hidden = j.time === undefined; if (j.time !== undefined) { const s = Math.max(0, Math.ceil(j.time)); c.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); c.className = s < 15 ? 'hot' : ''; } }
   toast(h, p = '', ms = 4000) { const b = $('toast'); if (!b) return; b.innerHTML = `<h2>${esc(h)}</h2>${p ? `<p>${esc(p)}</p>` : ''}`; b.className = 'plaque on' + (p ? '' : ' small'); clearTimeout(this.tt); this.tt = setTimeout(() => b.classList.remove('on'), ms); }
   /** The name of a place, large for a moment; then it moves to the corner with its story, out of the way of the street. */
@@ -41,10 +64,24 @@ export class UI {
   pads() { const b = (k, svg, w) => `<button data-p="${k}" class="p-${k}" aria-label="${w}">${ICON(svg)}${k === 'go' || k === 'brake' ? `<small>${w}</small>` : ''}</button>`, w = this.t.pads; return `<div id="steer" dir="ltr">${b('left', '<path d="M17 4 7 13l10 9"/>', w[0])}${b('right', '<path d="m9 4 10 9-10 9"/>', w[1])}</div><div id="drive" dir="ltr">${b('bell', '<path d="M6 19c2-2 1-9 3-11s6-2 8 0 1 9 3 11zM11 22h4"/>', this.t.bell)}${b('fast', '<path d="m5 14 8-8 8 8M5 21l8-8 8 8"/>', w[4])}${b('brake', '<path d="M8 6v14M18 6v14"/>', w[3])}${b('go', '<path d="M13 21V6M6 12l7-7 7 7"/>', w[2])}</div>`; }
   /** Thumbs may slide from one button to the next without letting go; the farther out on an arrow, the sharper the turn. */
   grip() {
-    const H = this.held = { turn: 0 }, on = new Map(), tell = () => { const l = [...on.values()]; for (const k of ['go', 'fast', 'brake']) H[k] = l.some(q => q.k === k); H.turn = l.find(q => q.turn)?.turn || 0; for (const b of $('hud').querySelectorAll('[data-p]')) b.classList.toggle('on', l.some(q => q.k === b.dataset.p)); };
+    const H = this.held = { turn: 0 }, on = new Map(), tell = () => { const l = [...on.values()]; for (const k of ['go', 'fast']) H[k] = l.some(q => q.k === k);
+      H.brake = l.reduce((max, q) => Math.max(max, q.brake || 0), 0);
+      $('drive').style.setProperty('--pressure', H.brake);
+       const thumb = l.find(q => q.steer); H.steering = !!thumb; H.turn = thumb?.turn || 0; for (const b of $('hud').querySelectorAll('[data-p]')) b.classList.toggle('on', l.some(q => q.k === b.dataset.p)); };
+    this.release = () => { if (on.size) { on.clear(); tell(); } };
     for (const id of ['steer', 'drive']) {
-      const box = $(id), find = e => { let best = null, D = 1e9; for (const b of box.children) { const r = b.getBoundingClientRect(), d = Math.hypot(e.clientX - r.x - r.width / 2, e.clientY - r.y - r.height / 2) - r.width / 2; if (d < D) { D = d; best = b; } } const q = { k: D < 46 || id === 'steer' ? best.dataset.p : '', turn: 0 }; if (id === 'steer') { const r = box.getBoundingClientRect(), a = (e.clientX - r.x - r.width / 2) / (r.width * .36); q.turn = Math.sign(a || 1) * Math.max(.42, Math.min(1, Math.abs(a))); q.k = a < 0 ? 'left' : 'right'; } return q; };
-      box.addEventListener('pointerdown', e => { e.preventDefault(); box.setPointerCapture(e.pointerId); const q = find(e); on.set(e.pointerId, q); if (q.k === 'bell') this.act.bell(); tell(); }); box.addEventListener('pointermove', e => { if (!on.has(e.pointerId)) return; const was = on.get(e.pointerId).k, q = find(e); on.set(e.pointerId, q); if (q.k === 'bell' && was !== 'bell') this.act.bell(); tell(); });
+      const box = $(id), find = e => { let best = null, D = 1e9; for (const b of box.children) { const r = b.getBoundingClientRect(), d = Math.hypot(e.clientX - r.x - r.width / 2, e.clientY - r.y - r.height / 2) - r.width / 2; if (d < D) { D = d; best = b; } } const q = { k: D < 46 || id === 'steer' ? best.dataset.p : '', turn: 0 }; if (id === 'steer') { const left = box.firstElementChild.getBoundingClientRect(), right = box.lastElementChild.getBoundingClientRect();
+          const center = (left.right + right.left) / 2, delta = e.clientX - center;
+          const amount = Math.max(0, Math.min(1, (Math.abs(delta) - 6) / (left.width * .78)));
+          q.steer = true;
+          q.turn = Math.sign(delta) * amount * (.58 + .42 * amount);
+          q.k = amount ? delta < 0 ? 'left' : 'right' : ''; }
+          if (q.k === 'brake') {
+            const r = best.getBoundingClientRect();
+            q.brake = Math.max(.22, Math.min(1, .22 + 1.65 * (e.clientY - r.top) / r.height));
+          }
+          return q; };
+      box.addEventListener('pointerdown', e => { e.preventDefault(); box.setPointerCapture(e.pointerId); const q = find(e); on.set(e.pointerId, q); if (q.k === 'bell') this.act.bell(); else if (q.k) this.act.feedback.pulse('touch'); tell(); }); box.addEventListener('pointermove', e => { if (!on.has(e.pointerId)) return; const was = on.get(e.pointerId).k, q = find(e); on.set(e.pointerId, q); if (q.k === 'bell' && was !== 'bell') this.act.bell(); else if (q.k && was !== q.k) this.act.feedback.pulse('touch'); tell(); });
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) box.addEventListener(t, e => { if (on.delete(e.pointerId)) tell(); }); box.addEventListener('contextmenu', e => e.preventDefault()); box.addEventListener('keydown', e => { const k = e.target.dataset?.p; if (k === 'bell' && e.key === 'Enter') this.act.bell(); });
     }
     $('bEye').onclick = () => this.act.set('cam', this.set.cam === 'first' ? 'third' : 'first');
@@ -67,16 +104,17 @@ export class UI {
     box.onclick = e => { const b = e.target.closest('button'); if (b && wear(b.dataset.k, b.dataset.id)) draw(b.dataset.id); }; v.querySelector('.x').focus();
   }
   close() { const v = $('veil'); if (!v) return false; v.remove(); this.last?.isConnected ? this.last.focus() : $('view').focus(); return true; }
-  veil(html, id = '') { this.close(); this.last = document.activeElement; const v = el(`<div class="veil" id="veil" role="dialog" aria-modal="true">${html}</div>`); if (id) v.firstElementChild.id = id; v.onkeydown = e => { if (e.key !== 'Tab') return; const f = [...v.querySelectorAll('button,input,summary')].filter(q => q.offsetParent), a = f[0], z = f.at(-1); if (e.shiftKey && document.activeElement === a) { z.focus(); e.preventDefault(); } else if (!e.shiftKey && document.activeElement === z) { a.focus(); e.preventDefault(); } }; v.onclick = e => { if (e.target === v || e.target.closest('.x')) this.act.close(); }; v.addEventListener('click', e => { if (e.target.closest('button')) this.act.click(); }); return v; }
+  veil(html, id = '') { this.act.release(); this.close(); this.last = document.activeElement; const v = el(`<div class="veil" id="veil" role="dialog" aria-modal="true">${html}</div>`); if (id) v.firstElementChild.id = id; v.onkeydown = e => { if (e.key !== 'Tab') return; const f = [...v.querySelectorAll('button,input,summary')].filter(q => q.offsetParent), a = f[0], z = f.at(-1); if (e.shiftKey && document.activeElement === a) { z.focus(); e.preventDefault(); } else if (!e.shiftKey && document.activeElement === z) { a.focus(); e.preventDefault(); } }; v.onclick = e => { if (e.target === v || e.target.closest('.x')) this.act.close(); }; v.addEventListener('click', e => { if (e.target.closest('button')) this.act.click(); }); return v; }
   menu(hour, st) {
     const t = this.t, f = this.f, s = this.set, seg = (k, o) => `<div class="seg" data-k="${k}">${o.map(([v, n]) => `<button data-v="${v}" aria-pressed="${String(s[k]) === String(v)}">${n}</button>`).join('')}</div>`, sw = (k, n) => `<label class="sw"><span>${n}</span><input type="checkbox" role="switch" data-sw="${k}" ${s[k] ? 'checked' : ''}><i></i></label>`, hh = h => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor(h % 1 * 60)).padStart(2, '0')}`, tile = (a, g, n, p = '') => `<button class="tile" data-a="${a}">${G(g)}<b>${n}</b>${p ? `<small dir="ltr">${p}</small>` : ''}</button>`, more = this.more;
     const v = this.veil(`<div class="sheet menu"><header><h2>${t.paused}</h2><div class="seg small" role="group" aria-label="${t.lang}">${this.langs()}</div><button class="x round" aria-label="${t.close}">${G('x')}</button></header>
       <button class="go big" data-a="close">${t.resume}</button>
+      <div class="row"><button class="ask" data-a="${st.racing ? 'startRun' : 'brief'}">${G('tour')}<b>${st.racing ? t.retryRun : t.run}</b></button>${st.racing ? `<button class="alt" data-a="quitRun">${t.quitRun}</button>` : ''}</div>
       <button class="ask" data-a="search">${G('find')}<span><b>${f.goto}</b>${f.ask}</span></button>
       <div class="tiles">${tile('map', 'point', t.map, `${st.reached}/${PLACES.length} ★`)}${tile('garage', 'bike', t.garage, `${st.cats}/30`)}${tile('photo', 'photo', t.photo)}${tile('tour', 'tour', t.tour)}${tile('street', 'road', f.stuck)}${tile('home', 'home', t.home)}</div>
       <section><h3>${f.time}<output dir="ltr">${hh(hour)}</output></h3><div class="four">${TIMES.map(([g, h], i) => `<button data-h="${h}" aria-pressed="${Math.abs(h - hour) < .6}">${G(g)}<span>${f.when[i]}</span></button>`).join('')}</div><input id="hour" type="range" min="0" max="23.75" step=".25" value="${hour}" aria-label="${t.hour}">${sw('flow', t.flow)}</section>
-      <section><h3>${f.soundS}</h3>${sw('sound', t.sound)}${seg('radio', STATIONS.map((q, i) => [i, q ? (s.lang === 'ar' ? q.ar : q.fr) : t.silent]))}</section>
-      <details ${more ? 'open' : ''}><summary>${G('gear')}<b>${f.settings}</b></summary><div class="set"><span>${t.camera}</span>${seg('cam', [['third', t.third], ['first', t.first]])}</div><div class="set"><span>${t.quality}</span>${seg('quality', [['auto', t.auto], ['low', t.low], ['high', t.high]])}</div>${this.touch ? sw('look', t.look) : ''}<div class="set"><span>${t.controls}</span><p>${this.touch ? t.keysT : t.keys + '. ' + t.cam}</p></div><p class="fine">${t.credits}</p></details></div>`);
+      <section><h3>${f.soundS}</h3>${sw('sound', t.sound)}${this.act.feedback.available ? `<h3>${t.vibration[0]}</h3>${seg('haptics', ['off','light','full'].map((k,i) => [k,t.vibration[i+1]]))}` : ''}${seg('radio', STATIONS.map((q, i) => [i, q ? (s.lang === 'ar' ? q.ar : q.fr) : t.silent]))}</section>
+      <details ${more ? 'open' : ''}><summary>${G('gear')}<b>${f.settings}</b></summary><div class="set"><span>${t.camera}</span>${seg('cam', [['third', t.third], ['first', t.first]])}</div><div class="set"><span>${t.quality}</span>${seg('quality', [['auto', t.auto], ['low', t.low], ['high', t.high]])}</div>${this.touch ? sw('look', t.look) : ''}<div class="set"><span>${t.controls}</span><p>${this.touch ? t.keysT : t.keys + '. ' + t.cam}</p></div>${st.metrics?.frames ? `<div class="set"><span>${t.performance}</span><p dir="ltr">${st.metrics.fps.toFixed(1)} fps · P95 ${st.metrics.p95} ms · P99 ${st.metrics.p99} ms</p></div>` : ''}<p class="fine">${t.credits}</p></details></div>`);
     const hr = v.querySelector('#hour'), tell = h => { v.querySelector('output').textContent = hh(h); hr.value = h; for (const b of v.querySelectorAll('[data-h]')) b.setAttribute('aria-pressed', Math.abs(b.dataset.h - h) < .6); this.act.hour(h); }; hr.oninput = () => tell(+hr.value); for (const c of v.querySelectorAll('[data-sw]')) c.onchange = () => this.act.set(c.dataset.sw, c.checked); v.querySelector('details').ontoggle = e => { this.more = e.target.open; };
     v.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.a === 'search') this.act.find(true); else if (b.dataset.a) this.act[b.dataset.a](); else if (b.dataset.h) tell(+b.dataset.h); else if (b.dataset.l) { this.act.lang(b.dataset.l); this.act.menu(); } else if (b.dataset.v) { const k = b.parentNode.dataset.k, w = b.dataset.v; this.act.set(k, k === 'radio' ? +w : w); for (const q of b.parentNode.children) q.setAttribute('aria-pressed', q === b); } }); v.querySelector('.go').focus({ preventScroll: true });
   }

@@ -37,6 +37,14 @@ function signs() {
 const FRAG = `
 varying vec2 vF;flat varying vec4 vI;varying vec3 vP,vWn;uniform float uNight,uDay,uOpen,uLate;uniform vec3 uSun;uniform sampler2D tPeel,tPlaster,tPn,tShop,tSign;
 float hh(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+// Each run of eight adjacent bays gets eight different trades, in a facade-specific order.
+float trade(float bay,float seed){
+  float offset=floor(fract(seed*61.7)*8.), stride=1.+2.*floor(fract(seed*29.31)*4.);
+  return mod(offset+bay*stride,8.);
+}
+vec3 interior(float seed){
+  return mix(vec3(1.12,.96,.79),vec3(.86,1.,1.09),fract(seed*17.81));
+}
 float hn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+1.),f.x),f.y);}
 float bx(float x,float a,float b,float w){return smoothstep(a-w,a+w,x)-smoothstep(b-w,b+w,x);}
 vec3 paintOf(float s){return s<.2?vec3(.05,.14,.30):s<.4?vec3(.05,.20,.14):s<.6?vec3(.22,.12,.06):s<.8?vec3(.30,.36,.36):vec3(.27,.085,.06);}
@@ -135,28 +143,28 @@ void facade(inout vec3 c){
   else if(fl<.5){
     bool shop=(medina?fract(sd*7.)>.5&&L>4.5:(deco||flats)&&fract(sd*7.)>.35&&L>6.),walk=shop&&deco&&H>13.5;
     if(walk){ // a covered walk, three metres deep, with the shops at the back of it
-      vec4 b=vec4(-cw*.5+.36,0.,cw*.5-.36,g-.75);float op=bx(x,b.x,b.z,w)*step(y,b.w-.35*smoothstep(b.z-.5,b.z,abs(x)));float kd=floor(fract(r*5.7)*8.),va=floor(fract(r*37.)*4.);
-      if(op>0.){vec3 V3=rd;float tb=3.1/V3.z;vec2 e=vec2(x,y)+V3.xy*tb;float ty=V3.y>0.?(b.w-y)/max(V3.y,1e-4):-y/min(V3.y,-1e-4);vec3 o;float dz;
+      vec4 b=vec4(-cw*.5+.36,0.,cw*.5-.36,g-.75);float op=bx(x,b.x,b.z,w)*step(y,b.w-.35*smoothstep(b.z-.5,b.z,abs(x)));float kd=trade(co,sd),va=floor(fract(r*37.)*4.);
+      if(op>0.){vec3 V3=rd;float depth=2.7+.85*fract(sd*7.9),tb=depth/V3.z;vec2 e=vec2(x,y)+V3.xy*tb;float ty=V3.y>0.?(b.w-y)/max(V3.y,1e-4):-y/min(V3.y,-1e-4);vec3 o;float dz;
         if(ty<tb){dz=ty*V3.z;vec2 f=vec2(x+V3.x*ty+co*cw,dz);o=V3.y>0.?vec3(.66,.64,.60)*(1.-.4*bx(abs(f.x-co*cw),cw*.5-.2,cw,.02)):mix(vec3(.46,.43,.38),vec3(.24,.17,.14),mod(floor(f.x/.4)+floor(f.y/.4),2.)*(1.-smoothstep(.05,.3,fu)));}
-        else{dz=3.1;float k=floor(e.x/cw+.5),ex=e.x-k*cw,r2=hh(vec2(co+k+sd*311.,sd*77.));kd=floor(fract(r2*5.7)*8.);va=floor(fract(r2*37.)*4.);vec4 cell=vec4(mod(kd,4.)*.25,kd<4.?.5:0.,.25,.5);float in1=bx(ex,-cw*.5+.22,cw*.5-.22,w);
-          if(e.y<2.6){bool sh=r2>uOpen+.06;o=sh?vec3(.40,.41,.41)*(1.-.35*step(.75,fract(e.y*11.))):pic(tShop,vec2(ex/cw+.5,e.y/2.6),cell,vec2(1./cw,1./2.6))*1.05;float fr=max(1.-in1,max(bx(abs(ex),-1.,.03,w),bx(e.y,2.5,2.6,wv)));o=mix(o,vec3(.10,.10,.10),fr);em=o*(1.-fr)*shopLight(r2)*(sh?0.:.16+uNight*1.65);}
+        else{dz=depth;float k=floor(e.x/cw+.5),ex=e.x-k*cw,r2=hh(vec2(co+k+sd*311.,sd*77.));kd=trade(co+k,sd);va=floor(fract(r2*37.)*4.);vec4 cell=vec4(mod(kd,4.)*.25,kd<4.?.5:0.,.25,.5);float in1=bx(ex,-cw*.5+.22,cw*.5-.22,w);
+          if(e.y<2.6){bool sh=r2>uOpen+.06;o=sh?vec3(.40,.41,.41)*(1.-.35*step(.75,fract(e.y*11.))):pic(tShop,vec2(ex/cw+.5,e.y/2.6),cell,vec2(1./cw,1./2.6))*interior(r2)*1.05;float fr=max(1.-in1,max(bx(abs(ex),-1.,.03,w),bx(e.y,2.5,2.6,wv)));o=mix(o,vec3(.10,.10,.10),fr);em=o*(1.-fr)*shopLight(r2)*(sh?0.:.16+uNight*1.65);}
           else{o=e.y<3.25?pic(tSign,vec2((cw*.5-.22-ex)/(cw-.44),(e.y-2.62)/.63),vec4(va*.25,1.-(kd+1.)*.125,.25,.125),vec2(1./cw,1.6))*.85:base*.55;if(e.y<3.25)em=o*uNight*(r2>uOpen+.06?.04:.76);}}
         float sun=sunAt(vec2(x,y)+V3.xy*(dz/V3.z),dz,vec4(b.x-1e-3,0.,b.z,b.w));o*=(.34+.66*exp(-dz*.9))*mix(1.,sun,.85);em+=o*vec3(1.,.72,.42)*uNight*.5;q=mix(q,o,op);ro=.7;}
       float post=1.-op;q=mix(q,mix(q,base*.9,.4),post);q*=1.-.35*post*bx(fract(v/.55),0.,.05,wv*2.)*step(v,b.w)*(1.-lod);q=mix(q,vec3(.10,.10,.11),post*step(.62,fract(sd*29.))*step(v,b.w)*.85);
     }else
-    if(shop){vec4 b=vec4(-cw*.5+.26,0.,cw*.5-.26,g-1.25);float op=bx(x,b.x,b.z,w)*step(y,b.w),sg=bx(x,b.x,b.z,w)*bx(y,g-1.12,g-.42,wv);bool shut=r>uOpen;float kd=floor(fract(r*5.7)*8.),va=floor(fract(r*37.)*4.);
+    if(shop){vec4 b=vec4(-cw*.5+.26,0.,cw*.5-.26,g-1.25);float op=bx(x,b.x,b.z,w)*step(y,b.w),sg=bx(x,b.x,b.z,w)*bx(y,g-1.12,g-.42,wv);bool shut=r>uOpen;float kd=trade(co,sd),va=floor(fract(r*37.)*4.);
       if(op>.0){vec3 o;
         if(shut){vec4 h=hole(vec2(x,y),b,.16);float rib=y*11.,k=1.-smoothstep(.15,.6,fv*11.);vec3 sh=mix(paintOf(fract(r*15.3)),vec3(.40,.41,.41),.55)*(.85+.3*hn(vec2(u*.9,v*.9)));sh*=1.-k*.35*smoothstep(.75,1.,fract(rib));sh=mix(sh,sh*vec3(.62,.45,.32),smoothstep(.55,.8,hn(vec2(u*3.,v*.8)+sd*20.))*.8);
           o=h.w<.5?sh*sunAt(h.xy,.16,b):base*.62;if(h.w<.5)facN=vec3(0.,k*.7*cos(rib*6.283),1.);ro=.5;}
-        else{vec4 h=hole(vec2(x,y),b,3.4);vec4 cell=vec4(mod(kd,4.)*.25,kd<4.?.5:0.,.25,.5);float W=b.z-b.x;vec2 sc=vec2(1./W,1./b.w);
+        else{float setback=2.4+1.6*fract(r*19.);vec4 h=hole(vec2(x,y),b,setback);vec4 cell=vec4(mod(kd,4.)*.25,kd<4.?.5:0.,.25,.5);float W=b.z-b.x;vec2 sc=vec2(1./W,1./b.w);
           if(h.w<.5)o=pic(tShop,vec2((h.x-b.x)/W,h.y/b.w),cell,sc);
-          else if(h.w<1.5)o=pic(tShop,vec2(fract(h.z/3.4*1.15+.1),h.y/b.w),cell,sc)*.62;
+          else if(h.w<1.5)o=pic(tShop,vec2(fract(h.z/setback*1.15+.1),h.y/b.w),cell,sc)*.62;
           else if(h.w<2.5){vec2 f=floor(vec2(h.x,h.z)/.33);o=mix(vec3(.42,.38,.32),vec3(.20,.17,.15),mod(f.x+f.y,2.)*(1.-smoothstep(.05,.3,fu)));}
           else o=vec3(.62,.60,.55);
           float day=exp(-h.z*.62)*(.35+.65*smoothstep(b.w,0.,h.y)),lamp=.16+.30*exp(-abs(h.z-1.7)*.7);
           // a counter with goods, half across the opening
           vec4 cb=vec4(x+rd.x*.55/rd.z,y+rd.y*.55/rd.z,0.,0.);float side=fract(r*91.)>.5?1.:-1.;if(kd!=3.&&h.z>.55&&cb.y<.95&&cb.y>0.&&cb.x*side>-.1*cw&&abs(cb.x)<b.z){vec3 k=cb.y>.62?pic(tShop,vec2(fract(cb.x*.9+r),.18+(cb.y-.62)*.5),kd==0.?vec4(.25,.5,.25,.5):cell,sc):paintOf(fract(r*23.))*.9*(.8+.2*step(.04,fract(cb.x*2.)));o=k;h.z=.55;day=.62;lamp=.2;}
-          o*=day*sunAt(vec2(x,y),min(h.z,.6),b)*1.15+lamp*.55;em=o*shopLight(r)*(.10+uNight*2.25)*(.35+lamp*2.);
+          o*=interior(r)*(day*sunAt(vec2(x,y),min(h.z,.6),b)*1.15+lamp*.55);em=o*shopLight(r)*(.10+uNight*2.25)*(.35+lamp*2.);
           if(kd==2.||kd==5.||kd==3.){float fr=max(bx(abs(abs(x)-b.z*.36),-1.,.03,w),max(bx(abs(x),b.z-.07,b.z,w),bx(y,b.w-.45,b.w-.38,wv)));o=mix(o*.82,vec3(.30,.31,.32),fr);em*=1.-fr;ro=mix(.05,.35,fr);in0=1.-fr;}else ro=.85;}
         q=mix(q,o,op);}
       // A low tiled plinth and a contrasting painted surround on small shopfronts.
@@ -294,7 +302,7 @@ export async function buildBuildings(scene, city, sky, told = () => 0) {
   let done = 0; for (const b of city.buildings) { done++; if (due()) { told(done / city.buildings.length); await rest(); } if (!b.skip && !b.bare) house(b); }
   const kit = await KIT;
   const group = new THREE.Group(); scene.add(group);
-  const cut = {}; { const list = [], yards = [], some = Math.ceil(tiles.size / 4), wrap = (reach = 0) => { if (!list.length) return; const m = batch(list, mat); m.userData.reach = reach; m.castShadow = m.receiveShadow = true; m.renderOrder = 10; m.layers.enable(1); group.add(m); list.length = 0; }; for (const [k, t] of tiles) { tiles.delete(k); if (due()) await rest(); if (t.homes.length) yards.push({ x: t.ox, z: t.oz, homes: t.homes, mesh: null }); if (t.m) list.push([t.build(), new THREE.Matrix4().makeScale(.01, .01, .01).setPosition(t.ox, 0, t.oz)]); if (list.length >= some) wrap(); }
+  const cut = {}; { const list = [], yards = [], some = Math.ceil(tiles.size / 4), wrap = (reach = 0) => { if (!list.length) return; const m = batch(list, mat); m.userData.reach = reach || 3600; m.castShadow = m.receiveShadow = true; m.renderOrder = 10; m.layers.enable(1); group.add(m); list.length = 0; }; for (const [k, t] of tiles) { tiles.delete(k); if (due()) await rest(); if (t.homes.length) yards.push({ x: t.ox, z: t.oz, homes: t.homes, mesh: null }); if (t.m) list.push([t.build(), new THREE.Matrix4().makeScale(.01, .01, .01).setPosition(t.ox, 0, t.oz)]); if (list.length >= some) wrap(); }
     wrap(); for (const t of lows.values()) list.push([t.build(), new THREE.Matrix4().makeScale(.01, .01, .01).setPosition(t.ox, 0, t.oz)]); lows.clear(); wrap(850);
     /** Mouldings and stonework are only there where they can be made out: made square by square as the rider comes near, dropped behind.
      * A few milliseconds a call, or `all` at once. Returns whether there is more to do. */
@@ -302,7 +310,7 @@ export async function buildBuildings(scene, city, sky, told = () => 0) {
       const y = job.y, was = rnd; fine = job.f; const keep = { ...stone }; for (const k in stone) delete stone[k]; Object.assign(stone, job.stone); rnd = () => 1; while (job.i < y.homes.length && performance.now() < until) { const h = y.homes[job.i++]; h.pts ? fence(null, h) : house(h); } rnd = was; fine = null; job.stone = { ...stone }; for (const k in stone) delete stone[k]; Object.assign(stone, keep);
       if (job.i < y.homes.length || performance.now() >= until) return false; const f = job.f, l = Object.keys(cut).find(k => job.stone[k]?.length); if (l) { const p = new Pack(job.stone[l]); delete job.stone[l]; (job.packs ||= []).push([l, p]); return false; }
       for (const [k, p] of job.packs || []) for (const s of cut[k]) s.load(y, p); const m = y.mesh = f.put(new THREE.Mesh(f.build(), mat)); m.castShadow = m.receiveShadow = true; m.renderOrder = 10; m.layers.enable(1); release(m.geometry); m.visible = f.m > 0; group.add(m); job = null; return true; };
-    group.userData.trim = (x, z, all) => { const R = 420 * Scatter.reach, until = all ? Infinity : performance.now() + 2.5; if (job && !all) { work(until); return true; }
+    group.userData.trim = (x, z, all) => { const R = 320 * Scatter.reach, until = all ? Infinity : performance.now() + 2.5; if (job && !all) { work(until); return true; }
       for (const y of yards) if (y.mesh && gap(y, x, z) > R + 90) { group.remove(y.mesh); y.mesh.geometry.dispose(); y.mesh = null; for (const k in cut) for (const s of cut[k]) s.drop(y); }
       for (;;) { if (!job) { let best = null, d = 1e9; for (const y of yards) if (!y.mesh && gap(y, x, z) < R) { const q = Math.hypot(y.x - x, y.z - z); if (q < d) { d = q; best = y; } } if (!best) return false; job = { y: best, f: blank(best.x, best.z), i: 0, stone: {} }; } work(until); if (!all) return true; } }; }
   // near detail. x runs along the wall (scaled to the bay), -z sticks out

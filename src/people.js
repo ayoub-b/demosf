@@ -87,5 +87,9 @@ mat4 pose(int f){return bone(skinIndex.x,f)*skinWeight.x+bone(skinIndex.y,f)*ski
   begin() { for (const m of this.meshes) m.count = 0 }
   /** still: 0 walks, 1 holds `pose` (see build_people.py; fractions blend two neighbours) */
   add(lod, matrix, phase, still, cloth, pose = 0) { const m = this.meshes[Math.min(lod, this.meshes.length - 1)], i = m.count; if (i >= m.instanceMatrix.count) return; m.setMatrixAt(i, matrix); m.userData.w.setXYZW(i, phase, still, pose, 0); m.userData.c.setXYZ(i, cloth.r, cloth.g, cloth.b); m.count++ }
-  end() { for (const m of this.meshes) { m.visible = m.count > 0; if (m.count) { m.instanceMatrix.needsUpdate = m.userData.w.needsUpdate = m.userData.c.needsUpdate = true } } }
+  end() { for (const m of this.meshes) { m.visible = m.count > 0; if (m.count) { for (const a of [m.instanceMatrix, m.userData.w, m.userData.c]) {
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, a.itemSize * m.count);
+      a.needsUpdate = true;
+    } } } }
 }

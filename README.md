@@ -53,6 +53,22 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 
 To rebuild the map: `pip install pyarrow shapely`, run `fetch_layer.py <theme> <type> <folder>/<type>.parquet` for `buildings building`, `transportation segment`, `base water`, `base land`, `base land_use`, `base infrastructure`, then `build_city.py <folder>`.
 
+## Market run and controls
+
+Open **Menu → Market run** while riding. Start at the Clock Tower, ride through the blue ring at United Nations Square and finish inside the gold ring at Marché Central. The clock follows simulated riding time, starting on the first forward pedal stroke. Stopping along the way counts, opening a menu pauses the run, and a hard impact adds three seconds. The green dot on the minimap replays your personal best. Times, splits and up to 20 minutes of route samples stay in this browser’s local storage.
+
+On touchscreens, slide farther from the middle of the steering arrows for a sharper turn. Touch high on the brake for light pressure and slide down for full braking. Hold to stay stopped, then release and press again to back up. Dirt and setts offer less grip than asphalt.
+
+On supported devices the sound section of the menu offers **Off**, **Light** and **Full** vibration. Light keeps event cues and skips continuous road feedback. Full also gives brief pulses on rough surfaces. Reduced motion defaults to Off. The game uses the browser Vibration API or a connected gamepad’s dual-rumble actuator. iPhone Safari does not expose the Vibration API. The brake gauge and bell animation also work without phone vibration.
+
+## Checking performance
+
+Open **Menu → Settings** after riding to see average fps and the 95th and 99th percentile frame times. Samples exclude menus and hidden tabs. In a console, `ride.resetPerf()` clears the sample and `ride.perf()` reports startup time, active quality, decoded street audio bytes and frame statistics. Timing is local to the page.
+
+Run `node scripts/check.mjs screenshots systems audio phone challenge` for feature checks. The challenge test positions the bike at each gate to check scoring. Run the separate `course` test for a simulated controller ride through live traffic without repositioning the bike. Browser tests simulate vibration calls and cannot measure the physical vibration motor.
+
+For real-time sampling, run `node scripts/check.mjs screenshots benchmark`. The default harness uses SwiftShader for compatibility. Set `NATIVE_GPU=1` to let Chromium choose the graphics driver and verify the renderer in the output. Use `SCENE_SECONDS=200` for three 200-second scenes. The benchmark includes transitions and reports each scene separately. Software rendering rates do not establish device performance. For phone validation, ride through the market, a busy boulevard and a night street, then check frame times after the device has warmed up.
+
 ## Street audio
 
 New rides start with the radio off. Existing settings are preserved. Press R to cycle stations. Try the bell near people at Marché Central, let go of the pedals to hear the freewheel and ride toward the seafront to hear the surf.
