@@ -1,12 +1,44 @@
 // Opens the game in a headless browser and tries it: node scripts/check.mjs [folder for screenshots] [ref names...]
 import { createServer } from 'node:http'; import { readFile } from 'node:fs/promises'; import { createRequire } from 'node:module'; import { extname, join, normalize } from 'node:path'; import { fileURLToPath } from 'node:url';
-const { chromium } = createRequire(import.meta.url)('playwright'), root = fileURLToPath(new URL('..', import.meta.url)), out = process.argv[2], only = process.argv.slice(3), types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.webp': 'image/webp', '.jpg': 'image/jpeg' };
+const { chromium } = createRequire(import.meta.url)('playwright'), root = fileURLToPath(new URL('..', import.meta.url)), out = process.argv[2], only = process.argv.slice(3), types = { '.mp3': 'audio/mpeg', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.webp': 'image/webp', '.jpg': 'image/jpeg' };
 const srv = createServer(async (q, r) => { try { const p = normalize(decodeURIComponent(q.url.split('?')[0])); const b = await readFile(join(root, p.endsWith('/') ? p + 'index.html' : p)); r.writeHead(200, { 'content-type': types[extname(p)] || (p.endsWith('/') ? 'text/html' : 'application/octet-stream') }); r.end(b); } catch { r.writeHead(404); r.end(); } }).listen(0); const url = `http://localhost:${srv.address().port}/`;
-const browser = await chromium.launch({ args: ['--enable-pinch', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok  ' : 'FAIL', n, x); if (!v) bad++; };
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--enable-pinch', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }); let bad = 0; const ok = (n, v, x = '') => { console.log(v ? 'ok  ' : 'FAIL', n, x); if (!v) bad++; };
 const page = async (o = {}, real) => { const c = await browser.newContext({ viewport: { width: 1120, height: 640 }, locale: 'en-GB', ...o }), p = await c.newPage(); let broke; const dead = new Promise((_, no) => { broke = no; }); dead.catch(() => {}); p.on('pageerror', e => { ok('no page error', false, e.message); broke(e); }); p.on('console', m => { if (m.type() === 'error' || /THREE\.(WebGLProgram|WebGLShader)/.test(m.text())) ok('no console error', false, m.text().slice(0, 600)); }); if (!real) await p.addInitScript(() => { window.requestAnimationFrame = f => { window.__raf = f; return 1; }; }); await p.goto(url); await Promise.race([dead, p.waitForFunction(() => window.ride || /:/.test(document.getElementById('loadText').textContent), null, { timeout: 90000, polling: 200 })]); return p; };
 const fast = async (o = {}) => { const p = await page({ viewport: { width: 640, height: 360 }, ...o }); await p.evaluate(() => ride.level(0)); return p; }; // the logic does not need the full picture
 const shot = async (p, n) => { await p.waitForFunction(() => !ride.busy(), null, { timeout: 40000, polling: 50 }); await p.evaluate(() => { ride.G.maps.finish(1e9); ride.level(2); ride.G.renderer.setPixelRatio(1); for (let i = 0; i < 7; i++) ride.step(.003, 500); ride.draw(); }); if (out) await p.screenshot({ path: `${out}/${n}.png`, timeout: 40000 }); };
 const jobs = {
+  async audio() {
+    // Exercise the real Web Audio graph independently of the GPU and city load.
+    const p = await browser.newPage();
+    await p.goto(url + 'src/audio.js');
+    const r = await p.evaluate(async () => {
+      const { Audio } = await import('./audio.js'), { voices } = await import('./voices.js'), { SAY } = await import('./talk.js');
+      const c = new OfflineAudioContext(2, 48000 * 3, 48000), a = new Audio();
+      a.build(c);
+      const s = a.street;
+      await s.ready;
+      const lines = new Set(Object.values(SAY).flat().map(w => w.ar));
+      const valid = voices.every(([, ar, start, duration]) => lines.has(ar) && start >= 0 && start + duration <= s.buffers.voices.duration + .01);
+      const car = { d: 9, kind: 'taxi', pan: -.5, v: 9, close: 10 }, moped = { ...car, kind: 'scooter' };
+      const w = { cars: [car, moped], v: 0, crowd: 0 };
+      s.update(w, 1, 0, 0);
+      const loop = s.traffic.get(car);
+      w.cars.reverse();
+      s.update(w, 1, 0, 0);
+      const stable = loop && loop === s.traffic.get(car) && loop.source.buffer !== s.traffic.get(moped).source.buffer;
+      w.cars.length = 0;
+      s.update(w, 1, 0, 0);
+      for (const bed of Object.values(s.beds)) bed.source.stop(0);
+      s.speak('سلام خويا!', { f: false }, -.8, .12);
+      const mix = await c.startRendering();
+      const energy = ch => mix.getChannelData(ch).slice(14400, 43000).reduce((sum, v) => sum + v * v, 0);
+      return { valid, stable, released: !s.traffic.size, count: Object.keys(s.buffers).length, left: energy(0), right: energy(1) };
+    });
+    ok('all sound files decode and voice cues match captions', r.count === 12 && r.valid, JSON.stringify(r));
+    ok('vehicle audio follows identity and releases distant sources', r.stable && r.released);
+    ok('a left-hand greeting reaches the speakers', r.left > 1 && r.left > r.right * 2);
+    await p.close();
+  },
   async title() { const p = await page(); await shot(p, 'title'); const i = await p.evaluate(() => { const r = ride.info(); return { calls: r.calls, triangles: r.triangles }; }); ok('light enough to draw', i.calls < 900 && i.triangles < 5e6, JSON.stringify(i)); ok('three ways to start', await p.locator('#modes button').count() === 3); },
   async ride() { const p = await fast(); await p.click('[data-mode=ride]'); const r = await p.evaluate(() => { const b = ride.G.bike, z = b.z; dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', key: 'ArrowUp' })); for (let i = 0; i < 240; i++) ride.step(1 / 60, i * 16); const o = { z, z1: b.z, v: b.v, street: ride.state().name }; for (let i = 0; i < 1800; i++) ride.step(1 / 60, i * 16); const z2 = b.z, inWall = ride.G.city.clearance(b.x, b.z, 2), y = b.yaw; Object.assign(b, { x: -1082, z: -1212, yaw: y, v: 4 }); dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight', key: 'ArrowRight' })); for (let i = 0; i < 120; i++) ride.step(1 / 60, i * 16); o.turned = b.yaw - y; return { ...o, z2, inWall }; }); ok('pedalling moves the bike north', r.z1 < r.z - 8, JSON.stringify(r)); ok('the right arrow turns right', r.turned > .8, r.turned); ok('the mosque stops the bike', r.z2 > -1400 && r.inWall > .3); await shot(p, 'ride'); },
   async nav() { const p = await fast(); await p.click('[data-mode=ride]'); const r = await p.evaluate(() => { const { G, act, step, state, aim } = ride, o = []; for (const id of ['mosque', 'marina', 'clock', 'globe', 'port', 'market', 'square', 'coeur', 'park', 'twins', 'cil', 'cfc']) { const t0 = performance.now(); aim(id); const len = state().route?.length | 0, ms = performance.now() - t0 | 0; let n = 0; while (state().target && n++ < 60 * 700) { G.bike.update(1 / 30, { go: 0, turn: 0 }, null); if (n % 2) step(1 / 30, 0); } o.push([id, len, ms, n, state().target ? 'STUCK ' + [G.bike.x | 0, G.bike.z | 0] : 'there']); if (state().target) act.jump(id); } return o; }); for (const q of r) ok('the bike finds its own way to ' + q[0], q[4] === 'there', q.join(' ')); },

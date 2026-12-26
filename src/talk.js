@@ -19,8 +19,14 @@ export const SAY = {
 
 const NONE = { recent: [] };
 /** A line that suits the moment, and not one of the last fourteen. c: { hour, at: [...], load, frame } */
-export function line(kind, c, mem = NONE) {
-  const ok = q => (!q.h || c.hour > q.h[0] && c.hour < q.h[1]) && (!q.at || c.at.includes(q.at)) && (!q.load || q.load === c.load) && (!q.frame || q.frame === c.frame), all = SAY[kind].filter(ok); let l = all.filter(q => !mem.recent.includes(q)); if (!l.length) l = all; const w = l.map(q => q.at || q.load || q.frame ? 3 : q.h ? 2 : 1); let r = Math.random() * w.reduce((a, b) => a + b, 0), k = 0; while ((r -= w[k]) > 0 && k < l.length - 1) k++; mem.recent.push(l[k]); if (mem.recent.length > 14) mem.recent.shift(); return l[k];
+export function line(kind, c, mem = NONE, takes) {
+  const ok = q => (!q.h || c.hour > q.h[0] && c.hour < q.h[1]) && (!q.at || c.at.includes(q.at)) && (!q.load || q.load === c.load) && (!q.frame || q.frame === c.frame), all = SAY[kind].filter(ok); let l = all.filter(q => !mem.recent.includes(q)); if (!l.length) l = all;
+  // Prefer voiced lines while retaining location, time and bike-specific remarks.
+  if (takes?.length && Math.random() < .8) {
+    const candidates = l.filter(q => takes.some(v => v[1] === q.ar));
+    if (candidates.length) l = candidates;
+  }
+  const w = l.map(q => q.at || q.load || q.frame ? 3 : q.h ? 2 : 1); let r = Math.random() * w.reduce((a, b) => a + b, 0), k = 0; while ((r -= w[k]) > 0 && k < l.length - 1) k++; mem.recent.push(l[k]); if (mem.recent.length > 14) mem.recent.shift(); return l[k];
 }
 export const CATS = [['Mimi', 'ميمي'], ['Zitoun', 'زيتون'], ['Kefta', 'كفتة'], ['Basbousa', 'بسبوسة'], ['Simba', 'سيمبا'], ['Sardine', 'سردينة'], ['Sfenja', 'سفنجة'], ['Atay', 'أتاي'], ['Harissa', 'هريسة'], ['Batbout', 'بطبوط'], ['Kahwa', 'قهوة'], ['Louiza', 'لويزة'], ['Msemna', 'مسمنة'], ['Zellij', 'زليج'], ['Couscous', 'كسكس'], ['Loubia', 'لوبيا'], ['Berkouk', 'برقوق'], ['Khobza', 'خبزة'], ['Hrira', 'حريرة'], ['Derbouka', 'دربوكة'], ['Zaafran', 'زعفران'], ['Tajine', 'طاجين'], ['Meska', 'مسكة'], ['Chebakia', 'شباكية'], ['Kamoun', 'كمون'], ['Rghifa', 'رغيفة'], ['Skhina', 'سخينة'], ['Louz', 'لوز'], ['Ghriba', 'غريبة'], ['Bouchra', 'بشرى']];
 /** Told once, the first time one turns into the street. */

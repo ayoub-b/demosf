@@ -50,10 +50,13 @@ export class Play {
     this.oranges(dt); for (const q of this.bubbles) q.t -= dt; this.bubbles = this.bubbles.filter(q => q.t > 0); ui.bubbles(this.bubbles, G.cam, dt);
   }
   /** at: a person of the crowd (followed while the bubble shows) or a point. */
-  say(kind, at) { this.tell(line(kind, this.moment(), this.mem), at); }
+  say(kind, at) {
+    const audio = this.h.audio, takes = audio.on && audio.street?.takes(at);
+    this.tell(line(kind, this.moment(), this.mem, takes), at);
+  }
   /** Where and when we are, for lines that only make sense there. */
   moment() { const { G, save, coast } = this.h, b = G.bike, far = (x, z) => Math.hypot(b.x - x, b.z - z), at = []; if (coast() < 110) at.push('sea'); if (far(-1186, -1400) < 330) at.push('mosque'); if (b.x > -260 && b.x < 340 && b.z > -950 && b.z < -230) at.push('medina'); if (far(743, 0) < 80) at.push('market'); if (far(-395, 640) < 330) at.push('park'); if (G.life.heard?.tram.d < 60) at.push('tram'); return { hour: G.sky.hour, at, load: save.wear.load, frame: save.wear.frame }; }
-  tell(w, at) { const { G, audio } = this.h, L = this.h.set.lang; this.chat = 4.5; const b = G.bike, p = at || { x: b.x + Math.sin(b.yaw) * 5, z: b.z - Math.cos(b.yaw) * 5 }, X = (p.X ?? p.x) - b.x, Z = (p.Z ?? p.z) - b.z, d = Math.hypot(X, Z); this.bubble(p, L === 'ar' ? w.ar : w.say, L === 'ar' ? '' : w[L], 3.4); audio.mutter(w.say, (X * Math.cos(b.yaw) + Z * Math.sin(b.yaw)) / Math.max(3, d), Math.min(.8, d / 45), p.f); }
+  tell(w, at) { const { G, audio } = this.h, L = this.h.set.lang; this.chat = 4.5; const b = G.bike, p = at || { x: b.x + Math.sin(b.yaw) * 5, z: b.z - Math.cos(b.yaw) * 5 }, X = (p.X ?? p.x) - b.x, Z = (p.Z ?? p.z) - b.z, d = Math.hypot(X, Z); this.bubble(p, L === 'ar' ? w.ar : w.say, L === 'ar' ? '' : w[L], 3.4); audio.street?.speak(w.ar, p, (X * Math.cos(b.yaw) + Z * Math.sin(b.yaw)) / Math.max(3, d), Math.min(.8, d / 35)); }
   /** Somebody has seen a cat: it goes on the small map. */
   hint(at) { const { G, save } = this.h, b = G.bike; let best = null, D = 420; for (const c of this.cats) { const d = Math.hypot(c.x - b.x, c.z - b.z); if (d > 90 && d < D && !save.cats.includes(c.i)) { D = d; best = c; } } if (!best || best === this.tip) return false; const s = G.city.nearestStreet(best.x, best.z, e => G.city.names[e.name][0], 60); if (!s) return false; const [f, a] = G.city.names[s.edge.name]; this.tip = best; this.tell({ say: `Kayn mech 7da ${f}!`, ar: `كاين مش حدا ${a || f}!`, en: `There’s a cat near ${f}!`, fr: `Il y a un chat vers ${f} !` }, at); return true; }
   bubble(p, a, b, t) { this.bubbles = this.bubbles.filter(q => q.p !== p).slice(-2); this.bubbles.push({ p, a, b, t, id: this.id = (this.id || 0) + 1 }); }

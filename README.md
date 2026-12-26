@@ -37,7 +37,7 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 | `src/street.js`, `src/clutter.js` | shop goods on the pavement, vendors' carts, market stalls, flags; crates, gas bottles, bins and chairs |
 | `src/cars.js`, `src/people.js`, `src/life.js` | vehicles; people; everything that moves by itself |
 | `src/bike.js`, `src/rider.js`, `src/play.js`, `src/stops.js` | the bike, its rider, and things to do |
-| `src/audio.js`, `src/radio.js` | synthesised sound and music |
+| `src/audio.js`, `src/soundscape.js`, `src/voices.js`, `src/radio.js` | sampled ambience and dialogue, procedural effects and radio |
 | `src/surface.js`, `src/post.js`, `src/kit.js` | materials, image finishing, small tools |
 | `src/device.js` | what the machine can carry; asks for less after a crash |
 | `src/ui.js`, `src/map.js`, `src/words.js` | screens, maps, texts in three languages |
@@ -52,6 +52,14 @@ A bicycle ride through the real streets of central Casablanca, in the browser. N
 | `scripts/check.mjs` | browser tests: `node scripts/check.mjs [screenshot folder] [test names]` (needs Playwright) |
 
 To rebuild the map: `pip install pyarrow shapely`, run `fetch_layer.py <theme> <type> <folder>/<type>.parquet` for `buildings building`, `transportation segment`, `base water`, `base land`, `base land_use`, `base infrastructure`, then `build_city.py <folder>`.
+
+## Street audio
+
+New rides start with the radio off. Existing settings are preserved. Press R to cycle stations. Try the bell near people at Marché Central, let go of the pedals to hear the freewheel and ride toward the seafront to hear the surf.
+
+Audio loads on demand after sound is enabled. The MP3s in `assets/audio` are generated with OpenAI Sound, including fictional Darija speakers performing lines from `src/talk.js`. They are not location recordings. `src/voices.js` maps each take to its Arabic caption, start and duration. Unvoiced lines remain readable in all three languages. Missing effects fall back to procedural sound where available.
+
+Run `node scripts/check.mjs screenshots audio` with Playwright for the audio checks. Set `CHROMIUM_PATH` to use a local Chromium executable.
 
 ## Credits
 
