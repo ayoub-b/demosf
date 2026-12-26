@@ -64,8 +64,45 @@ def frames(name,eye,depth):
     tri=np.array([t.vertices[:] for t in g.loop_triangles],'<u2')
     return xyz,normal,tri
 
-def pack_glasses(raw,h,start,data,eye,depth):
-    xyz,norm,tri=frames(h['name'],eye,depth)
+def cap(name,height):
+    """Sewn six-panel crown with a curved peak. Fit over different hair volumes."""
+    big=name=='youssef'
+    rx=.107 if big else .092
+    rz=.133 if big else .119
+    front=.047 if big else .049
+    base=height-.094
+    points=[]
+    faces=[]
+    for layer,(r,h) in enumerate([(1,0),(1,.013),(.986,.046),(.916,.076),(.714,.099),(.4,.111),(.02,.117)]):
+        for k in range(18):
+            a=math.pi*k/9
+            points.append((rx*math.sin(a)*r,front+rz*math.cos(a)*r,base+h))
+            if layer:
+                i=(layer-1)*18+k
+                j=(layer-1)*18+(k+1)%18
+                faces.append((j,i,i+18,j+18))
+    faces.append(tuple(reversed(range(108,126))))
+    for layer in range(3):
+        for k in range(11):
+            a=(k-5)*.177
+            points.append((math.sin(a)*rx*(.95+.065*layer),
+                           front+rz*math.cos(a)+.038*layer-.012,
+                           base+.008-.005*layer-.019*math.sin(a)**2))
+            if layer and k:
+                i=len(points)-1
+                faces.append((i-12,i-11,i,i-1))
+    mesh=bpy.data.meshes.new('Cotton cap')
+    mesh.from_pydata(points,[],faces)
+    mesh.update()
+    mesh.calc_loop_triangles()
+    xyz=np.array(points)[:,[0,2,1]]*[1,1,-1]
+    normal=np.array([v.normal[:] for v in mesh.vertices])[:,[0,2,1]]*[1,1,-1]
+    tri=np.array([t.vertices[:] for t in mesh.loop_triangles],'<u2')
+    bpy.data.meshes.remove(mesh)
+    return xyz,normal,tri
+
+def pack_accessory(raw,h,start,data,geometry,code):
+    xyz,norm,tri=geometry
     n=len(xyz)
     parts={}
     for key,(offset,t,count) in h['arrays'].items():
@@ -80,7 +117,7 @@ def pack_glasses(raw,h,start,data,eye,depth):
             new=np.zeros((n,2 if key=='uv' else 4),dtype)
             if key=='pos':
                 new[:,:3]=np.rint(xyz*8192)
-                new[:,3]=253
+                new[:,3]=code
             if key=='nrm': new[:,:3]=np.rint(norm*127)
             if key=='bone': new[:,0]=h['bones'].index('head')
             if key=='wgt': new[:,0]=255
@@ -165,7 +202,10 @@ for index,(name,cx,cy,eye,depth,width,chin) in enumerate(CAST):
     # Store a single compressed stream. All attributes and original LOD indices
     # retain their ordering, including the cloth simulation's vertex references.
     if name in ('khadija','driss'):
-        raw,data=pack_glasses(raw,h,start,data,eye,depth)
+        raw,data=pack_accessory(raw,h,start,data,frames(name,eye,depth),253)
+        start=4+struct.unpack_from('<I',raw)[0]
+    if name in ('karim','nadia','driss','hassan','youssef'):
+        raw,data=pack_accessory(raw,h,start,data,cap(name,h['height']),252)
     cloth=unpack(name+'-cloth')
     blob=struct.pack('<III',len(raw),data.nbytes,len(cloth))+raw+data.tobytes()+cloth
     (ROOT/(name+'.bin')).write_bytes(gzip.compress(blob,compresslevel=7,mtime=0))

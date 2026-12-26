@@ -120,3 +120,37 @@ assert.equal(jaw(),0);
 audioTime.currentTime=3;
 assert.equal(jaw(),0);
 console.log('Jaw follows the voice clock, accent, silence, softer vowel and clip boundary');
+
+// Identical level, different spectra. Shaping lips must be independent of jaw amplitude.
+const clip=new Float32Array(16000);
+for(let i=0;i<clip.length;i++) clip[i]=.4*Math.sin(i*Math.PI*2*(i<8000?240:2600)/16000);
+const clock={currentTime:.15};
+const speech=speechMotion({getChannelData:()=>clip,sampleRate:16000},0,1,clock,0);
+assert.ok(speech.width()<-.3 && speech()>.75);
+clock.currentTime=.72;
+assert.ok(speech.width()>.3 && speech()<.85);
+clock.currentTime=1;
+assert.equal(speech.width(),0);
+
+const groupAt=(X,f)=>Object.assign([0,1].map(i=>({X:X+i,Z:-2,f,here:true,sits:true})),{distance:Math.abs(X)});
+const near=groupAt(-3,false), far=groupAt(8,true);
+const voices=[], captions=[];
+const cafe=new Conversations();
+const scene={h:{...play.h,G:{sky:{hour:16},life:{pairs:[near,far]},bike:{x:0,z:0,yaw:0}}},
+  bubble:person=>captions.push(person)};
+street.utter=(name,start,length,person,pan,distance,behind)=>{
+  voices.push({person,pan,behind});
+  if(!behind) street.nextVoice=street.c.currentTime+length+.12;
+};
+street.c.currentTime=1;
+cafe.update(scene);
+street.c.currentTime=cafe.other.next+.01;
+assert.ok(street.c.currentTime<street.nextVoice);
+cafe.update(scene);
+assert.ok(voices.length===2 && !voices[0].behind && voices[1].behind);
+assert.ok(voices[0].pan<0 && voices[1].pan>0 && captions.length===1);
+assert.ok(near[0].partner===near[1] && far[1].partner===far[0]);
+street.c.currentTime=cafe.next+.01;
+cafe.update(scene);
+assert.ok(captions[1]===near[1]);
+console.log('Lip shaping, two simultaneous street conversations, speaker positions and captions passed');

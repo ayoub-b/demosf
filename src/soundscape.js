@@ -3,28 +3,46 @@ import { voices } from './voices.js';
 const fades = { showers: 1.6, bus: .5, rail: .52, chain: .24, avenue: 2, terrace: 1.4, surf: 2, motor: .32, scooter: .24, hub: .16, tread: .4 };
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
-// Follow the actual take, including quiet syllables, rests and the release of
-// the last vowel. Work only on this short slice when a voice starts.
+// Derive jaw aperture and a separate rounded-to-wide lip control from each
+// take. A 20 ms window captures fast syllables. Two simple filters separate
+// low, middle and fricative energy without allocating an analyser per actor.
 export function speechMotion(buffer,start,duration,clock,when) {
   const hz=50, src=buffer.getChannelData(0), rate=buffer.sampleRate;
   const first=Math.round(start*rate), end=Math.min(src.length,first+Math.round(duration*rate));
-  const n=Math.ceil(duration*hz), rms=new Float32Array(n+2);
-  let peak=.015;
-  for(let i=0;i<n;i++) {
-    const a=first+Math.round(i*rate/hz), b=Math.min(end,a+Math.round(rate/hz));
-    let power=0;
-    for(let j=a;j<b;j++) power+=src[j]*src[j];
-    rms[i+1]=Math.sqrt(power/Math.max(1,b-a));
-    peak=Math.max(peak,rms[i+1]);
+  const n=Math.ceil(duration*hz), jaw=new Float32Array(n+3), lips=new Float32Array(n+3);
+  const a=1-Math.exp(-2*Math.PI*510/rate), b=1-Math.exp(-2*Math.PI*1900/rate);
+  let peak=.015, low=0, mid=0;
+  for(let i=1;i<=n;i++) {
+    const from=first+Math.round((i-1)*rate/hz), to=Math.min(end,first+Math.round(i*rate/hz));
+    let power=0, bass=0, hiss=0;
+    for(let j=from;j<to;j++) {
+      const x=src[j];
+      low+=a*(x-low);
+      mid+=b*(x-mid);
+      power+=x*x;
+      bass+=low*low;
+      hiss+=(x-mid)*(x-mid);
+    }
+    const bright=hiss/(power+1e-8);
+    lips[i]=clamp(1.42-2.36*bass/(power+1e-8)+bright,-1,1);
+    jaw[i]=Math.sqrt(power/Math.max(1,to-from))*(1-Math.min(.83,bright*1.95));
+    peak=Math.max(peak,jaw[i]);
   }
-  // Soften single high-energy consonants before applying the gate.
-  for(let i=1;i<=n;i++) rms[i]=Math.sqrt(clamp((rms[i]/peak-.042)*1.6,0,1));
-  return ()=>{
+  for(let i=1;i<=n;i++) {
+    const open=Math.sqrt(clamp((jaw[i]/peak-.042)*1.6,0,1));
+    lips[i]*=Math.min(1,open*2);
+    jaw[i]=open;
+  }
+  const sample=(values,lead)=>{
     const age=clock.currentTime-when;
     if(age<0 || age>=duration)return 0;
-    const frame=age*hz+.5, i=Math.floor(frame), t=frame-i;
-    return ((rms[i-1]||0)*(1-t)+rms[i]*(2-t)+rms[i+1]*(1+t)+(rms[i+2]||0)*t)*.25;
+    const frame=age*hz+.5+lead, i=Math.floor(frame), t=frame-i;
+    return ((values[i-1]||0)*(1-t)+values[i]*(2-t)+values[i+1]*(1+t)+(values[i+2]||0)*t)*.25;
   };
+  const motion=()=>sample(jaw,0);
+  // Lip shaping anticipates the vowel slightly.
+  motion.width=()=>sample(lips,.45);
+  return motion;
 }
 
 // Join the tail to the head after decoding so encoder padding never sits on the seam.
@@ -104,16 +122,16 @@ export class Soundscape {
     return { source, output: pan, gain: level.gain, cutoff: filter.frequency, pan: pan.pan, rate: source.playbackRate };
   }
 
-  play(name, start, duration, volume, pan, far, rate = 1) {
+  play(name, start, duration, volume, pan, far, rate = 1, spatial = null) {
     const source = this.c.createBufferSource();
     source.buffer = this.buffers[name];
     source.playbackRate.value = rate;
-    const spatial = name === 'voices' || (name === 'neighbours' || name === 'shops') ? this.voice : null;
     if (spatial) source.onended = () => {
       if (spatial.person?.mouth===spatial.motion && spatial.person) spatial.person.mouth=null;
       spatial.stereo.disconnect();
       spatial.send.disconnect();
       if (this.voice === spatial) this.voice = null;
+      if (this.background === spatial) this.background = null;
     };
     const env = this.audio.gain(0, spatial ? spatial.input : this.audio.chain(volume, pan, far));
     source.connect(env);
@@ -165,19 +183,21 @@ export class Soundscape {
     this.utter('voices', start, duration, person, pan, far);
   }
 
-  utter(name, start, duration, person, pan, far) {
+  utter(name, start, duration, person, pan, far, behind = false) {
     const ambient = name === 'neighbours' || name === 'shops';
-    this.nextVoice = this.c.currentTime + duration + (ambient ? .12 : .25);
+    if (!behind) this.nextVoice = this.c.currentTime + duration + (ambient ? .12 : .25);
     if (!ambient) this.audio.duck(duration + .35);
     const input = this.c.createBiquadFilter(), level = this.c.createGain(), stereo = this.c.createStereoPanner();
     input.frequency.value = 14000;
-    level.gain.value = .58 * (1 - far);
+    level.gain.value = (behind ? .19 : .58) * (1 - far);
     stereo.pan.value = clamp(pan, -1, 1);
     input.connect(level).connect(stereo).connect(this.audio.world);
     const send = this.audio.gain(.2, this.audio.echo);
     stereo.connect(send);
-    this.voice = { input, level, stereo, send, person, ambient };
-    this.play(name, start, duration, 1, pan, far);
+    const voice = { input, level, stereo, send, person, ambient, behind };
+    if(behind) this.background=voice;
+    else this.voice=voice;
+    this.play(name, start, duration, 1, pan, far, 1, voice);
   }
 
   update(w, calm, sea, day) {
@@ -201,18 +221,21 @@ export class Soundscape {
       }
       set(this.audio.echo.gain, .24 + walls * .16, .45);
     }
-    const voice = this.voice;
-    // A one-shot with only a pan and distance has no position to track.
-    const speaker = voice?.person, sx = speaker?.X ?? speaker?.x, sz = speaker?.Z ?? speaker?.z;
-    if (rider && Number.isFinite(sx) && Number.isFinite(sz)) {
-      const x = sx - rider.x, z = sz - rider.z;
-      const d = Math.hypot(x, z);
-      const blocked = d < 44 && obstructed(city, rider, x, z);
-      const level = voice.ambient ? .51 * Math.max(0, 1-d/24) / (1+d*.055) : .62 * Math.max(0,1-d/38);
-      set(voice.level.gain, level * (blocked ? .28 : 1));
-      set(voice.stereo.pan, (x * Math.cos(yaw) + z * Math.sin(yaw)) / Math.max(3, d));
-      set(voice.input.frequency, blocked ? 900 : 14500 / (1 + d * .09));
-      set(voice.send.gain, .14 + Math.min(.38, d * .02));
+    for(let i=0;i<2;i++) {
+      const voice=i ? this.background : this.voice;
+      if(!voice) continue;
+      // A one-shot with only a pan and distance has no position to track.
+      const speaker = voice?.person, sx = speaker?.X ?? speaker?.x, sz = speaker?.Z ?? speaker?.z;
+      if (rider && Number.isFinite(sx) && Number.isFinite(sz)) {
+        const x = sx - rider.x, z = sz - rider.z;
+        const d = Math.hypot(x, z);
+        const blocked = d < 44 && obstructed(city, rider, x, z);
+        const level = voice.ambient ? .51 * Math.max(0, 1-d/24) / (1+d*.055) : .62 * Math.max(0,1-d/38);
+        set(voice.level.gain, level * (voice.behind ? .52 : 1) * (blocked ? .28 : 1));
+        set(voice.stereo.pan, (x * Math.cos(yaw) + z * Math.sin(yaw)) / Math.max(3, d));
+        set(voice.input.frequency, blocked ? 900 : 14500 / (1 + d * .09));
+        set(voice.send.gain, .14 + Math.min(.38, d * .02));
+      }
     }
     if (rail && w.tram) {
       const tr = Math.max(0, 1 - w.tram.d / 65), speed = Math.min(1, (w.tram.v || 0) / 10);

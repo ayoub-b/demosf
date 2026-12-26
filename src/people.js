@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 
 const POSES = 9 // stand, wave 1-2, stand, talk 4-5, sit 6, drink 7, phone 8; made here from 6: ride 9
+import { PHONE, THRIFT } from './device.js'
 import { bitmap } from './surface.js'
 import { grab } from './kit.js'
 const at = f => new URL('../assets/people/' + f, import.meta.url).href
@@ -22,7 +23,7 @@ import { men, women } from './faces.js'
 const portraits = {}
 const female=new Set(['khadija','nadia','salma','imane'])
 async function portraitMap(group) {
-  const t=new THREE.Texture(await bitmap('people/'+group+'.webp',false))
+  const t=new THREE.Texture(await bitmap('people/'+group+(PHONE||THRIFT?'-mobile':'')+'.webp',false))
   t.colorSpace=THREE.SRGBColorSpace
   t.flipY=false
   t.needsUpdate=true
@@ -105,6 +106,11 @@ float bands(float x,float duty){float f=min(fwidth(x)*1.5,1.);return mix(smooths
 vec3 fabric(){
   vec3 k=vCloth.rgb,p=vRest;float h=fract(dot(k,vec3(17.3,31.7,53.1))+.13),g=h1(h+.37),code=vCloth.a,a=atan(p.x,-p.z),lu=dot(k,vec3(.3,.5,.2));
   float near=1.-smoothstep(.0012,.0035,fwidth(p.y)+fwidth(p.x)),wv=(sin(p.y*2600.)*sin((p.x+p.z)*2600.))*.05*near;
+  if(code==252.) {
+    vec3 dye=h<.32?vec3(.022,.032,.066):h<.59?vec3(.48,.37,.22):h<.76?vec3(.27,.025,.02):vec3(.045,.085,.064);
+    float stitch=line(abs(p.x)-.038,.0012);
+    return dye*(.92+wv+.23*stitch);
+  }
   if(code==253.)return vec3(.047,.021,.015);
   if(code<60.){ // shirts: plain, striped, a band across the chest, printed
     if(g<.16)k=mix(k,vec3(.72,.70,.66),bands(p.y*22.,.42)*.85);else if(g<.26)k=mix(k,vec3(.02,.022,.03),step(1.22,p.y)*step(p.y,1.32)*.9);else if(g<.46)k*=.75+.5*bands(p.x*42.,.5)*bands(p.y*42.,.5);
@@ -117,6 +123,8 @@ vec3 fabric(){
     if(g<.8){float br=line(p.x,.006)*fr;k=mix(k,lu>.3?vec3(.35,.25,.10):vec3(.62,.50,.24),br*(.6+.4*sin(p.y*700.)*near));k=mix(k,k*.6,line(abs(p.x)-.0105,.0016)*fr);}
   }else if(code<180.){ // scarves
     k=h<.2?vec3(.62,.60,.56):h<.36?vec3(.020,.020,.024):h<.5?vec3(.42,.32,.22):h<.62?vec3(.34,.16,.16):h<.74?vec3(.10,.16,.24):h<.86?mix(k,vec3(.6),.45):vec3(.17,.20,.13);
+    if(g<.40) k=mix(k,k*.48+.074,bands((p.y+.6*p.x+.13*sin(p.z*8.))*39.,.2));
+    k*=.95+.09*sin((p.y+.6*p.x+.13*sin(p.z*8.))*96.);
   }else if(g<.5){vec2 q=vec2(a*2.2+floor(p.y*16.)*.5,p.y*16.),c=fract(q)-.5;float r=length(c),t=atan(c.y,c.x);k=mix(k,lu>.3?vec3(.30,.05,.07):vec3(.60,.52,.40),smoothstep(.02,-.02,r-.20-.07*cos(t*5.))*.75);k=mix(k,vec3(.55,.40,.08),smoothstep(.02,-.02,r-.06));}
   return k*(1.+wv)*(.94+.10*sin(p.y*7.+p.x*5.+g*20.)*.5);
 }
@@ -127,19 +135,30 @@ const portraitFragment = `
 if(vCloth.a<1. && vMapUv.x>.6667 && vMapUv.y<.5)
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.36,.34,.31),vGrey*.75);
 if(vFace.z>.01) {
-  vec2 rel=(vFace.xy-uEyes)*vec2(1774.,887.);
+  // Interpolate only valid UVs at the cheek and jaw boundary.
+  vec2 rel=(vFace.xy/vFace.z-uEyes)*vec2(1774.,887.);
   float lid=(1.-smoothstep(8.,20.,abs(rel.y)))*(1.-smoothstep(18.,36.,abs(abs(rel.x)-53.)));
-  vec2 coord=vFace.xy-vec2(0.,.022*lid*vClose);
-  vec2 uv=vFit.xy+vFit.zw*(rel-vec2(0.,19.5*lid*vClose));
+  vec2 mouth=rel-vec2(0.,119.);
+  float weight=1.-smoothstep(.38,1.,length(mouth/vec2(58.,34.)));
+  float wide=1.+vWidth*.23;
+  vec2 sampleAt=rel-vec2(0.,19.5*lid*vClose);
+  sampleAt.x-=mouth.x*(wide-1.)*weight;
+  sampleAt.y-=weight*vSpeak*6.*clamp(mouth.y*.2,-.55,1.);
+  vec2 coord=uEyes+sampleAt/vec2(1774.,887.);
+  vec2 uv=vFit.xy+vFit.zw*sampleAt;
   vec3 skin=vFit.z>0.?texture2D(tExtras,uv).rgb:texture2D(tPortrait,coord).rgb;
   skin*=uComplexion;
-  float lip=(1.-smoothstep(1.,6.,abs(rel.y-119.)))*(1.-smoothstep(16.,44.,abs(rel.x)));
-  skin*=1.-lip*vSpeak*.76;
+  float edge=mouth.x/(wide*(24.+9.*vSpeak));
+  float opening=vSpeak*8.*max(0.,1.-edge*edge);
+  float seal=abs(mouth.y-1.6*vSpeak+edge*edge*1.7);
+  float lip=(1.-smoothstep(.88,1.,abs(edge)))*(1.-smoothstep(opening-.9,opening+1.,seal))*smoothstep(.04,.31,vSpeak);
+  vec3 cavity=vec3(.037,.008,.006)+vec3(.30,.23,.17)*smoothstep(.7,1.,vSpeak)*(1.-smoothstep(-4.,-1.,mouth.y));
+  skin=mix(skin,cavity,lip);
   diffuseColor.rgb=mix(diffuseColor.rgb,skin,.85*smoothstep(.03,.93,vFace.z));
 }`
 const centres={karim:[227,175],khadija:[664,177],nadia:[1117,184],youssef:[1560,175],
   salma:[233,618],driss:[672,614],imane:[1114,625],hassan:[1570,608]}
-const varyingFace='varying vec3 vFace;varying float vClose,vSpeak;flat varying vec4 vFit;flat varying float vGrey;'
+const varyingFace='varying vec3 vFace;varying float vClose,vSpeak,vWidth;flat varying vec4 vFit;flat varying float vGrey;'
 
 /** A crowd that shares one body: every copy walks at its own point of the cycle. */
 export class Crowd {
@@ -165,10 +184,10 @@ export class Crowd {
     this.meshes = p.lods.map((g0, l) => {
       // Every LOD references the same vertex arrays. Only indices and instances differ.
       const close = p.atlas && l < 2
-      const wear = p.wear && l < 2, g = g0; const w = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4), c = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3); w.setUsage(THREE.DynamicDrawUsage); c.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aWalk', w); g.setAttribute('aCloth', c)
+      const wear = p.wear && l < 2, g = g0; const w = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4), c = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); w.setUsage(THREE.DynamicDrawUsage); c.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aWalk', w); g.setAttribute('aCloth', c)
       const identity=close && new THREE.InstancedBufferAttribute(new Float32Array(max*4),4)
       if(identity) { identity.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aIdentity',identity) }
-      const act=close && new THREE.InstancedBufferAttribute(new Float32Array(max*3),3)
+      const act=close && new THREE.InstancedBufferAttribute(new Float32Array(max*4),4)
       if(act) { act.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aAct',act) }
       const mk = depth => { const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: p.map, alphaTest: .4 }) : new THREE.MeshStandardMaterial({ map: p.map, roughness: .82, alphaTest: .4, side: THREE.DoubleSide })
         m.onBeforeCompile = s => { s.uniforms.tBones = { value: tex }; if (wear) { s.uniforms.tCloth = { value: p.wear.tex }; s.uniforms.uLim = { value: p.wear.lim / 127 } }
@@ -184,7 +203,7 @@ export class Crowd {
             s.uniforms.uEyes={value:new THREE.Vector2(centre[0]/1774,centre[1]/887)}
             s.fragmentShader=varyingFace+'uniform sampler2D tPortrait,tExtras;uniform vec3 uComplexion;uniform vec2 uEyes;\n'+s.fragmentShader
           }
-          s.vertexShader = (close?varyingFace+'attribute vec4 aPortrait,aIdentity;uniform vec4 uFit[24];uniform vec3 uHead;uniform vec2 uEyes;attribute vec3 aAct;':'')+`uniform sampler2D tBones;attribute vec4 aWalk;attribute vec3 aCloth;attribute float aTint;attribute vec4 skinIndex,skinWeight;flat varying vec4 vCloth;varying vec3 vRest;${wear ? 'uniform sampler2D tCloth;uniform float uLim;attribute float aRef;' : ''}vec3 strayed,facing;
+          s.vertexShader = (close?varyingFace+'attribute vec4 aPortrait,aIdentity;uniform vec4 uFit[24];uniform vec3 uHead;uniform vec2 uEyes;attribute vec4 aAct;':'')+`uniform sampler2D tBones;attribute vec4 aWalk;attribute vec4 aCloth;attribute float aTint;attribute vec4 skinIndex,skinWeight;flat varying vec4 vCloth;varying vec3 vRest;${wear ? 'uniform sampler2D tCloth;uniform float uLim;attribute float aRef;' : ''}vec3 strayed,facing;
 mat4 bone(float i,int f){f+=int(aWalk.w);int x=int(i)*3;vec4 a=texelFetch(tBones,ivec2(x,f),0),b=texelFetch(tBones,ivec2(x+1,f),0),c=texelFetch(tBones,ivec2(x+2,f),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}
 mat4 pose(int f){mat4 m=bone(skinIndex.x,f)*skinWeight.x;
 if(skinWeight.y>0.)m+=bone(skinIndex.y,f)*skinWeight.y;
@@ -206,20 +225,36 @@ if(aWalk.y>0. && aWalk.y<1.) {
 }
 strayed=vec3(0.);facing=vec3(0.);${wear ? `if(aRef>-.5&&aWalk.y<.99)${clothGLSL(p.wear, 'aWalk.x', '1.-aWalk.y')}` : ''}`
           if(close) sk+=`
-vFace=aPortrait.xyz;vSpeak=aAct.x;vClose=aAct.y;
+vFace=vec3(aPortrait.xy*aPortrait.z,aPortrait.z);vSpeak=aAct.x;vClose=aAct.y;
 vFit=aIdentity.x>0.?uFit[max(0,int(aIdentity.x)-1)]:vec4(0.);
-vGrey=aIdentity.w;
-float down=(vFace.y-uEyes.y)*887.;
+vGrey=fract(aIdentity.w);
+vWidth=aAct.w;
+float down=(aPortrait.y-uEyes.y)*887.;
 strayed.x+=position.x*aIdentity.y*vFace.z*smoothstep(8.,94.,down);
 strayed.z-=aIdentity.z*vFace.z*smoothstep(68.,141.,down);
-strayed.y-=aPortrait.w*.006*vSpeak;
+strayed.y-=aPortrait.w*.007*vSpeak;
+float lipArea=vFace.z*(1.-smoothstep(8.,34.,abs(down-119.)));
+strayed.x+=position.x*vWidth*.085*lipArea;
+strayed.z+=lipArea*min(vWidth,0.)*.004;
+float garment=aTint*255.;
+if(garment>20. && garment<60.) {
+  float torso=1.-smoothstep(.16,.29,abs(position.x));
+  strayed.xz+=position.xz*max(0.,aIdentity.y)*torso;
+} else if(garment>140. && garment<180.) {
+  strayed.z+=.006*sin((position.y+.5*position.x)*64.)*(1.-smoothstep(uHead.y-.13,uHead.y,position.y));
+}
 float crown=smoothstep(.04,.135,position.y-uHead.y);
 strayed.y+=crown*(aIdentity.y*.16);
 strayed.x+=crown*position.x*aIdentity.y;
-float nod=aAct.z*smoothstep(uHead.y-.12,uHead.y,position.y);
+float neck=smoothstep(uHead.y-.12,uHead.y,position.y);
+float nod=aAct.z*neck;
 strayed.y+=nod*(position.z-uHead.z);
-strayed.z-=nod*(position.y-uHead.y);`
-          s.vertexShader = depth ? s.vertexShader.replace('#include <begin_vertex>', sk + 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;') : s.vertexShader.replace('#include <beginnormal_vertex>', sk + 'vec3 objectNormal=mat3(S)*(dot(facing,facing)>.1?mix(normal,facing,1.-aWalk.y):normal);').replace('#include <begin_vertex>', 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;vCloth=vec4(aCloth,floor(aTint*255.+.5));vRest=position;')
+strayed.z-=nod*(position.y-uHead.y);
+float turn=aCloth.w*neck, ct=cos(turn), st=sin(turn);
+vec2 head=position.xz+strayed.xz-uHead.xz;
+strayed.xz+=mat2(ct-1.,st,-st,ct-1.)*head;
+if(garment>251.5 && garment<252.5 && aIdentity.w<1.) strayed=uHead-position;`
+          s.vertexShader = depth ? s.vertexShader.replace('#include <begin_vertex>', sk + 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;') : s.vertexShader.replace('#include <beginnormal_vertex>', sk + 'vec3 objectNormal=mat3(S)*(dot(facing,facing)>.1?mix(normal,facing,1.-aWalk.y):normal);').replace('#include <begin_vertex>', 'vec3 transformed=(S*vec4(position+strayed,1.)).xyz;vCloth=vec4(aCloth.rgb,floor(aTint*255.+.5));vRest=position;')
           if (!depth) s.fragmentShader = FABRIC + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nif(vCloth.a>20.)diffuseColor=vec4(fabric(),1.);'+(close?portraitFragment:'')).replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vCloth.a>20.?.93:vMapUv.x<.66?.52:vMapUv.y>.5&&vMapUv.x<.84?.42:.6;') }
         m.customProgramCacheKey = () => 'crowd' + (depth ? 1 : 0) + (wear ? p.wear.steps+'x'+p.wear.rows : '')+(close?'face':''); return m }
       const m = new THREE.InstancedMesh(g, mk(false), max); m.customDepthMaterial = mk(true); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = l < 2; m.receiveShadow = l === 0; m.renderOrder = 12; m.count = 0; m.userData = { w, c, act, identity }; return m })
@@ -239,18 +274,21 @@ strayed.z-=nod*(position.y-uHead.y);`
       pose=actor.hold
     }
     m.userData.w.setXYZW(i,phase,still,pose,umbrella?this.rainOffset:0)
-    m.userData.c.setXYZ(i,cloth.r,cloth.g,cloth.b)
+    m.userData.c.setXYZW(i,cloth.r,cloth.g,cloth.b,actor.look||0)
     if(m.userData.act) {
       const id=this.p.extras ? actor.face||0 : 0
       const fit=id && (female.has(this.p.name)?women:men)[id-1]
-      m.userData.identity.setXYZW(i,id,fit?fit[4]:0,fit?fit[5]:0,fit?fit[7]:0)
+      const cap=pose!==9 && id>0 && (id%5===1 || id%13===0)
+      m.userData.identity.setXYZW(i,id,fit?fit[4]:0,fit?fit[5]:0,(fit?fit[7]:0)+(cap?1:0))
       const seed=id*7.31+actor.size*145+(actor.who||0)*2.7
       const speaking=!!actor.mouth
       const listening=actor.listener>0
       const jaw=speaking ? actor.mouth() : 0
       const blink=Math.max(0,1-Math.abs((time+seed)%(3.4+actor.size)-.12)/.095)
-      const nod=(speaking?.048:listening?.061:.014)*Math.sin(time*(listening?6:3.1)+seed)
-      m.userData.act.setXYZ(i,jaw,blink,nod)
+      const beat=listening ? Math.max(0,actor.listenFor-actor.listener-.33) : 0
+      const nod=.012*Math.sin(time*2.35+seed)+jaw*.046+
+        (beat>0 && beat<.55 ? .087*Math.sin(beat*11.42) : 0)
+      m.userData.act.setXYZW(i,jaw,blink,nod,actor.mouth?.width?.()||0)
     }
     m.count++ }
   end() { for (const m of this.meshes) { m.visible = m.count > 0; if (m.count) { for (const a of [m.instanceMatrix, m.userData.w, m.userData.c, m.userData.act, m.userData.identity]) {

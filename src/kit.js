@@ -102,9 +102,40 @@ export class Pack {
   static of(items, cell) { let m = packs.get(items); if (!m) packs.set(items, m = {}); return m[cell] ||= new Pack(items, cell); }
 }
 const packs = new WeakMap(), SQ = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2);
+// A conservative horizon for small street details. Test a fan of rays
+// against the existing city height map once per 3 m, not once per object.
+// Leave gaps open around corners and never use this for the skyline.
+const rays=128, tau=2*Math.PI;
+const wall=new Uint8Array(rays), behind=new Uint8Array(rays);
+let prevX=Infinity, prevZ=Infinity, useWalls=false;
+export function streetHorizon(city,x,z,enabled) {
+  useWalls=enabled;
+  if(!enabled || (x-prevX)**2+(z-prevZ)**2<9) return;
+  prevX=x; prevZ=z;
+  for(let i=0;i<rays;i++){
+    const dx=Math.cos(i*tau/rays), dz=Math.sin(i*tau/rays);
+    wall[i]=255;
+    for(let d=9;d<85;d+=4) if(city.roof(x+dx*d,z+dz*d)>=12) {
+      wall[i]=d;
+      break;
+    }
+  }
+  for(let i=0;i<rays;i++) {
+    let edge=0;
+    for(let j=-4;j<=4;j++) edge=Math.max(edge,wall[(i+j)&127]);
+    behind[i]=edge;
+  }
+}
+function hiddenByWall(x,z,d) {
+  const edge=behind[Math.round(Math.atan2(z,x)*rays/tau)&127];
+  return edge<255 && d>edge+18;
+}
+
 /** Many copies of one thing, of which only those near the camera are drawn. items: {x,z,y?,yaw?,s?,color?}, or 'live' when they come and go by the square (load, drop). */
 export class Scatter {
   constructor(scene, items, geo, mat, { min = 0, max = 300, cap = 4000, shadow = false, cast = 64, cell = 60, step = 18 } = {}) {
+    if(!geo.boundingSphere) geo.computeBoundingSphere();
+    this.extent=geo.boundingSphere.radius+geo.boundingSphere.center.length();
     Object.assign(this, { min, max, step, cell, cast }); const live = items === 'live', P = live ? null : Pack.of(items, cell), col = live || !!P.tint; this.packs = new Map(live ? [] : [[0, P]]); this.live = live;
     this.cap = live ? cap : Math.min(cap, P.n); this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, this.cap)); this.mesh.frustumCulled = false; this.mesh.castShadow = shadow; this.mesh.receiveShadow = shadow; this.mesh.count = 0; this.mesh.renderOrder = 10;
     if (col) this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -124,6 +155,8 @@ export class Scatter {
     for (let far = 0; far < 2; far++) { if (far && r <= S) break; const R = far ? r : Math.min(r, S); for (const P of this.packs.values()) { const B = P.box; if (x + R < B[0] || x - R > B[2] || z + R < B[1] || z - R > B[3]) continue; const D7 = P.data, tint = P.tint, i1 = Math.floor(Math.min(x + R, B[2]) / c), j0 = Math.floor(Math.max(z - R, B[1]) / c), j1 = Math.floor(Math.min(z + R, B[3]) / c); for (let i = Math.floor(Math.max(x - R, B[0]) / c); i <= i1; i++) for (let j = j0; j <= j1; j++) {
       const l = P.cells.get(i * 4096 + j); if (!l) continue; if (far) { const X = (i + .5) * c - x, Z = (j + .5) * c - z, D = Math.hypot(X, Z); if (D - C > r || D + C < S || D + C < lo) continue; if (yaw !== null && D > C) { const a = Math.atan2(X, -Z) - yaw; if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > half + .24 + Math.asin(Math.min(1, C / D))) continue; } }
       for (let k = l[0]; k < l[1]; k++) { const q = k * 7, X = D7[q] - x, Z = D7[q + 2] - z, d = Math.sqrt(X * X + Z * Z); if (d > r || n >= this.cap || (d > S) !== (far === 1)) continue;
+        if (K<1 && useWalls && d>34 && d<170 && Math.abs(D7[q+1])<8 &&
+            this.extent*Math.max(Math.abs(D7[q+4]),D7[q+5],Math.abs(D7[q+6]))<6 && hiddenByWall(X,Z,d)) continue;
         if (mobileTrim) {
           // A cornice 18 m overhead never needs its closest mesh. Allow
           // generous overlap at corners and retain two-sided railings.

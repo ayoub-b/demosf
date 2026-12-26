@@ -37,23 +37,36 @@ const scripts = [
 
 export class Conversations {
   next = 0;
-  recent = new Map();
+  constructor(parent=null) {
+    this.behind=!!parent;
+    this.recent=parent?.recent || new Map();
+    if(!parent) this.other=new Conversations(this);
+  }
 
   update(play) {
+    this.advance(play);
+    this.other.advance(play);
+  }
+
+  advance(play) {
     const { audio, G, set } = play.h, { bike, life, sky } = G;
     const sound = audio.street;
     if (!audio.on || !sound?.buffers.neighbours) { this.scene = null; return; }
     const now = sound.c.currentTime;
-    if (now < this.next || now < sound.nextVoice) return;
+    // Leave the foreground caption and direct greetings to the nearest
+    // exchange. A second pair can finish a quieter story on its own clock.
+    if(this.behind && !this.scene && life.pairs.length<2) return;
+    if (now < this.next || (!this.behind && now < sound.nextVoice)) return;
     if (!this.scene) {
       this.next = now + .4;
-      if (play.chat > 0) return;
+      if (!this.behind && play.chat > 0) return;
       const market = Math.hypot(bike.x - 743, bike.z) < 85 && sky.hour > 6 && sky.hour < 20;
       const tram = life.heard?.tram.d < 75;
       const cinema = Math.hypot(bike.x - 509, bike.z - 69) < 52;
       const sea = play.h.coast?.() < 105;
       let best = Infinity;
       for (const pair of life.pairs) {
+        if (this.behind ? pair.distance<6 || pair.distance>20 : pair.distance>14) continue;
         if (pair.until > now || pair.some(q => !q.here || q.wave || q.hop)) continue;
         if (pair.store) {
           if (!sound.buffers.shops) continue;
@@ -82,21 +95,29 @@ export class Conversations {
       if (!this.scene) return;
       this.scene.pair.until = now + 90;
       this.recent.set(this.scene.topic, now + 55);
+      if(this.behind){
+        this.next=now+.34+Math.random()*.52;
+        return;
+      }
     }
 
     const { people, turn, lines, order } = this.scene;
     const person = people[turn % 2];
     const x = person.X - bike.x, z = person.Z - bike.z, d = Math.hypot(x,z);
-    if (!person.here || d > 23 || play.chat > 0 || (order && !people[0].served)) { this.scene = null; return; }
+    if (people.some(q=>!q.here) || d > 23 || (!this.behind && play.chat > 0) || (order && !people[0].served)) { this.scene = null; return; }
     const [start, duration, ar, en, fr] = (order ? orders : takes)[lines[turn]];
     const yaw = life.listenerYaw ?? bike.yaw;
-    sound.utter(order ? 'shops' : 'neighbours', start, duration, person, (x*Math.cos(yaw)+z*Math.sin(yaw))/Math.max(3,d), d/24);
+    sound.utter(order ? 'shops' : 'neighbours', start, duration, person, (x*Math.cos(yaw)+z*Math.sin(yaw))/Math.max(3,d), d/24, this.behind);
     person.talking = duration;
-    people[1-turn%2].listener=duration+.26;
-    play.bubble(person, ar, set.lang === 'ar' ? '' : set.lang === 'fr' ? fr : en, duration + .45);
+    const partner=people[1-turn%2];
+    person.partner=partner;
+    partner.partner=person;
+    partner.listener=duration+.26;
+    partner.listenFor=partner.listener;
+    if(!this.behind) play.bubble(person, ar, set.lang === 'ar' ? '' : set.lang === 'fr' ? fr : en, duration + .45);
     this.next = now + duration + .16 + Math.random() * .16;
     if (++this.scene.turn === lines.length) {
-      play.chat = duration + 3;
+      if(!this.behind) play.chat = duration + 3;
       this.scene = null;
       this.next += 5 + Math.random() * 5;
     }

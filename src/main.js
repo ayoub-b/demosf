@@ -27,7 +27,7 @@ import { Maps } from './map.js';
 import { Finder, toGeo } from './find.js';
 import { UI } from './ui.js';
 import { PLACES, W } from './words.js';
-import { Flat, Scatter, release, rest, near, grab, batch, early } from './kit.js';
+import { streetHorizon, Flat, Scatter, release, rest, near, grab, batch, early } from './kit.js';
 import { waiting, stream, later, bitmap, fill } from './surface.js';
 import { Post, Probe } from './post.js';
 import { buildSigns } from './signs.js';
@@ -456,6 +456,7 @@ function step(dt, now, catchUp = false) {
     // A single deadline covers façade construction, culling and instance uploads.
     // Always advance at least one group to avoid starving a slow device.
     const deadline = begin+2;
+    streetHorizon(G.city,f.x,f.z,level<2 && cam.position.y<5 && mode!=='title');
     const distance = Math.hypot(f.x-tidy[0], f.z-tidy[1]);
     if (distance>15) {
       tidy[0]=f.x; tidy[1]=f.z;

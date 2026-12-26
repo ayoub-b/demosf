@@ -109,6 +109,25 @@ const jobs = {
         total:performance.getEntriesByType('resource').filter(q=>q.name.includes('/people/')).reduce((n,r)=>n+r.decodedBodySize,0),perf:ride.perf().scenery};
     });
     console.log('mobile',JSON.stringify(r));
+    if(process.env.PROFILE){
+      const counts=await p.evaluate(async()=>{
+        const {streetHorizon}=await import('./src/kit.js');
+        const {bike,city,scatters,half}=ride.G;
+        const {x,z,yaw}=bike;
+        const count=enabled=>{
+          streetHorizon(city,x,z,enabled);
+          let tris=0;
+          for(const s of scatters){
+            s.update(x,z,true,yaw,half);
+            const m=s.mesh,g=m.geometry;
+            if(m.visible) tris+=m.count*(g.index||g.attributes.position).count/3;
+          }
+          return Math.round(tris);
+        };
+        return {all:count(false),culled:count(true)};
+      });
+      ok('same camera mobile street geometry',counts.culled>0 && counts.culled<=counts.all,JSON.stringify(counts));
+    }
     if (process.env.PROFILE) {
       console.log(await p.evaluate(()=>{
         const {G,act,step,draw}=ride,r=G.renderer, f=r.renderBufferDirect, data={};
@@ -379,13 +398,22 @@ const jobs = {
       const life = Object.create(Object.getPrototypeOf(ride.G.life));
       const p={ x:0,z:0,yaw:0,v:0 }, person={ X:0,Z:-8 };
       Object.assign(life,{city:{roof:(x,z)=>z< -2 && z> -6 ? 7 : 0},cell:new Map(),people:[person],r:()=>0,news:[]});
-      life.react(person,p,.02,8,true);
+      life.ring(p); life.react(person,p,.02,8,true);
       if (life.news.length || life.someone(p)) return false;
       life.city.roof=()=>0;
-      life.react(person,p,.02,8,true);
-      return life.news.length===1 && life.someone(p)===person;
+      life.ring(p); life.react(person,p,.02,8,true);
+      if(life.news.length!==1 || life.someone(p)!==person)return false;
+      const walker={X:0,Z:-4,dx:0,dz:-1,yaw:0,link:2};
+      life.people.push(walker);
+      life.waved=0;
+      life.ring(p);
+      if(life.noticed!==walker)return false;
+      for(let i=0;i<20;i++) life.react(walker,p,.025,4,i===0);
+      if(Math.abs(walker.look)<.45 || walker.wave || !walker.makeRoom)return false;
+      for(let i=0;i<100;i++) life.react(walker,p,.025,4,false);
+      return life.news.length===2 && !walker.notice && Math.abs(walker.look)<.02;
     });
-    ok('only pedestrians with a clear view greet the rider',wall);
+    ok('bell respects walls, selects one walker, turns the head and releases attention',wall);
     const free = await p.evaluate(() => {
       const noCup = !document.querySelector('[data-a=brief]') && !document.querySelector('.menu').textContent.includes('★');
       const toggle = name => document.querySelector('[data-sw='+name+']').click();
@@ -619,13 +647,13 @@ const jobs = {
       const tracks=orders.every(([offset,length])=>{
         const clock={currentTime:0};
         const jaw=speechMotion(s.buffers.shops,offset,length,clock,0);
-        const values=[];
+        const values=[], widths=[];
         for(let i=0;i<length*50;i++) {
           clock.currentTime=i/50;
-          values.push(jaw());
+          values.push(jaw()); widths.push(jaw.width());
         }
         clock.currentTime=length;
-        return jaw()===0 && Math.max(...values)>.55 && Math.min(...values)<.42;
+        return jaw()===0 && jaw.width()===0 && Math.max(...widths)-Math.min(...widths)>.18 && Math.max(...values)>.55 && Math.min(...values)<.42;
       });
       const valid = tracks && orders.every(([offset,length])=>offset+length<=s.buffers.shops.duration+.01) && takes.every(([offset,length]) => offset+length <= s.buffers.neighbours.duration+.01) && voices.every(([, ar, start, duration]) => lines.has(ar) && start >= 0 && start + duration <= s.buffers.voices.duration + .01);
       const car = { d: 9, kind: 'taxi', pan: -.5, v: 9, close: 10 }, moped = { ...car, kind: 'scooter' };
@@ -718,6 +746,69 @@ const views = { hall: [-1150, -1330, -.25, 16], tower: [-1150, -1375, -.7, 10], 
 const view = async names => { const p = await page(); await p.click('[data-mode=ride]'); for (const n of names) { const [x, z, yaw, h] = views[n]; await p.evaluate(([x, z, yaw, h, third, street]) => { ride.act.set('cam', third ? 'third' : 'first'); ride.set.flow = false; ride.act.hour(h); const b = ride.G.bike; Object.assign(b, { x, z, yaw, v: 0, steer: 0 }); const s = ride.G.city.nearestStreet(x, z, e => e.kind <= 5 && e.w > 3); if ((street || ride.G.city.clearance(x, z, 1.5) < 1.5) && s) { b.x = s.x; b.z = s.z; if (street) { const q = s.edge.path.at(s.s), k = q.dx * Math.sin(yaw) - q.dz * Math.cos(yaw) < 0 ? -1 : 1; b.yaw = Math.atan2(q.dx * k, -q.dz * k); b.x -= q.dz * k * s.edge.w * .28; b.z += q.dx * k * s.edge.w * .28; } } for (let i = 0; i < 50; i++) ride.step(1 / 30, i * 33); }, [x, z, yaw, h, n === 'third', ['boulevard', 'medina', 'night', 'third', 'twins'].includes(n)]); await p.evaluate(() => { document.getElementById('toast').style.display = 'none'; }); await shot(p, 'v-' + n); if (process.env.COUNT) console.log(n, await p.evaluate(() => { const l = {}; ride.G.scene.traverseVisible(o => { if (!o.isMesh || !o.geometry.attributes.position) return; const t = (o.geometry.index?.count || o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1), k = (o.parent?.parent ? 'group' : 'top') + '/' + (o.isInstancedMesh ? 'inst' : 'mesh') + (o.castShadow ? '+shadow' : ''); l[k] = (l[k] || 0) + t | 0; }); return JSON.stringify([ride.info().calls, ride.info().triangles, l]); })); } };
 // Follow the ribbon through both gates using only virtual gamepad inputs.
 // Live traffic can block the way. Report position and progress on a failed attempt.
+// Close-up animation review using the same rig, expression shader and first
+// three Darija takes as a ride. Optional output is a 25 fps sequence.
+if (only.includes('dialogue')) jobs.dialogue=async()=>{
+  const {writeFile}=await import('node:fs/promises');
+  const p=await browser.newPage();
+  await p.route('**/src/main.js',r=>r.fulfill({contentType:'text/javascript',body:''}));
+  p.on('console',m=>{if(m.type()==='error')ok('no dialogue shader errors',false,m.text().slice(-800))});
+  await p.goto(url);
+  await p.evaluate(async()=>{
+    const T=await import('three'),{Crowd,loadPerson}=await import('./src/people.js');
+    const {speechMotion}=await import('./src/soundscape.js'),{takes}=await import('./src/conversations.js');
+    const c=new OfflineAudioContext(1,1,24000);
+    const audio=await c.decodeAudioData(await (await fetch('./assets/audio/neighbours.mp3')).arrayBuffer());
+    const clock={currentTime:0};
+    const clips=takes.slice(0,3).map(([start,duration],i)=>({
+      start,end:start+duration,mouth:speechMotion(audio,start,duration,clock,start)
+    }));
+    const scene=new T.Scene(),camera=new T.OrthographicCamera(-.49,.49,.276,-.276,.01,8);
+    camera.position.z=3;
+    const r=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+    r.setSize(768,432);
+    r.setClearColor(0xe4dbce);
+    scene.add(new T.HemisphereLight(0xfffaff,0xffddbe,1.66));
+    const key=new T.DirectionalLight(0xfff2dc,2.1);
+    key.position.set(1,2,2);
+    scene.add(key);
+    const people=await Promise.all(['nadia','imane'].map(loadPerson));
+    const actors=people.map((p,i)=>{
+      const cast=new Crowd(p,1), id=p.bones.indexOf('head'), k=(p.bones.length*(p.frames+6)+id)*12;
+      const at=[0,1,2].map(n=>p.joints[id].reduce((v,x,j)=>v+x*p.anim[k+4*n+j],p.anim[k+4*n+3]));
+      const sign=i?1:-1;
+      const matrix=new T.Matrix4().makeTranslation(.207*sign,-.023,0)
+        .multiply(new T.Matrix4().makeRotationY(Math.PI-.70*sign))
+        .multiply(new T.Matrix4().makeTranslation(...at.map(x=>-x)));
+      const actor={face:i?8:3,who:i?6:2,size:1};
+      const color=new T.Color(i?'#6d2f24':'#355d5e');
+      scene.add(cast.meshes[0]);
+      return {actor,cast,matrix,color,sign};
+    });
+    window.frame=t=>{
+      clock.currentTime=t;
+      const active=clips.findIndex(q=>t>=q.start && t<q.end);
+      actors.forEach(({actor,cast,matrix,color,sign},i)=>{
+        actor.look=sign*(.16+.065*Math.sin(t*2.7+actor.face));
+        actor.mouth=active%2===i?clips[active].mouth:null;
+        actor.listener=active>=0 && !actor.mouth?clips[active].end-t:0;
+        actor.listenFor=active>=0?clips[active].end-clips[active].start:0;
+        cast.begin();
+        cast.add(0,matrix,.2,1,color,6,false,actor,t);
+        cast.end();
+      });
+      r.render(scene,camera);
+      return r.domElement.toDataURL('image/png').split(',')[1];
+    };
+  });
+  const frames=out?151:4;
+  for(let i=0;i<frames;i++) {
+    const png=await p.evaluate(t=>window.frame(t),i/25);
+    if(out) await writeFile(out+'/frame'+String(i).padStart(3,'0')+'.png',Buffer.from(png,'base64'));
+  }
+  ok('two seated speakers rendered with decoded Darija',true,frames);
+  await p.close();
+};
 if (only.includes('course')) jobs.course = async () => {
     const p = await fast();
     await p.evaluate(() => { ride.act.set('game',true); ride.act.start('ride'); ride.act.menu(); });
