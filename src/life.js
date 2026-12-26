@@ -1,4 +1,4 @@
-import { staffShops, errand } from './errands.js';
+import { staffShops, errand, followExit } from './errands.js';
 import { obstructed } from './soundscape.js';
 import { signalSpeed, bendSpeed, crossingSpeed, pullAway } from './traffic.js';
 // Everything that moves on its own: traffic, trams, people, pigeons, gulls and the fountain.
@@ -184,12 +184,15 @@ export class Life {
       }
       if (q.shop) {
         if (q.walking) pose = -1;
-        else if (q.served || !q.visit) pose = 3.48 + .42*Math.sin(T*2.15+q.ph);
+        else if (q.served || !q.visit) {
+          const listening=q.visit ? q.shop.staff.seller.talking>0 : q.shop.staff.customer?.talking>0;
+          pose=3.12+.11*Math.sin(T*1.6+q.ph*6)+(listening?.22:0)+1.44*(q.collect||0);
+        }
         else pose = q.visit===2 ? 8 : 3;
       }
       if (q.talking > 0) {
         q.talking -= dt;
-        if (!q.sits) pose = 4.12 + .8 * Math.sin(T * 6 + q.ph);
+        if (!q.sits && !q.walking) pose = 4.03 + .71 * Math.sin(T * (4.4+q.size) + q.ph*6);
         yaw += .06 * Math.sin(T * 5);
       }
       if (w >= 0) { pose = w; yaw = Math.atan2(-dx, dz); } this.show(q, eye, yaw, pose, q.sits ? .03 : q.hop ? Math.sin(q.hop / .45 * Math.PI) * .16 : 0);
@@ -374,7 +377,10 @@ export class Life {
     for(let i=this.departures.length-1;i>=0;i--) {
       const q=this.departures[i];
       if(Math.hypot(q.X-p.x,q.Z-p.z)>85) this.departures.splice(i,1);
-      else this.walk(q,dt,p,eye,bell,false,fx,fz);
+      else if (q.points) {
+        const moving=followExit(q,this,p,dt,fx,fz);
+        this.show(q,eye,q.yaw,moving?-1:3);
+      } else this.walk(q,dt,p,eye,bell,false,fx,fz);
     }
     this.stay(p, dt, bell, eye);
     this.fin(this.bags,this.bags.count);

@@ -1,5 +1,48 @@
 import { atShop, isTrading, trades } from './commerce.js';
 
+import { approaches } from './approaches.js';
+
+const mapped = new Map(approaches.map(row=>[row[0],row]));
+function surveyedExit(shop,W) {
+  const row=mapped.get(shop.seed);
+  if (!row || Math.hypot(shop.x-row[1],shop.z-row[2])>.01) return;
+  const [,,,sign,link,from,s,cross,...points]=row;
+  const to=W.a[link]===from ? W.b[link] : W.a[link];
+  if (W.over[link] || from!==W.a[link] && from!==W.b[link]) return;
+  const X=points.at(-2), Z=points.at(-1), l=W.length(link);
+  const x=W.pts[from*2], z=W.pts[from*2+1];
+  if (Math.hypot(x+(W.pts[to*2]-x)*s/l-X,z+(W.pts[to*2+1]-z)*s/l-Z)>.01) return;
+  return {sign,link,from,to,s,X,Z,points,cross};
+}
+
+// Connect the last few metres of pavement before joining Walks. Each leg
+// follows an obstacle-checked polyline. Curb waits use the normal traffic gap.
+export function followExit(q,life,p,dt,fx,fz) {
+  const i=q.leg*2, x=q.points[i]-q.X,z=q.points[i+1]-q.Z,d=Math.hypot(x,z);
+  const crossing=q.leg+1===q.cross;
+  if (d>.0001) { q.dx=x/d; q.dz=z/d; }
+  let wait=false;
+  if (crossing && !q.committed) {
+    q.len=d;
+    q.scan=(q.scan||0)+dt;
+    if(q.scan>.7 && life.gap(q,p,fx,fz)) q.committed=true;
+    else wait=true;
+  }
+  let yaw=Math.atan2(q.dx,-q.dz)-q.yaw;
+  if(wait) yaw+=.86*Math.sin(q.scan*4);
+  q.yaw+=Math.atan2(Math.sin(yaw),Math.cos(yaw))*(1-Math.exp(-dt*8));
+  if (wait) return false;
+  if(crossing) life.over.push(q);
+  const a=Math.min(d,(crossing?1.62:q.pace)*dt);
+  q.X+=a*q.dx; q.Z+=a*q.dz;
+  q.ph+=a/(q.size*1.38);
+  if (a>=d && ++q.leg*2>=q.points.length) {
+    q.points=null;
+    life.city.walks.aim(q);
+  }
+  return true;
+}
+
 // Two customers share a queue on wide footways. Offset each shop's clock so
 // neighbours don't all turn, collect a purchase or walk off at the same time.
 function position(phase, span) {
@@ -30,7 +73,7 @@ export function staffShops(city,put) {
       const [x,z]=atShop(shop,span*sign,2.48);
       return city.walks?.pavement(x,z,sign*shop.dx,sign*shop.dz,city);
     };
-    let sign=1, exit=findExit(1);
+    let exit=surveyedExit(shop,city.walks) || findExit(1), sign=exit?.sign || 1;
     if (!exit) {
       exit=findExit(-1);
       if (exit) sign=-1;
@@ -50,7 +93,8 @@ export function staffShops(city,put) {
 // a pedestrian actually passes the entrance. Transfer their appearance and gait.
 function invite(q,life,T) {
   const {shop}=q, staff=shop.staff;
-  if(!staff.exit || life.departures.length>=24 || T<q.askAgain || T<staff.busy || Math.hypot(shop.x-life.lastX,shop.z-life.lastZ)>38) return;
+  if(!staff.exit || T<q.askAgain || T<staff.busy || life.departures.length>=24) return;
+  if((shop.x-life.lastX)**2+(shop.z-life.lastZ)**2>38**2) {q.askAgain=T+1;return;}
   q.askAgain=T+.36;
   const [x,z]=atShop(shop,-staff.sign*staff.span,1.9);
   const I=Math.floor(x/2), J=Math.floor(z/2);
@@ -77,7 +121,10 @@ export function errand(q,hour,T,dt,life) {
   q.here = isTrading(trades[shop.type],hour);
   if (!q.here) {q.lastVisit=undefined;return;}
   if (!q.visit) {
-    q.yaw = shop.yaw + .17*Math.sin(T*.82+q.ph);
+    const buyer=staff.customer;
+    const attentive=buyer?.here && (buyer.served || buyer.walking && Math.hypot(q.x-buyer.x,q.z-buyer.z)<2.7);
+    const target=attentive ? Math.atan2(buyer.x-q.x,q.z-buyer.z) : shop.yaw+.21*Math.sin(T*.68+q.ph*6);
+    q.yaw+=Math.atan2(Math.sin(target-q.yaw),Math.cos(target-q.yaw))*(1-Math.exp(-dt*5));
     return;
   }
   // Seed the scene only when it first streams in. A customer never reverses
@@ -106,13 +153,17 @@ export function errand(q,hour,T,dt,life) {
   let x=shop.x+shop.dx*side+shop.dz*out, z=shop.z+shop.dz*side-shop.dx*out;
   let leaving;
   const exit=staff.exit;
+  if (phase>=25 && life && (x-life.lastX)**2+(z-life.lastZ)**2>85**2) {
+    q.here=false;
+    q.vacant=true;
+    return;
+  }
   if (exit && phase>=25 && life && life.departures.length<32) {
-    const progress=Math.min(1,(phase-25)*1.25/Math.max(.01,exit.d));
+    const progress=exit.points ? 1 : Math.min(1,(phase-25)*1.25/Math.max(.01,exit.d));
     leaving=Math.atan2(exit.X-x,z-exit.Z);
-    x+=(exit.X-x)*progress;
-    z+=(exit.Z-z)*progress;
+    if (!exit.points) { x+=(exit.X-x)*progress; z+=(exit.Z-z)*progress; }
     if (progress>=1) {
-      const walker={...exit,who:q.who,size:q.size,color:q.color,f:q.f,yaw:q.yaw,
+      const walker={...exit,X:x,Z:z,leg:0,who:q.who,size:q.size,color:q.color,f:q.f,yaw:q.yaw,
         carry:q.carry,ph:q.ph,pace:1.28*staff.pace,paid:true,keep:.13,wait:0,avoid:0};
       life.city.walks.aim(walker);
       life.departures.push(walker);
@@ -121,7 +172,12 @@ export function errand(q,hour,T,dt,life) {
       return;
     }
   }
+  if (phase>=3 && phase<21.8) staff.customer=q;
   q.served = phase>=6 && phase<21;
+  // The shopkeeper reaches first, the customer takes the purchase a beat later.
+  const collect=phase-19.85;
+  q.collect=Math.max(0,1-Math.abs(collect-.35)/.78);
+  if(staff.customer===q) staff.seller.collect=Math.max(0,1-Math.abs(collect+.32)/.93);
   q.carry = shop.type!==5 && phase>20.6;
   q.available = phase>=6 && phase<10.5;
   const distance = Math.min(.25,Math.hypot(x-q.x,z-q.z));

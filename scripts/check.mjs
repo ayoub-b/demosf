@@ -7,6 +7,55 @@ const page = async (o = {}, real, suffix = '') => { const c = await browser.newC
 const fast = async (o = {}) => { const p = await page({ viewport: { width: 640, height: 360 }, ...o }); await p.evaluate(() => ride.level(0)); return p; }; // the logic does not need the full picture
 const shot = async (p, n) => { await p.waitForFunction(() => !ride.busy(), null, { timeout: 40000, polling: 50 }); await p.evaluate(() => { ride.G.maps.finish(1e9); ride.level(2); ride.G.renderer.setPixelRatio(1); for (let i = 0; i < 7; i++) ride.step(.003, 500); ride.draw(); }); if (out) await p.screenshot({ path: `${out}/${n}.png`, timeout: 120000 }); };
 const jobs = {
+  async district() {
+    const p=await page({viewport:{width:740,height:375},isMobile:true,hasTouch:true},false,'?place=shops');
+    await p.evaluate(()=>ride.level(0)); await p.click('[data-mode=ride]');
+    const report=await p.evaluate(async()=>{
+      const {city}=ride.G, shops=city.shops.filter(q=>q.staff);
+      const {followExit}=await import('./src/errands.js');
+      let connected=0, walked=0, waited=0,minClearance=10,rail=false,invalid=[];
+      for(const shop of shops) {
+        const {span,sign,exit}=shop.staff;
+        if(!exit) {invalid.push(shop.seed);continue;}
+        connected++;
+        if(!exit.points) continue;
+        const q={...exit,leg:0,ph:0,size:1,pace:1.28,yaw:0,
+          X:shop.x+shop.dx*span*sign+shop.dz*2.48,
+          Z:shop.z+shop.dz*span*sign-shop.dx*2.48};
+        let blocked=0;
+        const scene={city,over:[],gap:()=>++blocked>12};
+        for(let i=0;q.points && i<3000;i++){
+          const moving=followExit(q,scene,{},.04,0,1);
+          if(q.committed&&blocked<=12) throw Error('Crossing entered early');
+          if(!moving&&blocked===12) waited++;
+          minClearance=Math.min(minClearance,city.clearance(q.X,q.Z,.5));
+          rail ||= city.railed(q.X,q.Z,1.25);
+        }
+        if(!q.points && Math.hypot(q.X-exit.X,q.Z-exit.Z)<.01 && Number.isFinite(q.dx+q.dz)) walked++;
+        else invalid.push(shop.seed);
+      }
+      return {shops:shops.length,connected,walked,waited,minClearance,rail,invalid};
+    });
+    ok('all staffed shops have an exit',report.shops===220 && report.connected===report.shops,JSON.stringify(report));
+    ok('surveyed paths clear walls, avoid rails and wait at kerbs',
+      report.walked===94 && report.waited===3 && report.minClearance>.26 && !report.rail && !report.invalid.length);
+    const r=await p.evaluate(()=>{
+      const {G,act,step}=ride; act.set('cam','first');act.set('flow',false);act.hour(16);
+      const vals=[];
+      for(let i=0;i<510;i++){
+        const t=performance.now();
+        step(.02,i*20);
+        if(i>=90)vals.push(performance.now()-t);
+      }
+      vals.sort((a,b)=>a-b);
+      const crowd=G.life.cast.flatMap(c=>c.meshes);
+      const count=()=>crowd.reduce((a,m)=>a+m.count,0);
+      const tris=()=>crowd.reduce((a,m)=>a+m.count*m.geometry.index.count/3,0);
+      return {median:vals[210],p95:vals[399],p99:vals[415],people:count(),tris:tris(),draws:crowd.filter(m=>m.visible).length,
+        total:performance.getEntriesByType('resource').filter(q=>q.name.includes('/people/')).reduce((n,r)=>n+r.decodedBodySize,0),perf:ride.perf().scenery};
+    });
+    console.log('mobile',JSON.stringify(r));await p.close();
+  },
   async systems() {
     const p = await browser.newPage();
     await p.goto(url + 'src/feedback.js');
@@ -131,7 +180,7 @@ const jobs = {
       return {links,shops:shops.length, named:shops.filter(s=>s.index>=24).map(s=>s.name),
         counters:shops.filter(s=>s.display).length,active:shops.filter(s=>s.staff).length,paths:shops.filter(s=>s.staff?.exit).length};
     });
-    ok('street shops on the corridor', coverage.links && coverage.shops>100 && coverage.counters>60 && coverage.named.length>=3 && coverage.active>50,JSON.stringify(coverage));
+    ok('street shops on the corridor', coverage.links && coverage.shops>100 && coverage.counters>60 && coverage.named.length>=3 && coverage.active===220 && coverage.paths===coverage.active,JSON.stringify(coverage));
     const order=await p.evaluate(async()=>{
       const {play,step,G}=ride, street=play.h.audio.street;
       await street.ready;
