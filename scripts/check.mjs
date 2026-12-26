@@ -78,6 +78,12 @@ const jobs = {
       ride.act.menu();
     });
     await p.click('[data-a=brief]');
+    if(out) await p.screenshot({path:out+'/cup.png'});
+    ok('all race controls visible on short screens', await p.evaluate(() =>
+      [...document.querySelectorAll('.courses button,.cup .go')].every(b=>{
+        const rect=b.getBoundingClientRect();
+        return rect.top >= 0 && rect.bottom <= innerHeight;
+      })));
     await p.click('[data-a=startRun]');
     const r = await p.evaluate(() => {
       const { state, act, G, step, play } = ride;
@@ -169,6 +175,12 @@ const jobs = {
       !contacts.sound[0][1] && contacts.sound[1][1] && contacts.buzz[0][0] === 'iron' && contacts.buzz[1][0] === 'ironRear' &&
       contacts.buzz[1][1] - contacts.buzz[0][1] === 10 && contacts.buzz[1][2] < 0 && contacts.buzz[0][2] > 0 && contacts.impulse > 0, JSON.stringify(contacts));
     if (out) await shot(p, 'market-run');
+    const locked = await p.evaluate(() => {
+      ride.act.set('rain',true);
+      return !ride.G.bike.wet;
+    });
+    ok('weather is locked once the event begins', locked);
+    await p.evaluate(() => ride.act.quitRun());
     const brake = await p.evaluate(() => {
       const b = ride.G.bike;
       const stop = wet => {
@@ -177,11 +189,37 @@ const jobs = {
         for (let i=0; test.v>0 && i<300; i++) b.update.call(test, 1/120, { go:-1, turn:0 });
         return test.dist;
       };
-      return { dry:stop(false), wet:stop(true), visible:ride.G.drops.visible };
+      return { dry:stop(false), wet:stop(true), visible:ride.G.drops.visible, far:ride.G.cam.far };
     });
-    ok('showers lengthen stopping distance', brake.visible && brake.wet > brake.dry*1.25, JSON.stringify(brake));
+    ok('showers lengthen stopping distance', brake.visible && brake.far === 590 && brake.wet > brake.dry*1.25, JSON.stringify(brake));
+    const wetRace = await p.evaluate(() => {
+      ride.act.startRun('market');
+      const separate = !ride.state().run.best.time;
+      const b = ride.G.bike;
+      dispatchEvent(new KeyboardEvent('keydown', { code:'ArrowUp', key:'ArrowUp' }));
+      for(let i=0;i<80;i++) ride.step(.04,i*40);
+      dispatchEvent(new KeyboardEvent('keyup', { code:'ArrowUp', key:'ArrowUp' }));
+      return separate && b.v>2 && b.wet && !!JSON.parse(localStorage.getItem('casa.market')).time;
+    });
+    ok('wet event has its own ghost and preserves dry record',wetRace);
     if (out) await shot(p, 'wet');
-    await p.evaluate(() => ride.act.set('rain', false));
+    const spray = await p.evaluate(async () => {
+      const { depth } = await import('./src/spray.js');
+      const s=ride.G.spray, sounds=[], fake={splash:(k,pan,d)=>sounds.push({k,pan,d})};
+      s.next=0;
+      let x=0;
+      while(x<100 && depth(x,0)<.95) x+=.1;
+      const b={x,z:.5,v:9,yaw:0,wet:true};
+      const car={X:x+4,Z:0,yaw:0,half:2,v:10};
+      while(car.X<x+17 && depth(car.X+.74,-1.22)<.95) car.X+=.1;
+      s.update(.04,b,[car],0,fake);
+      const n=s.live;
+      b.v=0;
+      for(let i=0;i<22;i++) s.update(.04,b,[],0,fake);
+      return {sounds,n,settled:!s.live};
+    });
+    ok('puddle spray follows bike and passing car then falls',spray.n>0 && spray.settled && spray.sounds.length===2 &&
+      spray.sounds[1].pan>0, JSON.stringify(spray));
     const rejoin = await p.evaluate(() => {
       const r=ride.state().run; r.started=true;
       const before=r.penalty; ride.act.menu();

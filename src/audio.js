@@ -47,6 +47,16 @@ export class Audio {
   }
   ting() { for (const t of [0, .11, .24]) for (const [f, v] of [[2093, .11], [2131, .06], [4190, .05], [5630, .03], [7900, .012]]) this.tone(f * (1 + (R() - .5) * .002), t, 1.3 - t, v * (t ? .8 : 1), 'sine', this.world); this.tone(2093, .02, 1.2, .05, 'sine', this.echo); }
   thud(v) { this.hiss(120, 0, .25, Math.min(.9, v * .12), .8); this.tone(74, 0, .2, Math.min(.5, v * .06), 'sine', this.world, .6); for (const f of [1870, 2440, 3310]) this.tone(f, .015, .35, .018); this.hiss(3000, .03, .12, .08, 2); }
+  splash(strength, pan, distance) {
+    if (!this.c || !this.on) return;
+    const k = strength / (1 + distance*.31);
+    const out = this.c.createStereoPanner();
+    out.pan.value = Math.max(-1,Math.min(1,pan));
+    out.connect(this.world);
+    this.hiss(550 + R()*210, 0, .14, k*.23, .62, out);
+    this.hiss(3100 + R()*1100, .02, .38, k*.12, .48, out);
+    this.hiss(5500, .065, .18, k*.041, .74, out);
+  }
   seam(strength, iron, rear) {
     if (!this.c || !this.on) return;
     const k = strength * (rear ? .84 : 1);

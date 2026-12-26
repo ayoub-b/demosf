@@ -1,4 +1,5 @@
 // Everything that lies flat. The city is level, so the layers are painted over each other after everything that stands on them, and leave no depth: they can never flicker, and what a house hides is never shaded.
+import { pools, poolGLSL } from './spray.js';
 import * as THREE from 'three';
 import { Flat } from './kit.js';
 import { picture } from './surface.js';
@@ -27,7 +28,7 @@ const LOOK = {
   plaza: ['esplanade', 12, 'c*=.88+.2*gn(w*.09);c*=.93+.12*gn(w*.9);'], green: ['grass', 2, 'c*=.75+.5*gn(w*.16);c=mix(c,c*vec3(1.5,1.15,.8),smoothstep(.55,.85,gn(w*.05+3.))*.6);'], pitch: ['grass', 2, 'c*=.95+.2*step(.5,fract(w.x/11.));'],
   kerb: ['plaster', 3, 'c*=vec3(.62,.59,.54)*(.85+.3*gn(w*.8));c*=1.-.35*smoothstep(.95,.98,fract(vS.x));'], line: ['asphalt', 4, 'float wear=smoothstep(.30,.62,gn(w*2.3)*.55+gn(w*9.)*.35+gn(w*.3)*.2);c=mix(c*2.,vec3(.62,.60,.55)*(.8+c*2.4),wear);'], plain: ['asphalt', 4, ''] };
 const water = `if(uRain>.5){
-  float pool=smoothstep(.57,.72,gn(w*.53)*.69+gn(w*1.95)*.23+gn(w*8.)*.08);
+  float pool=depthAt(w);
   c*=.53-.22*pool;
   gRough=mix(.41*gRough+.085,.2,pool);
   gBump*=.81-.72*pool;
@@ -45,10 +46,10 @@ const water = `if(uRain>.5){
 let rain, seconds, night = { value: 0 }; const flat = { depthWrite: false };
 
 export function groundMat(color, detail, extra = {}) {
-  const [pic, size, code] = LOOK[detail], m = new THREE.MeshStandardMaterial({ color, roughness: 1, envMapIntensity: .35, ...flat, ...extra }), u = { tC: { value: picture(pic + '_c.webp', true) }, tN: { value: picture(pic + '_n.webp') }, uNight: night, uRain: rain, seconds };
+  const [pic, size, code] = LOOK[detail], m = new THREE.MeshStandardMaterial({ color, roughness: 1, envMapIntensity: .35, ...flat, ...extra }), u = { tC: { value: picture(pic + '_c.webp', true) }, tN: { value: picture(pic + '_n.webp') }, uNight: night, uRain: rain, tPool: { value:pools }, seconds };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u); s.vertexShader = 'varying vec3 vW;attribute vec2 aS;varying vec2 vS;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_BATCHING\nvW=(modelMatrix*batchingMatrix*vec4(transformed,1.)).xyz;\n#else\nvW=(modelMatrix*vec4(transformed,1.)).xyz;\n#endif\nvS=aS;');
-    s.fragmentShader = 'varying vec3 vW;varying vec2 vS;uniform sampler2D tC,tN;uniform float uNight,uRain,seconds;float gRough,gGlow;vec2 gBump;' + NOISE + '\n' + s.fragmentShader
+    s.fragmentShader = 'varying vec3 vW;varying vec2 vS;uniform sampler2D tC,tN,tPool;uniform float uNight,uRain,seconds;float gRough,gGlow;vec2 gBump;' + NOISE + poolGLSL + '\n' + s.fragmentShader
       .replace('#include <color_fragment>', `{vec2 w=vW.xz,q=vec2(w.x,-w.y)/${size.toFixed(1)};vec4 t=texture2D(tC,q);vec3 c=t.rgb;gRough=t.a;gBump=(texture2D(tN,q).xy*2.-1.)*exp(-length(cameraPosition-vW)*.012);${code}${['street','asphalt','paving','line','setts','plaza'].includes(detail) ? water : 'c*=1.-.23*uRain;'}diffuseColor.rgb*=c;gGlow=.05+.22*pow(gn(w*.045+5.),2.);}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(gRough,.2,1.);')
       .replace('#include <normal_fragment_maps>', 'normal=normalize((viewMatrix*vec4(gBump.x,1.,-gBump.y,0.)).xyz);')

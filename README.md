@@ -67,7 +67,7 @@ The clock follows simulated riding time, starting on the first forward pedal str
 
 On touchscreens, slide farther from the middle of the steering arrows for a sharper turn. Touch high on the brake for light pressure and slide down for full braking. Hold to stay stopped, then release and press again to back up. Dirt and setts offer less grip than asphalt.
 
-Enable **Atlantic showers** beside the time controls for rain, reduced visibility and wet-road braking. The setting persists locally and the extra audio only downloads with rain and sound enabled. All weather conditions share the same personal bests.
+Enable **Atlantic showers** beside the time controls for rain, reduced visibility and wet-road braking. The setting persists locally and the extra audio only downloads with rain and sound enabled. Weather locks when a race starts. Dry and wet rides have separate records and replays. The Cup counts the higher medal on each route across both conditions.
 
 On supported devices the sound section of the menu offers **Off**, **Light** and **Full** vibration. Light keeps event cues and skips continuous road feedback. Full also gives brief pulses on rough surfaces. Reduced motion defaults to Off. The game uses the browser Vibration API or a connected gamepad’s dual-rumble actuator. iPhone Safari does not expose the Vibration API. The brake gauge and bell animation also work without phone vibration.
 

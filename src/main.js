@@ -1,3 +1,4 @@
+import { Spray } from './spray.js';
 import { Directions } from './directions.js';
 import { showers } from './weather.js';
 import { RoadDetails } from './road.js';
@@ -46,10 +47,12 @@ const stats = new FrameStats();
 const feedback = new Feedback(set);
 let run = null;
 let selected = courses[0], ghost;
-const bestRun = c => store.get('casa.' + c.id, {});
+const recordKey = (c, wet = set.rain) => 'casa.' + c.id + (wet ? '.wet' : '');
+const bestRun = (c, wet) => store.get(recordKey(c,wet), {});
 function cup() {
   const results = courses.map(c => bestRun(c));
-  const score = courses.reduce((n,c,i) => n + medal(c, results[i].time), 0);
+  const score = courses.reduce((n,c,i) =>
+    n + Math.max(medal(c,results[i].time),medal(c,bestRun(c,!set.rain).time)), 0);
   return { results, score };
 }
 const act = {
@@ -105,11 +108,16 @@ const act = {
   share(o, done) { const u = act.link(o); if (navigator.share && matchMedia('(pointer:coarse)').matches) navigator.share({ url: u, title: placeName(o) || T().city }).then(() => 0, e => { if (e.name !== 'AbortError') copy(); }); else copy(); function copy() { (navigator.clipboard?.writeText(u) || Promise.reject()).then(() => done(true), () => done(false)); } }, close() { ui.close(); open = false; if (mode === 'title') return; canvas.focus(); keep(); },
   pause() { open = true; }, click() { audio.click(); }, garage() { open = true; ui.garage(save, by => play.has(by), (k, id) => play.wear(k, id)); }, tour() { act.close(); act.start('tour'); },
   bell() { feedback.pulse('bell'); if (!calm) ui.ring(); audio.bell(); rung = .4; }, stop() { if (G && !open && !run && mode !== 'title') { if (!stops.at) auto = false; stops.go(); } }, lang(l) { ui.lang(l); slowTick = 0; if (G) keep(); },
-  set(k, v) { set[k] = v;
+  set(k, v) {
+    if (k === 'rain' && run) return;
+    set[k] = v;
     if (k === 'haptics') { feedback.stop(); feedback.pulse('bell'); }
     if (k === 'rain') {
       G.sky.rain.value = +v; G.sky.setHour(hour, true);
+      G.cam.far = v ? G.sky.scene.fog.far : 9000;
+      G.cam.updateProjectionMatrix();
       G.bike.wet = G.drops.visible = v;
+      if (!v) { G.spray.live=0; G.spray.mesh.visible=false; }
       G.road.material.roughness = v ? .3 : .74;
       still = 1; shadowTick = 0;
     }
@@ -157,7 +165,7 @@ function finishRun() {
   const t = T(), { time, split, penalty, best } = run;
   const record = !best.time || time < best.time;
   run.track(G.bike, true);
-  if (record) store.set('casa.' + selected.id, { time, split, trace: run.trace });
+  if (record) store.set(recordKey(selected), { time, split, trace: run.trace });
   const rank = medal(selected, time), score = cup().score;
   const lines = [[t.cup, score + ' / 9 ★'], [t.split, clock(split)], [t.penalty, '+' + penalty / 1000 + ' s'], [t.bestRun, clock(record ? time : best.time)]];
   stopJobs();
@@ -340,6 +348,7 @@ function step(dt, now, catchUp = false) {
     stops.look(dt, mode === 'ride' && !auto && !run); if (stops.at) { stops.update(dt, i); i = { go: 0, turn: 0 }; b.v = 0; } else { stops.update(dt, i); if (auto) { if (i.go || i.turn) { if (mode !== 'tour') auto = false; else if (i.go < 0) i = { go: -1, turn: 0 }; else i = steerSelf(b, dt); } else i = steerSelf(b, dt); } } b.update(dt, i); G.road.update(b, audio, auto ? null : feedback, calm); if (!open && !auto) feedback.ride(b); if (run && !open) { run.update(i.go > 0, dt); run.track(b); } if (set.flow) hour = (hour + dt / (hour > 17 && hour < 19 ? 150 : hour > 20 || hour < 5.5 ? 28 : 75)) % 24; } // slow while the light is golden, quick through the night
   b.starting = !!run && !run.started;
   if (!open || mode === 'title') life.sees(gazeAt(), G.half || 1), life.update(dt, mode === 'title' ? { x: -900, z: -1000, yaw: 0, v: 0 } : b, coast, rung > 0, cam.position);
+  if (live && (b.wet || G.spray.live)) G.spray.update(dt,b,life.cars,gazeAt(),audio);
   if (live) { play.update(dt, true); if (!open) arrive(dt); if (life.horn) audio.horn(life.horn.pan, .1); if (life.ding) { audio.tram(life.heard?.tram.pan); life.ding = false; } if (life.flutter) { audio.flutter(); life.flutter = false; } } if ((hearTick -= dt) <= 0 && audio.c) { const yaw = gazeAt(), H = life.hear(b, yaw); audio.update({ rider: b, city: G.city, yaw, crowdPan: H.crowdPan, dt: .05 - hearTick, v: live ? b.v : 0, pedal: b.pedal && live, brake: live ? b.brake : 0, coast: mode === 'title' ? 200 : coast, calm: H.calm || 0, hour, flow: set.flow, tram: H.tram, cars: H.cars, ground: under, crowd: H.crowd, green: Math.hypot(b.x + 395, b.z - 640) < 330 ? 1 : .25, medina: b.x > -260 && b.x < 340 && b.z > -950 && b.z < -230 ? 1 : 0, night: sky.night.value, mosque: Math.hypot(b.x + 1186, b.z + 1440), fountain: Math.hypot(b.x - G.marks.fountain[0], b.z - G.marks.fountain[1]) }); hearTick = .05; }
   if (catchUp) {
     slowTick -= dt;
@@ -359,7 +368,7 @@ function step(dt, now, catchUp = false) {
 
 /** Draws one triangle of everything, seen or not, by day and in shadow, so that all shaders and shapes are on the card before the ride. */
 async function b0(wait) {
-  const { scene, cam, renderer, bike, probe, sky, post } = G, back = [], own = new Set([guide]); bike.group.traverse(o => own.add(o)); own.add(G.life.ball);
+  const { scene, cam, renderer, bike, probe, sky, post } = G, back = [], own = new Set([guide, G.spray.mesh]); bike.group.traverse(o => own.add(o)); own.add(G.life.ball);
   // the card may do this on the side. A few effects at a time: all at once is more than a phone can hold
   { const kinds = new Map(); scene.traverse(o => { if (!o.material) return; const m = [].concat(o.material).map(m => m.uuid).join() + (o.isInstancedMesh ? 'i' + !!o.instanceColor : o.isBatchedMesh ? 'b' : '') + !!o.receiveShadow; if (!kinds.has(m)) kinds.set(m, o); }); const all = [...kinds.values()], step = PHONE || THRIFT ? 3 : 12;
     for (let i = 0; i < all.length; i += step) { renderer.setRenderTarget(post.main); const some = all.slice(i, i + step), done = renderer.compileAsync({ traverse: f => some.forEach(f), traverseVisible() {} }, cam, scene); renderer.setRenderTarget(null); await done; await wait(.97 + .01 * Math.min(1, i / all.length)); } }
@@ -384,12 +393,14 @@ async function boot() {
   const [me, ...cast] = await folk, bike = new Bike(scene, city); bike.rider = new Rider(me, bike, await cloth);
   await rest(); detail.hours(hour); const life = new Life(scene, city, sky.time, sky.night, marks, cast, detail.cafes, props.guards, props.carts); life.hour = hour; await rest();
   const road = new RoadDetails(scene, city);
-  city.roofs = null; G = { drops: showers(scene, sky, calm), road, riderData: me, renderer, scene, cam, sky, city, signs, trim: detail.trim, hours: detail.hours, marks, props, scatters: [...road.scatters, ...detail, ...props.scatters, ...signs.scatters], bike, life, maps: new Maps(city), coast: coastG, post: new Post(renderer, PHONE), probe: new Probe(renderer, scene, sky.pm) };
+  city.roofs = null; G = { spray: new Spray(scene, calm), drops: showers(scene, sky, calm), road, riderData: me, renderer, scene, cam, sky, city, signs, trim: detail.trim, hours: detail.hours, marks, props, scatters: [...road.scatters, ...detail, ...props.scatters, ...signs.scatters], bike, life, maps: new Maps(city), coast: coastG, post: new Post(renderer, PHONE), probe: new Probe(renderer, scene, sky.pm) };
   // on small machines only the big shapes throw shadows: not every capital and window grille, nor cars far down the street
   G.casts = []; scene.traverse(o => { if (!o.isMesh || !o.castShadow) return; const g = o.geometry, n = (g.index || g.attributes.position)?.count / 3, all = n * (o.isInstancedMesh ? o.count : 1); if (o.isInstancedMesh && o.count > 3 && n > 200 && all > 20000) G.casts.push([o, all > 60000 && o.count > 100 ? 2 : 1]); }); for (const k in G.life.fleet) G.life.fleet[k].forEach((m, i) => { if (i) G.casts.push([m, i]); });
   sky.rain.value = +set.rain; bike.wet = G.drops.visible = set.rain;
   road.material.roughness = set.rain ? .3 : .74;
-  sky.setHour(hour, true); play = new Play({ G, save, set, ui, cup, audio, feedback, impact: () => run?.hit(), reached, T, keep, coast: () => coast }); play.setup(); stops = play.stops = new Stops({ G, save, set, ui, audio, T, play, gaze, keep, calm, cafes: detail.cafes });
+  sky.setHour(hour, true);
+  if (set.rain) { cam.far = scene.fog.far; cam.updateProjectionMatrix(); }
+  play = new Play({ G, save, set, ui, cup, audio, feedback, impact: () => run?.hit(), reached, T, keep, coast: () => coast }); play.setup(); stops = play.stops = new Stops({ G, save, set, ui, audio, T, play, gaze, keep, calm, cafes: detail.cafes });
   G.probe.use(sky.env.texture, ...G.life.shiny, ...props.shiny, ...bike.shiny);
   { const g = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000, 80, 80).rotateX(-Math.PI / 2).translate((city.bounds[0] + city.bounds[2]) / 2, 0, (city.bounds[1] + city.bounds[3]) / 2), new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 40 })); g.position.y = -.05; g.renderOrder = 90; scene.add(g); } // the ground is painted without depth; this gives it one
   guide = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: sky.time }, vertexShader: 'attribute vec2 aS;varying vec2 v;varying float d;void main(){v=aS;vec4 m=modelViewMatrix*vec4(position,1.);d=-m.z;gl_Position=projectionMatrix*m;}', fragmentShader: 'varying vec2 v;varying float d;uniform float uT;void main(){float k=abs(v.y*2.-1.),c=fract((v.x+k*.75)/2.6-uT*.55);float a=smoothstep(.42,.5,c)*(1.-smoothstep(.92,1.,c))*(1.-smoothstep(.86,1.,k));gl_FragColor=vec4(.07,.33,.80,(.25+.65*a)*(1.-smoothstep(90.,170.,d)));\n#include <colorspace_fragment>\n}' })); guide.position.y = .045; guide.frustumCulled = false; guide.renderOrder = 80; guide.visible = false; scene.add(guide);
