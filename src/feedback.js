@@ -1,6 +1,6 @@
 // Pulses are deliberately sparse. A kerb or a crash can interrupt road texture.
 const cues = {
-  touch: [1, 7, .12], sprint: [2, [10, 32, 13], .27],
+  drive: [1, 8, .14], touch: [1, 7, .12], sprint: [2, [10, 32, 13], .27],
   iron: [2, 12, .28], ironRear: [2, 9, .22], seam: [1, 10, .19],
   gravel: [1, 8, .14], stone: [1, [7, 24, 6], .17],
   brake: [2, 15, .31], skid: [3, [19, 26, 13], .42],
@@ -51,7 +51,9 @@ export class Feedback {
       if (b.skid && !this.skid) this.pulse('skid');
       else if (b.brake > .45 && this.brake <= .45 && b.v > 1) this.pulse('brake');
       else if (b.sprinting && !this.sprint) this.pulse('sprint');
+      else if (b.pedal && !this.driving && b.v > .6 && b.v < 5) this.pulse('drive');
     }
+    this.driving = b.pedal && b.v > .6;
     this.active = true;
     this.skid = b.skid;
     this.brake = b.brake;

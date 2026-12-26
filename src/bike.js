@@ -86,15 +86,27 @@ export class Bike {
   update(dt, input) {
     this.sprinting = input.sprint && !this.tired && input.go > 0 && this.v > 2; const top = this.sprinting ? 12.5 : 8, go = input.go; let v = this.v;
     const grip = (this.wet ? .76 : 1) * (this.surface === 'dirt' ? .61 : this.surface === 'setts' ? .78 : this.surface === 'paving' ? .9 : 1);
+    // The two power strokes peak with the cranks horizontal. Blend in
+    // above walking speed so starting at top dead centre stays responsive.
+    const stroke = -Math.cos(2 * this.crank);
+    const load = Math.min(1, Math.max(0, v / 2));
+    const drive = go > 0 && v < top ? go * load : 0;
+    this.pressure = drive * (.5 + .5 * stroke);
+    this.effort = (this.effort || 0) + (drive - (this.effort || 0)) * (1 - Math.exp(-dt * 10));
     const drag = .35 + (1 - grip) * 1.6 + .012 * v * v;
     // Once stopped, holding the brake keeps the wheel still. Press again to back up.
     if (go >= 0) this.holdBrake = false;
-    if (go > 0) v += ((v < top ? 3.4 * (1 - v / (top * 1.12)) + .5 : -1.2) * go - (1 - grip) * 1.6 * Math.min(1, Math.max(0, v / 3))) * dt;
+    if (go > 0) v += ((v < top ? (3.4 * (1 - v / (top * 1.12)) + .5) * (1 + stroke * load * (this.sprinting ? .32 : .2)) : -1.2) * go - (1 - grip) * 1.6 * Math.min(1, Math.max(0, v / 3))) * dt;
     else if (go < 0 && v > 0) {
       this.holdBrake = true;
       v = Math.max(0, v + 9 * grip * go * dt);
     } else if (go < 0 && (!this.holdBrake || input.reverse)) v += 1.6 * go * dt;
     else v -= Math.sign(v) * Math.min(Math.abs(v), drag * dt);
+    // Damped weight transfer follows deceleration, even after brake release.
+    const target = go < 0 && this.v > .1 ? Math.min(1, (this.v - v) / Math.max(.001, dt * 9)) : 0;
+    const kDive = 1 - Math.exp(-dt * 14);
+    this.transfer = (this.transfer || 0) + (target - (this.transfer || 0)) * kDive;
+    this.dive = (this.dive || 0) + (this.transfer - (this.dive || 0)) * kDive;
     this.plant = (this.plant || 0) + ((Math.abs(v) < .24 && !go || Math.abs(v) < .05 && this.holdBrake ? 1 : 0) - (this.plant || 0)) * (1 - Math.exp(-dt * (Math.abs(v) < .24 ? 6 : 12)));
     v = Math.max(-1.6, Math.min(13, v)); const lim = Math.min(.62 / (1 + Math.abs(v) * .16), Math.atan(7 * grip / Math.max(1, v * v))), k = 1 - Math.exp(-dt * (input.turn ? 4.4 : 7.5)); /* no more than 7 m/s² sideways */ this.steer += (input.turn * lim - this.steer) * k;
     // The rear tyre loses lateral force as it locks. Carry momentum outside the turn.
@@ -117,7 +129,8 @@ export class Bike {
   pose(dt = 0) {
     this.group.position.set(this.x + Math.sin(this.yaw) * .5 - Math.sin(this.yaw + this.slide) * .5, this.h, this.z - Math.cos(this.yaw) * .5 + Math.cos(this.yaw + this.slide) * .5); this.group.rotation.y = -this.yaw - this.slide; this.beam.position.copy(this.group.position); this.beam.rotation.y = -this.yaw - this.steer * 1.15; this.pitch = (this.pitch || 0) * Math.exp(-dt * 19);
     this.body.rotation.x = this.pitch;
-    this.body.rotation.z = -this.lean - this.wob * .7 + (this.plant || 0) * .055; this.front.rotation.y = -(this.steer - this.slide * .7 + this.wob) * 1.15; this.rear.rotation.x = this.rearSpin; this.wheelF.rotation.x = this.spin; this.cranks.rotation.x = this.crank; for (const p of this.pedals) p.rotation.x = -this.crank;
+    const rock = Math.sin(this.crank) * (this.effort || 0) * (this.sprinting ? .035 : .014);
+    this.body.rotation.z = rock - this.lean - this.wob * .7 + (this.plant || 0) * .055; this.front.rotation.y = -(this.steer - this.slide * .7 + this.wob) * 1.15; this.rear.rotation.x = this.rearSpin; this.wheelF.rotation.x = this.spin; this.cranks.rotation.x = this.crank; for (const p of this.pedals) p.rotation.x = -this.crank;
     this.levers.forEach((l, i) => { l.rotation.y = (i ? 1 : -1) * -.3 * this.brake; }); this.rider?.pose(this, dt);
   }
 }

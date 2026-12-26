@@ -41,7 +41,7 @@ export class Soundscape {
     if (this.ready) return this.ready;
     this.pcmBytes = 0;
     const queue = ['chain', 'tread', 'hub', 'avenue', 'motor', 'voices', 'scooter', 'horns',
-      'bus', 'rail', 'terrace', 'surf', 'brass', 'birds', 'gulls'];
+      'bus', 'rail', 'terrace', 'surf', 'brass', 'birds', 'gulls', 'valve'];
     // Keep stereo ambience at its native rate. Speech doesn't need a 48/96 kHz device buffer.
     const decoder = rate => {
       try { return new OfflineAudioContext(1, 1, rate); } catch { return this.c; }
@@ -186,7 +186,7 @@ export class Soundscape {
       set(rail.pan, w.tram.pan);
     }
     if (chain) {
-      set(chain.gain, w.pedal ? moving * .105 : 0, .05);
+      set(chain.gain, w.pedal ? moving * (.079 + .06 * (rider?.pressure || 0)) : 0, .05);
       set(chain.rate, .62 + speed * .065);
     }
     if (avenue) {
@@ -229,7 +229,19 @@ export class Soundscape {
       const loop = this.traffic.get(car), bus = car.kind === 'bus';
       const proximity = (1 - car.d / 48) ** 2 / (1 + car.d / 13);
       const load = Math.min(1, car.v / 11);
-      const pitch = (bus ? .74 : .73) + .55 * load;
+      const acceleration = (car.v - (loop.lastSpeed ?? car.v)) / Math.max(.02, w.dt || .05);
+      loop.lastSpeed = car.v;
+      const throttle = clamp(acceleration / (bus ? 1.4 : 2.6), 0, 1);
+      const shift = car.kind === 'scooter' ? 0 : car.v > 10 ? .14 : car.v > 5.6 ? .08 : 0;
+      const pitch = .73 + .59 * load + .14 * throttle - shift;
+      if (bus && car.v > 3) loop.rolling = true;
+      if (bus && loop.rolling && car.v < .35) {
+        loop.rolling = false;
+        if (this.buffers.valve && car.d < 26 && !loop.blocked && now >= (this.valveAt || 0)) {
+          this.valveAt = now + 2;
+          this.play('valve', 0, 2.44, .24, car.pan, car.d / 32, .94 + Math.random() * .12);
+        }
+      }
       if (now >= (loop.probeAt || 0)) {
         loop.blocked = obstructed(city, rider, car.x, car.z);
         loop.probeAt = now + .14;
@@ -238,7 +250,7 @@ export class Soundscape {
       set(loop.rate, pitch * (1 + clamp(car.close / 343, -.08, .08)));
       set(loop.pan, car.pan, .055);
       set(loop.cutoff, loop.blocked ? 630 : 850 + 9100 * proximity);
-      set(loop.gain, (loop.blocked ? .23 : 1) * proximity * (bus ? .76 : .61) * (.56 + .44 * load));
+      set(loop.gain, (loop.blocked ? .23 : 1) * proximity * (bus ? .76 : .61) * (.44 + .48 * load + .23 * throttle));
     }
   }
 }

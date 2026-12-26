@@ -14,7 +14,7 @@ const jobs = {
       const { Feedback } = await import('./feedback.js');
       const { FrameStats, pressure } = await import('./perf.js');
       const { MarketRun } = await import('./run.js');
-      const { light, signalSpeed } = await import('./traffic.js');
+      const { light, signalSpeed, bendSpeed } = await import('./traffic.js');
       const opt = { haptics: 'full' }, f = new Feedback(opt), pulses = [], pad = [];
       const phone = value => Object.defineProperty(navigator, 'vibrate', { configurable: true, value });
       phone(pattern => (pulses.push(pattern), true));
@@ -66,7 +66,8 @@ const jobs = {
       const right = point(49,0), left = point(110,Math.PI/2);
       point(49,0); const away = point(47,Math.PI,.1), wrong = point(40,Math.PI,.6);
       const recovery = point(40,0);
-      return { dryLimit,wetLimit,stoppedWet,hold, out, back, right, left, away, wrong, recovery, pulses, unavailable, pad, m, stable, hitch, red, green, opposite,
+      const turns = [bendSpeed(0,1,13),bendSpeed(0,0,13),bendSpeed(8,0,13),bendSpeed(8,0,13,true),bendSpeed(0,0,13,false,true)];
+      return { turns, dryLimit,wetLimit,stoppedWet,hold, out, back, right, left, away, wrong, recovery, pulses, unavailable, pad, m, stable, hitch, red, green, opposite,
         stopped, bothRed: light(15.5, true) === 3 && light(15.5, false) === 3, ghost };
     });
     ok('haptic priority, cancellation, light and off', JSON.stringify(r.pulses) === '[[10,47,8],[66,54,25],0,[6,47,5],0]', JSON.stringify(r.pulses));
@@ -77,6 +78,8 @@ const jobs = {
       !r.away?.wrong && r.wrong?.wrong && !r.recovery?.wrong);
     ok('pause excluded from frame stats', r.m.frames === 101 && r.m.p95 === 16 && r.m.over50 === 1);
     ok('quality accounts for tail latency', r.stable.spare && r.hitch.heavy && !r.hitch.spare);
+    const [straight, turn, approach, rain, bus] = r.turns;
+    ok('drivers slow progressively into bends', straight===13 && bus<turn && turn<rain && rain<approach && approach<straight);
     ok('wet traffic brakes earlier at red', r.stoppedWet===0 && r.wetLimit<r.dryLimit && r.wetLimit>0);
     ok('signals stop only their lane and allow clearance', r.red === 0 && r.green === 8 && r.opposite === 8 && r.bothRed);
     ok('stopped replay keeps its heading', r.stopped.yaw === r.ghost.yaw && r.stopped.speed === 0);
@@ -352,7 +355,7 @@ const jobs = {
       const energy = ch => mix.getChannelData(ch).slice(14400, 43000).reduce((sum, v) => sum + v * v, 0);
       return { dry, rain, valid, stable, wall, bytes: s.pcmBytes, released: !s.traffic.size, count: Object.keys(s.buffers).length, left: energy(0), right: energy(1) };
     });
-    ok('all sound files decode and voice cues match captions', r.count === 16 && r.dry === 15 && r.rain > 12 && r.valid, JSON.stringify(r));
+    ok('all sound files decode and voice cues match captions', r.count === 17 && r.dry === 16 && r.rain > 12 && r.valid, JSON.stringify(r));
     ok('decoded street audio stays under 45 MiB', r.bytes > 0 && r.bytes < 45 * 1048576);
     ok('vehicle audio follows identity and releases distant sources', r.stable && r.released);
     ok('a building blocks the bus but leaves the taxi audible', r.wall);

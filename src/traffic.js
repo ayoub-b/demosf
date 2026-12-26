@@ -21,3 +21,12 @@ export function signalSpeed(car, time, free, wet = false) {
   }
   return free;
 }
+
+// A straight road may contain dozens of short map edges. Only brake for a
+// change in heading, allowing room to shed speed before the front axle turns.
+export function bendSpeed(distance, cosine, free, wet, bus) {
+  if (cosine > .94) return free;
+  const corner = (bus ? 3.2 : 4.1) + 4.9 * Math.max(0, cosine);
+  const approach = Math.max(0, distance - (bus ? 5 : 2));
+  return Math.min(free, Math.sqrt((wet ? .77 : 1) * (corner ** 2 + 5.2 * approach)));
+}
