@@ -59,6 +59,14 @@ function packed(name) {
   const offset=from+4+b.readUInt32LE(from);
   return [JSON.parse(b.toString('utf8',from+4,offset)), b.subarray(offset)];
 }
+import {registerHooks} from 'node:module';
+registerHooks({resolve(s,context,next) {
+  if(s==='three') return {shortCircuit:true,url:new URL('../vendor/three.module.js',import.meta.url).href};
+  return next(s,context);
+}});
+globalThis.matchMedia=()=>({matches:false});
+const {Crowd}=await import('../src/people.js');
+let minReach=Infinity,maxReach=0;
 const [rigs,bank]=packed('strides');
 let worstBefore=0,worstAfter=0,bodies=0;
 for(const [name,[off,len,leg]] of Object.entries(rigs)) {
@@ -66,6 +74,12 @@ for(const [name,[off,len,leg]] of Object.entries(rigs)) {
   const [start,,n]=body.arrays.anim;
   const first=new Float32Array(data.buffer,data.byteOffset+start,n);
   const second=Float32Array.from(new Int16Array(bank.buffer,bank.byteOffset+off,len),x=>x/8192);
+  const crowd=new Crowd({...body,lods:[],anim:first,variant:{anim:second,leg}},1);
+  const [grip,hand]=crowd.grips;
+  const reach=Math.hypot(...hand.map((v,i)=>v-grip[i]));
+  assert.ok(reach>.12 && reach<.29 && hand[0]>grip[0] && hand[1]>grip[1],name+' handoff '+reach);
+  minReach=Math.min(minReach,reach);
+  maxReach=Math.max(maxReach,reach);
   for(const anim of [first,second]) {
     const stride=body.stride*(anim===first?1:leg);
     const drift=()=>{
@@ -89,3 +103,5 @@ for(const [name,[off,len,leg]] of Object.entries(rigs)) {
 }
 assert.ok(bodies===16 && worstAfter<.0001);
 console.log('Flat stance fore-aft drift on straight paths (mm)',{bodies,before:1000*worstBefore,after:1000*worstAfter});
+console.log('Courier wrist displacement across all eight bodies (cm)',minReach*100,maxReach*100);
+process.exit(0);

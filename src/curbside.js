@@ -154,7 +154,9 @@ export function customerStep(life,q,p,dt) {
     d.clock+=dt;
     yaw-=.34;
     pose=3+.81*ease(clamp(Math.min(d.clock/.55,(1.75-d.clock)/.55),0,1));
-    d.take=ease(clamp((d.clock-.45)/.42,0,1));
+    // Extend, share the handle briefly, then return to the brake lever.
+    d.offer=ease(clamp(Math.min((d.clock-.04)/.48,(1.47-d.clock)/.52),0,1));
+    d.take=ease(clamp((d.clock-.58)/.29,0,1));
     if(d.clock>=.87) q.carry=true;
     if(d.clock>=1.75) d.stage='return';
   }

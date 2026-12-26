@@ -2,7 +2,7 @@
 import * as THREE from 'three'
 import {plantFeet} from './body-language.js'
 
-const POSES = 9 // stand, wave 1-2, stand, talk 4-5, sit 6, drink 7, phone 8; made here from 6: ride 9
+const POSES = 9 // stand, wave 1-2, stand, talk 4-5, sit 6, drink 7, phone 8; made here from 6: ride 9, offer 10
 import { PHONE, THRIFT } from './device.js'
 import { bitmap } from './surface.js'
 import { grab } from './kit.js'
@@ -105,12 +105,14 @@ export async function loadPerson(name) {
 }
 
 /** Seated with both hands on the bars of a moped: the seated pose with its arms laid anew. wrist: where the right one goes. */
-function riding(p, a, row, B, wrist, umbrella = false) {
+function riding(p, a, row, B, wrist, umbrella = false, offer = false) {
   const W = B * 12, out = a.slice(row * W, row * W + W), V = (x, y, z) => new THREE.Vector3(x, y, z), J = i => V(...p.joints[i]), ix = n => p.bones.indexOf(n), put = (i, q, at) => { const m = new THREE.Matrix4().makeRotationFromQuaternion(q).elements, t = at.clone().sub(J(i).applyQuaternion(q)), o = i * 12; for (let r = 0; r < 3; r++) { for (let c = 0; c < 3; c++) out[o + r * 4 + c] = m[c * 4 + r]; out[o + r * 4 + 3] = t.getComponent(r) } }
   for (const [s, k] of [['L', Math.sign(p.joints[ix('uarmL')][0])], ['R', Math.sign(p.joints[ix('uarmR')][0])]]) {
     if (umbrella && s==='L') continue
     const u = ix('uarm' + s), f = ix('farm' + s), h = ix('hand' + s), o = u * 12, j = J(u), S = V(0, 0, 0); for (let r = 0; r < 3; r++) S.setComponent(r, out[o + r * 4] * j.x + out[o + r * 4 + 1] * j.y + out[o + r * 4 + 2] * j.z + out[o + r * 4 + 3])
-    const T = V(wrist[0] * k, wrist[1], wrist[2]), ua = J(f).sub(j), fa = J(h).sub(J(f)), l1 = ua.length(), l2 = fa.length(), d = T.clone().sub(S), L = Math.min(d.length(), (l1 + l2) * .995); d.normalize(); T.copy(S).addScaledVector(d, L)
+    // The local positive X side faces the pavement. Keep the inside hand
+    // on the brake while solving the other arm for the bag handle.
+    const T = offer && k>0 ? V(.478,.807,-.263) : V(wrist[0] * k, wrist[1], wrist[2]), ua = J(f).sub(j), fa = J(h).sub(J(f)), l1 = ua.length(), l2 = fa.length(), d = T.clone().sub(S), L = Math.min(d.length(), (l1 + l2) * .995); d.normalize(); T.copy(S).addScaledVector(d, L)
     const c = (l1 * l1 + L * L - l2 * l2) / (2 * l1 * L), pole = V(k * .75, -1, .2); pole.addScaledVector(d, -pole.dot(d)).normalize(); const E = S.clone().addScaledVector(d, l1 * c).addScaledVector(pole, l1 * Math.sqrt(Math.max(0, 1 - c * c)))
     const q1 = new THREE.Quaternion().setFromUnitVectors(ua.normalize(), E.clone().sub(S).normalize()), q2 = new THREE.Quaternion().setFromUnitVectors(fa.normalize(), T.clone().sub(E).normalize()); put(u, q1, S); put(f, q2, E); put(h, q2, T)
   }
@@ -188,7 +190,21 @@ const varyingFace='varying vec3 vFace;varying float vClose,vSpeak,vWidth;flat va
 /** A crowd that shares one body: every copy walks at its own point of the cycle. */
 export class Crowd {
   constructor(p, max) {
-    this.p = p; const B = p.anim.length / 12 / (p.frames + POSES), rows = p.frames + POSES + 1, data = new Float32Array(B * 3 * rows * (p.variant?16:8)), seat = p.frames + 6; data.set(riding(p, p.anim, seat, B, [.30, .72, -.33]), (rows - 1) * B * 12)
+    this.p=p
+    const frames=p.frames+POSES, rows=frames+2, B=p.anim.length/12/frames
+    const data=new Float32Array(B*3*rows*(p.variant?16:8)), seat=p.frames+6
+    // Cache the actual solved wrist for both poses. Different arm lengths
+    // can put the hand short of the target on smaller bodies.
+    const right=p.bones.indexOf(p.joints[p.bones.indexOf('uarmR')][0]>0?'handR':'handL')
+    const j=p.joints[right]
+    this.grips=[false,true].map((offer,index)=>{
+      const pose=riding(p,p.anim,seat,B,[.30,.72,-.33],false,offer)
+      data.set(pose,(frames+index)*B*12)
+      return [0,1,2].map(axis=>{
+        const i=right*12+axis*4
+        return pose[i]*j[0]+pose[i+1]*j[1]+pose[i+2]*j[2]+pose[i+3]
+      })
+    })
     { const h = p.bones.indexOf('head'), o = (seat * B + h) * 12, j = p.joints[h]; this.skull = [1, 2].map(r => p.anim[o + r * 4] * j[0] + p.anim[o + r * 4 + 1] * j[1] + p.anim[o + r * 4 + 2] * j[2] + p.anim[o + r * 4 + 3]) } // where a helmet goes
     this.rainOffset=rows
     this.rigOffset=p.variant?rows*2:0
@@ -201,8 +217,8 @@ export class Crowd {
       anim=anim.slice()
       plantFeet(p,anim,p.stride*(offset?p.variant.leg:1))
       data.set(anim,offset*B*12)
-      const wrist=new Float32Array((rows-1)*3)
-      for(let f=0;f<rows-1;f++) {
+      const wrist=new Float32Array(frames*3)
+      for(let f=0;f<frames;f++) {
         const grip=riding(p,anim,f,B,[.19,1.27,-.23],true)
         data.set(grip,(offset+rows+f)*B*12)
         for(let axis=0;axis<3;axis++) {
@@ -347,7 +363,8 @@ if(shoes>0. && position.y<.85){
     // Keep the vertex attribute count unchanged. Only the fractional gait
     // phase and the integer animation row are read by the skinning shader.
     const chest=lod<2 && !actor.carry && actor.chest ? 64+Math.round(Math.max(-.69,Math.min(.69,actor.chest))*90) : 0
-    m.userData.w.setXYZW(i,chest+phase%1,still,pose,offset+(umbrella?this.rainOffset:0)+(actor.shoes||0))
+    const seated=pose===9 && actor.drop ? 9+(actor.drop.offer||0) : pose
+    m.userData.w.setXYZW(i,chest+phase%1,still,seated,offset+(umbrella?this.rainOffset:0)+(actor.shoes||0))
     m.userData.c.setXYZW(i,cloth.r,cloth.g,cloth.b,actor.look||0)
     if(m.userData.act) {
       const id=this.p.extras ? actor.face||0 : 0

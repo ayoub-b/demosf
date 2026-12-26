@@ -236,12 +236,17 @@ export class Life {
       let X=q.X+Math.cos(yaw)*x-Math.sin(yaw)*z,Y=y+hand(1),Z=q.Z+Math.sin(yaw)*x+Math.cos(yaw)*z;
       let angle=yaw;
       if(receiving) {
-        // The paper bag hangs from the right grip until the buyer reaches
-        // it. Finish the transfer at the wrist of the actual animated rig.
+        // Follow the same two solved wrist poses the courier shader blends.
+        // The seat is 14 cm behind the moped centre and 33 cm above ground.
         const c=order.c,u=order.take||0,dx=Math.sin(c.yaw),dz=-Math.cos(c.yaw);
-        X=u*X+(1-u)*(c.X-dz*.33+dx*.19);
-        Y=u*Y+(1-u)*1.05;
-        Z=u*Z+(1-u)*(c.Z+dx*.33+dz*.19);
+        const [start,end]=(this.cast[c.who]||this.cast[0]).grips;
+        const offer=order.offer||0;
+        const side=start[0]+(end[0]-start[0])*offer+.026;
+        const height=start[1]+(end[1]-start[1])*offer+.33;
+        const fwd=-(start[2]+(end[2]-start[2])*offer)-.12;
+        X=u*X+(1-u)*(c.X-dz*side+dx*fwd);
+        Y=u*Y+(1-u)*height;
+        Z=u*Z+(1-u)*(c.Z+dx*side+dz*fwd);
         angle=c.yaw+Math.atan2(Math.sin(yaw-c.yaw),Math.cos(yaw-c.yaw))*u;
       }
       place(this.bags.instanceMatrix.array,this.bags.count++,X,Y,Z,angle,q.size);

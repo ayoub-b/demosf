@@ -134,7 +134,7 @@ function curb() {
 for(const hz of [20,30,60,120]) {
   const {c,life,buyer:q,rider,car}=curb();
   const seen=new Set();
-  let stopped=0,held=0,received=0;
+  let stopped=0,held=0,received=0,shared=0,released=0;
   for(let i=0;i<18*hz;i++) {
     if(c.drop?.stage==='merge') {
       if(held<2*hz) {life.cars=[{...car(2.2,15),v:6}]; held++;}
@@ -145,6 +145,11 @@ for(const hz of [20,30,60,120]) {
     if(q.order) customerStep(life,q,rider,1/hz);
     if(c.drop) {
       seen.add(c.drop.stage);
+      if(c.drop.take>0 && c.drop.take<1) {
+        assert.equal(c.drop.offer,1,'hold the arm out while sharing the bag');
+        shared++;
+      }
+      if(q.carry && c.drop.offer===0)released++;
       if(c.drop.stage!=='pullIn') {
         stopped++;
         assert.equal(c.v,0);
@@ -155,7 +160,7 @@ for(const hz of [20,30,60,120]) {
     if(q.carry) received++;
   }
   assert.deepEqual([...seen],['pullIn','meet','pass','return','merge']);
-  assert.ok(received>0 && stopped>4*hz && held===2*hz);
+  assert.ok(received>0 && stopped>4*hz && held===2*hz && shared>hz*.20 && released>0);
   assert.ok(!c.drop && !q.order && q.carry && c.v>7 && Math.abs(c.X-2.2)<.3);
   assert.ok(Math.hypot(q.X-6.5,q.Z+22)<.03);
 }

@@ -1451,10 +1451,14 @@ if(only.includes('handoff')) jobs.handoff=async()=>{
       life.sees(Math.atan2(x-cam.position.x,cam.position.z-z),1.2);
       life.update(.02,bike,1000,false,cam.position);
       draw();
-      return {results,boxes:life.cargo.count,bags:life.bags.count,take:c.drop?.take};
+      const cast=life.cast[c.who]||life.cast[0], [grip,hand]=cast.grips;
+      const arm=Math.hypot(...hand.map((v,i)=>v-grip[i]));
+      const reaching=cast.meshes.some(m=>Array.from({length:m.count},(_,i)=>m.userData.w.getZ(i)).some(p=>p>9.9));
+      return {results,boxes:life.cargo.count,bags:life.bags.count,take:c.drop?.take,arm,reaching};
     }
     return {results};
   });
+  ok('courier reaches at least 12 cm while sharing the handle',r.reaching && r.arm>.12,JSON.stringify(r));
   ok('market handoff rendered with courier box and bag in transit',r.boxes>0 && r.bags>0 && r.take>0 && r.take<1,JSON.stringify(r));
   if(out)await p.screenshot({path:out+'/handoff.png',timeout:150000});
   await p.close();
