@@ -5,6 +5,8 @@ import { seeded } from './city.js';
 import { Shape, Scatter, paint, Pack, Store, due, rest, models, batch, release } from './kit.js';
 import { picture } from './surface.js';
 import { PHONE } from './device.js';
+import { ShoppingStreets, names, trades } from './commerce.js';
+import { displays } from './wares.js';
 import { open } from './mood.js';
 import { villa, tone as limeOf } from './villas.js';
 
@@ -22,20 +24,20 @@ const SIGNS = [['Épicerie Al Baraka', 'بقالة البركة', '#1f6b3a', '#f
   ['Boulangerie Atlas', 'مخبزة الأطلس', '#7a3e1d', '#f6e3bd'], ['Pâtisserie Amandine', 'حلويات أماندين', '#efe3cd', '#6b2f14'], ['Boulangerie du Coin', 'مخبزة الحي', '#b5651d', '#fff'], ['Pâtisserie Yasmine', 'حلويات ياسمين', '#5a2338', '#f3d9c4'],
   ['Pharmacie Centrale', 'الصيدلية المركزية', '#f4f6f3', '#0b7a43'], ['Pharmacie du Port', 'صيدلية الميناء', '#0b7a43', '#fff'], ['Optique Vision', 'بصريات', '#e8edf0', '#12324f'], ['Parapharmacie', 'شبه صيدلية', '#dff0e6', '#0b6a3c'],
   ['Boutique Salma', 'أزياء سلمى', '#1b1b1d', '#e7c98a'], ['Prêt-à-porter', 'ملابس جاهزة', '#ece6da', '#2a2a2c'], ['Caftans Fassi', 'قفطان فاسي', '#6d1d2b', '#f0cf8e'], ['Chaussures Idéal', 'أحذية', '#23426b', '#fff'],
-  ['Café de France', 'مقهى فرنسا', '#3a2115', '#f0dcb4'], ['Café Najma', 'مقهى النجمة', '#0f4a3b', '#f4e6bf'], ['Café Bahia', 'مقهى باهية', '#efe2c8', '#5a2a12'], ['Snack Océan', 'سناك المحيط', '#d8a01e', '#231a0c'],
+  ['Café du Quartier', 'مقهى الحي', '#3a2115', '#f0dcb4'], ['Café Najma', 'مقهى النجمة', '#0f4a3b', '#f4e6bf'], ['Café Bahia', 'مقهى باهية', '#efe2c8', '#5a2a12'], ['Snack Océan', 'سناك المحيط', '#d8a01e', '#231a0c'],
   ['Téléboutique', 'مخدع هاتفي', '#1d62b5', '#fff'], ['Info Phone', 'هواتف وإكسسوار', '#f2f2f0', '#c42a1c'], ['Réparation GSM', 'إصلاح الهواتف', '#262a30', '#7fd0ff'], ['Cyber Espace', 'سيبر', '#3b2a7a', '#fff'],
   ['Droguerie Hassan', 'عقاقير حسن', '#d9b13a', '#2a2210'], ['Quincaillerie', 'خردوات', '#8c2a1c', '#fff'], ['Droguerie Moderne', 'عقاقير', '#e9e2d0', '#8c2a1c'], ['Électricité', 'كهرباء', '#24508a', '#ffe27a'],
   ['Librairie Al Oumma', 'مكتبة الأمة', '#1f4d3a', '#f2e6c4'], ['Papeterie', 'وراقة', '#f0ead9', '#23426b'], ['Presse et Tabac', 'صحف وتبغ', '#7a1f1f', '#fff'], ['Librairie des Écoles', 'مكتبة المدارس', '#28527a', '#fff']];
 function signs() {
-  const c = document.createElement('canvas'); const k = PHONE ? .5 : 1; c.width = 2048 * k; c.height = 1024 * k; const g = c.getContext('2d'); g.scale(k, k); g.textAlign = 'center'; g.textBaseline = 'middle';
-  SIGNS.forEach(([fr, ar, bg, fg], i) => { const x = i % 4 * 512, y = (i >> 2) * 128, kind = i >> 2; g.save(); g.beginPath(); g.rect(x, y, 512, 128); g.clip(); g.fillStyle = bg; g.fillRect(x, y, 512, 128); const q = g.createLinearGradient(0, y, 0, y + 128); q.addColorStop(0, 'rgba(255,255,255,.14)'); q.addColorStop(1, 'rgba(0,0,0,.20)'); g.fillStyle = q; g.fillRect(x, y, 512, 128); g.strokeStyle = fg; g.globalAlpha = .5; g.lineWidth = 3; g.strokeRect(x + 9, y + 9, 494, 110); g.globalAlpha = 1; g.fillStyle = fg;
+  const c = document.createElement('canvas'); const k = PHONE ? .375 : .75; c.width = c.height = 2048 * k; const g = c.getContext('2d'); g.scale(k, k); g.textAlign = 'center'; g.textBaseline = 'middle';
+  SIGNS.concat(names).forEach(([fr, ar, bg, fg], i) => { const x = i % 4 * 512, y = (i >> 2) * 128, kind = i >> 2; g.save(); g.beginPath(); g.rect(x, y, 512, 128); g.clip(); g.fillStyle = bg; g.fillRect(x, y, 512, 128); const q = g.createLinearGradient(0, y, 0, y + 128); q.addColorStop(0, 'rgba(255,255,255,.14)'); q.addColorStop(1, 'rgba(0,0,0,.20)'); g.fillStyle = q; g.fillRect(x, y, 512, 128); g.strokeStyle = fg; g.globalAlpha = .5; g.lineWidth = 3; g.strokeRect(x + 9, y + 9, 494, 110); g.globalAlpha = 1; g.fillStyle = fg;
     const cross = kind === 2 && i % 4 !== 2, w = cross ? 390 : 470, cx = x + (cross ? 296 : 256); if (cross) { g.fillRect(x + 48, y + 34, 22, 62); g.fillRect(x + 28, y + 54, 62, 22); } g.font = (i % 3 ? '700' : '800') + ' 42px Alexandria,Arial'; g.fillText(fr, cx, y + 90, w); g.font = (i % 2 ? '700 46px Alexandria' : '52px Lalezar') + ',Arial'; g.direction = 'rtl'; g.fillText(ar, cx, y + 42, w);
     g.globalAlpha = .10; g.fillStyle = '#3a2c1c'; for (let k = 0; k < 26; k++) g.fillRect(x + (k * 197 + i * 61) % 512, y, 2 + k % 7, 20 + (k * 53) % 108); g.restore(); });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
 const FRAG = `
-varying vec2 vF;flat varying vec4 vI;varying vec3 vP,vWn;uniform float uNight,uDay,uOpen,uLate;uniform vec3 uSun;uniform sampler2D tPeel,tPlaster,tPn,tShop,tSign;
+varying vec2 vF;flat varying vec4 vI;varying vec3 vP,vWn;uniform float uNight,uDay,uOpen,uLate,uTrading[6];uniform vec3 uSun;uniform sampler2D tPeel,tPlaster,tPn,tShop,tSign;
 float hh(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 // Each run of eight adjacent bays gets eight different trades, in a facade-specific order.
 float trade(float bay,float seed){
@@ -68,6 +70,9 @@ vec3 dado(vec2 xy, float seed, float blur){
 }
 void facade(inout vec3 c){
   facEmit=vec3(0.);facRough=.88;facMetal=0.;facN=vec3(0.,0.,1.);float H=vI.x,sd=vI.y,st=floor(vI.z+.5),L=vI.w,u=vF.x,v=vF.y;gx=dFdx(vF);gy=dFdy(vF);
+  // High bits of the wall style select a specific counter on the centre bay.
+  float business=floor(max(0.,st)/16.)-1.;
+  st-=16.*(business+1.);
   float far=length(vP-cameraPosition);vec4 pl=texture2D(tPlaster,vF/4.+sd*7.);vec3 pn=texture2D(tPn,vF/4.+sd*7.).xyz*2.-1.;float near=exp(-far*.02);
   if(st>8.5&&st<9.5){ // round tiles in rows, from the eaves to the ridge
     float fu=fwidth(u),a=fract(u/.21),k=1.-smoothstep(.05,.16,fu),row=fract(v/.36),id=hh(floor(vec2(u/.21,v/.36))+sd*9.);c*=(.74+.42*id*k)*(.9+.2*hn(vF*.5));c*=mix(.80,mix(.42,1.12,sin(a*3.1416)),k);c*=1.-.45*k*(1.-smoothstep(0.,.14,row));c=mix(c,c*vec3(.62,.60,.52),.5*smoothstep(.5,.8,hn(vF*.7+sd*20.)));if(c.g>c.r)c*=.72;facRough=c.g>c.r?.55:.8;facEmit=vec3(0.);return;}
@@ -142,17 +147,27 @@ void facade(inout vec3 c){
     q=mix(gl,fa,max(mu,sp));ro=mix(.05,.6,max(mu,sp));in0=1.-max(mu,sp);em=night*lit*in0*.45;}
   else if(fl<.5){
     bool shop=(medina?fract(sd*7.)>.5&&L>4.5:(deco||flats)&&fract(sd*7.)>.35&&L>6.),walk=shop&&deco&&H>13.5;
+    bool counter=business>=0. && co==floor(n*.5);
+    if(counter){shop=true;walk=false;}
     if(walk){ // a covered walk, three metres deep, with the shops at the back of it
       vec4 b=vec4(-cw*.5+.36,0.,cw*.5-.36,g-.75);float op=bx(x,b.x,b.z,w)*step(y,b.w-.35*smoothstep(b.z-.5,b.z,abs(x)));float kd=trade(co,sd),va=floor(fract(r*37.)*4.);
       if(op>0.){vec3 V3=rd;float depth=2.7+.85*fract(sd*7.9),tb=depth/V3.z;vec2 e=vec2(x,y)+V3.xy*tb;float ty=V3.y>0.?(b.w-y)/max(V3.y,1e-4):-y/min(V3.y,-1e-4);vec3 o;float dz;
         if(ty<tb){dz=ty*V3.z;vec2 f=vec2(x+V3.x*ty+co*cw,dz);o=V3.y>0.?vec3(.66,.64,.60)*(1.-.4*bx(abs(f.x-co*cw),cw*.5-.2,cw,.02)):mix(vec3(.46,.43,.38),vec3(.24,.17,.14),mod(floor(f.x/.4)+floor(f.y/.4),2.)*(1.-smoothstep(.05,.3,fu)));}
         else{dz=depth;float k=floor(e.x/cw+.5),ex=e.x-k*cw,r2=hh(vec2(co+k+sd*311.,sd*77.));kd=trade(co+k,sd);va=floor(fract(r2*37.)*4.);vec4 cell=vec4(mod(kd,4.)*.25,kd<4.?.5:0.,.25,.5);float in1=bx(ex,-cw*.5+.22,cw*.5-.22,w);
           if(e.y<2.6){bool sh=r2>uOpen+.06;o=sh?vec3(.40,.41,.41)*(1.-.35*step(.75,fract(e.y*11.))):pic(tShop,vec2(ex/cw+.5,e.y/2.6),cell,vec2(1./cw,1./2.6))*interior(r2)*1.05;float fr=max(1.-in1,max(bx(abs(ex),-1.,.03,w),bx(e.y,2.5,2.6,wv)));o=mix(o,vec3(.10,.10,.10),fr);em=o*(1.-fr)*shopLight(r2)*(sh?0.:.16+uNight*1.65);}
-          else{o=e.y<3.25?pic(tSign,vec2((cw*.5-.22-ex)/(cw-.44),(e.y-2.62)/.63),vec4(va*.25,1.-(kd+1.)*.125,.25,.125),vec2(1./cw,1.6))*.85:base*.55;if(e.y<3.25)em=o*uNight*(r2>uOpen+.06?.04:.76);}}
+          else{o=e.y<3.25?pic(tSign,vec2((cw*.5-.22-ex)/(cw-.44),(e.y-2.62)/.63),vec4(va*.25,1.-(kd+1.)*.0625,.25,.0625),vec2(1./cw,1.6))*.85:base*.55;if(e.y<3.25)em=o*uNight*(r2>uOpen+.06?.04:.76);}}
         float sun=sunAt(vec2(x,y)+V3.xy*(dz/V3.z),dz,vec4(b.x-1e-3,0.,b.z,b.w));o*=(.34+.66*exp(-dz*.9))*mix(1.,sun,.85);em+=o*vec3(1.,.72,.42)*uNight*.5;q=mix(q,o,op);ro=.7;}
       float post=1.-op;q=mix(q,mix(q,base*.9,.4),post);q*=1.-.35*post*bx(fract(v/.55),0.,.05,wv*2.)*step(v,b.w)*(1.-lod);q=mix(q,vec3(.10,.10,.11),post*step(.62,fract(sd*29.))*step(v,b.w)*.85);
     }else
     if(shop){vec4 b=vec4(-cw*.5+.26,0.,cw*.5-.26,g-1.25);float op=bx(x,b.x,b.z,w)*step(y,b.w),sg=bx(x,b.x,b.z,w)*bx(y,g-1.12,g-.42,wv);bool shut=r>uOpen;float kd=trade(co,sd),va=floor(fract(r*37.)*4.);
+      float row=kd;
+      if(counter){
+        float kind=min(5.,floor(business*.25));
+        kd=kind<.5?0.:kind<1.5?1.:kind<2.5?3.:kind<3.5?5.:kind<4.5?7.:4.;
+        row=8.+floor(business*.25);
+        va=mod(business,4.);
+        shut=uTrading[int(kind)]<.5;
+      }
       if(op>.0){vec3 o;
         if(shut){vec4 h=hole(vec2(x,y),b,.16);float rib=y*11.,k=1.-smoothstep(.15,.6,fv*11.);vec3 sh=mix(paintOf(fract(r*15.3)),vec3(.40,.41,.41),.55)*(.85+.3*hn(vec2(u*.9,v*.9)));sh*=1.-k*.35*smoothstep(.75,1.,fract(rib));sh=mix(sh,sh*vec3(.62,.45,.32),smoothstep(.55,.8,hn(vec2(u*3.,v*.8)+sd*20.))*.8);
           o=h.w<.5?sh*sunAt(h.xy,.16,b):base*.62;if(h.w<.5)facN=vec3(0.,k*.7*cos(rib*6.283),1.);ro=.5;}
@@ -174,7 +189,7 @@ void facade(inout vec3 c){
         q=mix(q,mix(tile,paintOf(fract(sd*8.)),smoothstep(.88,.9,y)),trim*.88);
         q=mix(q,vec3(.74,.58,.29),trim*bx(y,.86,.89,wv));
       }
-      if(sg>0.){vec2 s=vec2((b.z-x)/(b.z-b.x),(y-g+1.12)/.70);vec3 sc=pic(tSign,s,vec4(va*.25,1.-(kd+1.)*.125,.25,.125),vec2(1./(b.z-b.x),1.4));float rim=max(bx(abs(x),b.z-.045,b.z,w),bx(abs(y-g+.77),.307,.35,wv));
+      if(sg>0.){vec2 s=vec2((b.z-x)/(b.z-b.x),(y-g+1.12)/.70);vec3 sc=pic(tSign,s,vec4(va*.25,1.-(row+1.)*.0625,.25,.0625),vec2(1./(b.z-b.x),1.4));float rim=max(bx(abs(x),b.z-.045,b.z,w),bx(abs(y-g+.77),.307,.35,wv));
         sc=mix(sc,vec3(.84,.71,.46),rim*.78);
         q=mix(q,sc*.85,sg);if(sg>.5){facN=vec3(0.,0.,1.);ro=.4;}em+=sc*sg*uNight*(shut?.05:.75);}
       q*=1.-.5*bx(x,b.x,b.z,w)*bx(y,g-1.25-.1,g-1.12,wv);q*=1.-.35*bx(x,b.x,b.z,w)*bx(y,g-.42,g-.2,wv);}
@@ -216,7 +231,8 @@ void facade(inout vec3 c){
 }`;
 
 export async function buildBuildings(scene, city, sky, told = () => 0) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, envMapIntensity: 1.1 }), shop = picture('shops.webp', true), more = { uNight: sky.night, uDay: { value: 1 }, uOpen: { value: .74 }, uLate: { value: .42 }, uSun: { value: sky.sunDir }, tPlaster: { value: picture('plaster_c.webp', true) }, tPeel: { value: picture('peel_c.webp', true) }, tPn: { value: picture('plaster_n.webp') }, tShop: { value: shop }, tSign: { value: signs() } }; shop.anisotropy = 4;
+  const streets = new ShoppingStreets(), trading = new Float32Array(trades.length);
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, envMapIntensity: 1.1 }), shop = picture('shops.webp', true), more = { uTrading:{value:trading}, uNight: sky.night, uDay: { value: 1 }, uOpen: { value: .74 }, uLate: { value: .42 }, uSun: { value: sky.sunDir }, tPlaster: { value: picture('plaster_c.webp', true) }, tPeel: { value: picture('peel_c.webp', true) }, tPn: { value: picture('plaster_n.webp') }, tShop: { value: shop }, tSign: { value: signs() } }; shop.anisotropy = 4;
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, more);
     s.vertexShader = 'attribute vec2 aF;attribute vec4 aI;varying vec2 vF;flat varying vec4 vI;varying vec3 vP,vWn;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvF=aF*.01;vI=aI*vec4(.01,.00390625,1.,.01);\n#ifdef USE_BATCHING\nvP=(modelMatrix*batchingMatrix*vec4(position,1.)).xyz;\n#else\nvP=(modelMatrix*vec4(position,1.)).xyz;\n#endif\nvWn=normal;');
@@ -266,7 +282,15 @@ export async function buildBuildings(scene, city, sky, told = () => 0) {
         let low = 0; // how high the neighbour stands against this wall along its whole length
         if (b.style >= 0 && b.style < 4 && !ri) { low = 99; const k = Math.max(2, Math.ceil(len / 2)), a = (z2 - z1) / len * .9, c = -(x2 - x1) / len * .9; for (let i = 0; i < k && low > 0; i++) { const f = (i + .5) / k; low = Math.min(low, city.roof(x1 + (x2 - x1) * f + a, z1 + (z2 - z1) * f + c)); } if (low >= H + par) continue; }
         if (low > 2.5) { wall(t, x1, z1, x2, z2, low, H + par, H + .5, b.seed, 6, col); if (!fine && H - low > 6 && len > 7) blind.push({ x: (x1 + x2) / 2, z: (z1 + z2) / 2, dx: (x2 - x1) / len, dz: (z2 - z1) / len, len, low, H }); continue; } // a party wall: blind
-        wall(t, x1, z1, x2, z2, 0, H + par, H + .5, b.seed, b.style, col); const n = b.style >= 0 && b.style < 4 && b.style !== 3 ? bays(b.style, len) : 0; if (n < 1 || ri) continue;
+        const n = b.style >= 0 && b.style < 4 && b.style !== 3 ? bays(b.style, len) : 0;
+        const counter = !fine && !ri && n ? streets.add(city,b,x1,z1,x2,z2,len,n) : null;
+        wall(t, x1, z1, x2, z2, 0, H + par, H + .5, b.seed, b.style+(counter ? 16*(counter.index+1) : 0), col);
+        if (n < 1 || ri) continue;
+        if (counter) {
+          const color = names[counter.index][counter.index%4===2 ? 3 : 2];
+          awn.push({x:counter.x,z:counter.z,y:GROUND[b.style]-1.13,yaw:counter.yaw,
+            s:counter.width-.36,sy:b.style===0?.68:1,sz:.82,color:new THREE.Color(color)});
+        }
         if (H > 7 && (b.style === 1 || b.style === 2) && len > 2) { const ux = (x2 - x1) / len, uz = (z2 - z1) / len, ox = uz, oz = -ux; ledge(t, x1, z1, x2, z2, ox, oz, H + .05, .30, b.style === 1 ? .32 : .42, b.seed, col); if (b.style === 1) { const k = Math.max(1, Math.round(len / 2)), tc = tone(col), yaw = Math.atan2(ox, -oz); for (let i = 0; i < k; i++) { const f = (i + .5) / k, q = { x: x1 + (x2 - x1) * f, z: z1 + (z2 - z1) * f, yaw, s: len / k / 2, sy: 1, sz: 1, color: tc }; set('cornice', { ...q, y: H - .36 }); set('frieze', { ...q, y: GROUND[1] - .46 }); } ledge(t, x1, z1, x2, z2, ox, oz, GROUND[1] - .16, .18, .12, b.seed, col); if (H > 14) ledge(t, x1, z1, x2, z2, ox, oz, H - 3.3, .14, .16, b.seed, col); } }
         const cw = len / n, dx = (x2 - x1) / len, dz = (z2 - z1) / len, nx = dz, nz = -dx, yaw = Math.atan2(nx, -nz);
         if (b.style === 1 || b.style === 2) {
@@ -279,6 +303,7 @@ export async function buildBuildings(scene, city, sky, told = () => 0) {
             if (Math.abs((c + Math.floor(b.seed * 3)) % 3 - 1) < .5) for (let f = 1; f <= top; f++) if (!on(f) && !(arcs && f === top)) b.style === 1 ? set(solid ? 'stone' : 'iron', fine || { x, z, y: g + (f - 1) * 3.2 + .02, yaw, s: (cw - .24) / 2.96, sy: 1, sz: 1, color: tc }) : fine || bal.push({ x, z, y: g + (f - 1) * 3.2, yaw, s: cw - .24, sy: 1, sz: 1, color: solid ? col.clone() : IRON, solid });
             if (b.style === 1) { const door = Math.abs((c + Math.floor(sd * 3)) % 3 - 1) < .5; for (let f = 1; f <= top; f++) { const y = g + (f - 1) * 3.2; if (arcs && f === top) set('loggia', { x, z, y, yaw, s: cw / 3.2, sy: 1, sz: 1, color: tc }); else if (door) set('door', { x, z, y, yaw, s: Math.max(half, .8) / .8, sy: 1, sz: 1, color: tc }); else { set('window', { x, z, y, yaw, s: half / .62, sy: 1, sz: 1, color: tc }); if (open) set('shutters', { x, z, y, yaw, s: 1, color: wood }); } } }
             for (let f = 1; f <= top; f++) if (rnd() < .07) units.push({ x: x + dx * cw * .36, z: z + dz * cw * .36, y: g + (f - 1) * 3.2 + .55, yaw, s: .95 });
+            if (counter?.bay === c) continue;
             if ((b.seed * 7) % 1 > .35 && len > 6 && rnd() < .13) { const px = x + nx * 1.5, pz = z + nz * 1.5, q = city.nearestStreet(px, pz, e => e.kind <= 5, 30); if ((!q || q.d > q.edge.w / 2 + .9) && city.clearance(px, pz, 1.2) >= .9) { cafes.push({ x: px, z: pz, yaw: yaw + (rnd() - .5) * .3, s: 1 }); city.addSolid(px - dx * .6, pz - dz * .6, px + dx * .6, pz + dz * .6, .4); } }
             if ((b.seed * 7) % 1 > .35 && len > 6 && rnd() < .5 && !(b.style === 1 && H > 13)) awn.push({ x, z, y: g - 1.15, yaw, s: cw - .5, sy: 1, sz: 1, color: awnCols[Math.floor(rnd() * awnCols.length)] });
           }
@@ -313,7 +338,9 @@ export async function buildBuildings(scene, city, sky, told = () => 0) {
     group.userData.trim = (x, z, all, deadline, yaw = 0) => {
       const R = 320 * Scatter.reach, until = all ? Infinity : deadline ?? performance.now()+2.5;
       const aheadX = Math.sin(yaw)*38, aheadZ = -Math.cos(yaw)*38; if (job && !all) { work(until); return true; }
-      for (const y of yards) if (y.mesh && gap(y, x, z) > R + 90) { group.remove(y.mesh); y.mesh.geometry.dispose(); y.mesh = null; for (const k in cut) for (const s of cut[k]) s.drop(y); }
+      for (const y of yards) if (y.mesh && gap(y, x, z) > R + 90) { group.remove(y.mesh); y.mesh.geometry.dispose(); y.mesh = null; for (const k in cut) for (const s of cut[k]) s.drop(y);
+        if (!all && performance.now()>=until) return true;
+      }
       for (;;) { if (!job) { let best = null, d = 1e9; for (const y of yards) if (!y.mesh && gap(y, x, z) < R) { const q = Math.hypot(y.x - x - aheadX, y.z - z - aheadZ); if (q < d) { d = q; best = y; } } if (!best) return false; job = { y: best, f: blank(best.x, best.z), i: 0, stone: {} }; } work(until); if (!all) return true; } }; }
   // near detail. x runs along the wall (scaled to the bay), -z sticks out
   const slab = b => { b.box(1, .10, .98, { at: [0, .01, -.48], color: '#d8d0c0' }).box(1.01, .05, 1.02, { at: [0, .07, -.49], color: '#cfc6b4' }); for (const s of [-.36, .36]) b.box(.06, .22, .6, { at: [s, -.14, -.3], color: '#cbc2b0' }); return b; }, belly = y => -.92 - .09 * Math.sin(Math.min(1, y / .62) * Math.PI);
@@ -339,6 +366,9 @@ export async function buildBuildings(scene, city, sky, told = () => 0) {
   // The railing switches mesh at 26 metres. Refresh both sides on the same frame.
   all[parts.length].paired = all[parts.length+1];
   all[parts.length+1].follows = true;
-  all.cafes = cafes; all.blind = blind; all.trim = group.userData.trim; all.hours = h => { more.uOpen.value = open(h); const n = h < 12 ? h + 24 : h; more.uLate.value = n < 21.5 ? .5 : n > 26 ? .05 : .5 - (n - 21.5) * .1; if (n > 29.5) more.uLate.value = .05 + Math.min(1, (n - 29.5) / 1.5) * .3; }; for (const l of [bal, awn, units, dishes, tanks, bi, bs]) l.length = 0; return all;
+  const stock = displays(scene,streets.stores);
+  all.push(...stock.list);
+  city.shops = streets.stores;
+  all.cafes = cafes; all.blind = blind; all.trim = group.userData.trim; all.hours = h => { stock.hours(h,trading); more.uOpen.value = open(h); const n = h < 12 ? h + 24 : h; more.uLate.value = n < 21.5 ? .5 : n > 26 ? .05 : .5 - (n - 21.5) * .1; if (n > 29.5) more.uLate.value = .05 + Math.min(1, (n - 29.5) / 1.5) * .3; }; for (const l of [bal, awn, units, dishes, tanks, bi, bs]) l.length = 0; return all;
 }
 const IRON = new THREE.Color('#1d2224'), WOOD = [[.05, .14, .30], [.05, .20, .14], [.22, .12, .06], [.30, .36, .36], [.27, .085, .06]].map(c => new THREE.Color(...c));

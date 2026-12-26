@@ -95,6 +95,14 @@ The street fronts in `src/frontages.js` are original 3D interpretations of these
 
 Dimensions and street positions are approximate. The café footprint was added near its mapped point of interest. The two sides of the market share a gate design. The interiors are closed. No photographs are bundled.
 
+## Between landmarks
+
+Start a free ride at the [neighbourhood café near the Rialto](https://ayoub-b.github.io/casablanca-by-bicycle/?place=shops) or the [msemen counter](https://ayoub-b.github.io/casablanca-by-bicycle/?place=bakery). Try 16:00 with sound on. Stop by the counter for a little while to hear an order. Shoppers, stock, shutters and lights follow each trade’s hours. An empty wooden counter remains after closing.
+
+The six trades in `src/commerce.js` have 24 invented Arabic and French signs. Five additional café names come from nearby Overture points in `data/places.json` and appear once each on a suitable wall within 17 metres of the point. Their displays and hours are illustrative. Sidewalk width determines whether there is room for wares, a seller and a queue.
+
+At unsignalled junctions drivers compare their arrival times and road priority. A queue of stopped cars pulls away in stages. On the bike, the three-speed hub briefly eases pedal force during shifts. A northwesterly breeze changes drag and wind noise, with shelter from nearby buildings.
+
 ## Street audio
 
 New rides start with the radio off. Existing settings are preserved. Press R to cycle stations. Try the bell near people at Marché Central, let go of the pedals to hear the freewheel and ride toward the seafront to hear the surf.
@@ -109,7 +117,9 @@ Audio loads on demand after sound is enabled. The MP3s in `assets/audio` are gen
 
 The ambient exchanges in `src/conversations.js` use 23 edited takes from the six saved fictional voices. Two people take turns using their own positions. For example, listen for shoppers by the market gate during the day, a couple outside the Rialto in the afternoon or friends ordering tea. Turning the camera pans the speakers. Moving out of earshot cancels the next reply. Each group has a 90-second cooldown.
 
-Run `node scripts/check.mjs screenshots audio streetVisit frontages` with Playwright for the audio, phone and street view checks. Set `CHROMIUM_PATH` to use a local Chromium executable.
+The shop exchanges in `src/orders.js` add 24 edited takes from the same six fictional voices. Customers can ask about fresh bread, order a noss noss, ask for a phone charger or compare caftans. The rider hears each speaker from their own position, with captions in Darija and optional English or French translations.
+
+Run `node scripts/check-streets.mjs` for traffic, gears, shopper movement and dialogue checks. Run `node scripts/check.mjs screenshots audio shops streetVisit frontages` with Playwright for the audio, phone and street view checks. Set `CHROMIUM_PATH` to use a local Chromium executable.
 
 ## Credits
 

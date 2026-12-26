@@ -1,3 +1,5 @@
+import { orders, orderFor } from './orders.js';
+
 // Neighbours talking to each other. Start and duration in neighbours.mp3.
 // Each exchange alternates two people, beginning with the first cast member.
 export const takes = [
@@ -53,6 +55,15 @@ export class Conversations {
       let best = Infinity;
       for (const pair of life.pairs) {
         if (pair.until > now || pair.some(q => !q.here || q.wave || q.hop)) continue;
+        if (pair.store) {
+          if (!sound.buffers.shops) continue;
+          const lines = orderFor(pair), topic = 'order'+lines[0], score = pair.distance-10;
+          if (score<best && !(this.recent.get(topic)>now)) {
+            best = score;
+            this.scene = {pair,people:pair,lines,topic,turn:0,order:true};
+          }
+          continue;
+        }
         for (const [topic, cast, lines] of scripts) {
           if (this.recent.get(topic) > now) continue;
           if (topic === 'cinema' && !cinema || topic === 'sea' && !sea || topic === 'seat' && !pair[0].sits && !pair[0].terrace ||
@@ -73,13 +84,13 @@ export class Conversations {
       this.recent.set(this.scene.topic, now + 55);
     }
 
-    const { people, turn, lines } = this.scene;
+    const { people, turn, lines, order } = this.scene;
     const person = people[turn % 2];
     const x = person.X - bike.x, z = person.Z - bike.z, d = Math.hypot(x,z);
-    if (!person.here || d > 23 || play.chat > 0) { this.scene = null; return; }
-    const [start, duration, ar, en, fr] = takes[lines[turn]];
+    if (!person.here || d > 23 || play.chat > 0 || (order && !people[0].served)) { this.scene = null; return; }
+    const [start, duration, ar, en, fr] = (order ? orders : takes)[lines[turn]];
     const yaw = life.listenerYaw ?? bike.yaw;
-    sound.utter('neighbours', start, duration, person, (x*Math.cos(yaw)+z*Math.sin(yaw))/Math.max(3,d), d/24);
+    sound.utter(order ? 'shops' : 'neighbours', start, duration, person, (x*Math.cos(yaw)+z*Math.sin(yaw))/Math.max(3,d), d/24);
     person.talking = duration;
     play.bubble(person, ar, set.lang === 'ar' ? '' : set.lang === 'fr' ? fr : en, duration + .45);
     this.next = now + duration + .16 + Math.random() * .16;

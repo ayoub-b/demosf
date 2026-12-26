@@ -29,3 +29,59 @@ for(let i=0;i<4;i++)assert.equal(pullAway(bus,7,.1),0);
 assert.equal(pullAway(bus,7,.1),0);
 assert.equal(pullAway(bus,7,.1),7);
 console.log('Cross-street priority, wet braking and bus pull-away passed');
+
+a.edge.signals = [{dir:1,s:102}];
+a.dir = 1; a.s = 10;
+assert.ok(crossingSpeed(a,b,11,false)<11);
+a.edge.signals[0].s=17;
+assert.equal(crossingSpeed(a,b,11,false),11);
+const leg = gear => drivetrain({gear,v:4.2,clock:0,x:0,yaw:0},.016,1,1);
+assert.ok(leg(1).leverage>leg(2).leverage);
+
+import { staffShops, errand } from '../src/errands.js';
+import { Conversations } from '../src/conversations.js';
+import { orders, orderFor } from '../src/orders.js';
+const shop={x:0,z:0,dx:1,dz:0,yaw:0,display:true,seed:2,type:1};
+const city={shops:[shop],roof:()=>0,clearance:()=>1,open:()=>true};
+const group=[];
+staffShops(city,q=>{
+  group.push(q);
+  return Object.assign(q,{size:1,ph:0,f:[1,2,4,6].includes(q.who)});
+});
+const [seller,buyer,other]=group;
+function advance(t,hour=11) {
+  for (const q of group) {
+    errand(q,hour,(t-shop.seed)/shop.staff.pace,1/30);
+    q.X=q.x; q.Z=q.z;
+  }
+}
+advance(3.9);
+advance(4);
+assert.ok(!buyer.available && !buyer.served && !buyer.walking);
+advance(7);
+assert.ok(buyer.available && buyer.served && !other.served);
+const lines=orderFor(buyer.pair);
+const log=[], bubbles=[], talk=new Conversations();
+const street={buffers:{neighbours:true,shops:true},c:{currentTime:1},utter:(...a)=>log.push(a)};
+const play={h:{audio:{on:true,street},set:{lang:'fr'},G:{
+  bike:{x:1,z:-5,yaw:0},sky:{hour:11},life:{pairs:[buyer.pair]}
+}},bubble:(...a)=>bubbles.push(a)};
+buyer.pair.distance=4;
+talk.update(play);
+street.c.currentTime=talk.next+.01;
+talk.update(play);
+assert.deepEqual(log.map(([clip,start,,q])=>[clip,start,q===buyer?'customer':'trader']),
+  [['shops',orders[lines[0]][0],'customer'],['shops',orders[lines[1]][0],'trader']]);
+assert.equal(log[1][3],seller);
+assert.equal(bubbles[1][2],orders[lines[1]][4]);
+advance(25);
+assert.ok(buyer.carry && !buyer.served && other.served && other.available);
+for(let i=0;i<36*30;i++) {
+  advance(i/30);
+  assert.ok(Math.hypot(buyer.x-other.x,buyer.z-other.z)>.65);
+}
+advance(7,2);
+assert.ok(group.every(q=>!q.here));
+const narrow={...shop,staff:null};
+staffShops({...city,shops:[narrow],clearance:()=>.1},()=>assert.fail('sidewalk too narrow'));
+console.log('Shop hours, queuing, safe pavement width, Darija turns and translated captions passed');

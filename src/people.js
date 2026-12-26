@@ -71,6 +71,14 @@ export class Crowd {
   constructor(p, max) {
     this.p = p; const B = p.anim.length / 12 / (p.frames + POSES), rows = p.frames + POSES + 1, data = new Float32Array(B * 3 * rows * 8), seat = p.frames + 6; data.set(p.anim); data.set(riding(p, p.anim, seat, B, [.30, .72, -.33]), (rows - 1) * B * 12)
     { const h = p.bones.indexOf('head'), o = (seat * B + h) * 12, j = p.joints[h]; this.skull = [1, 2].map(r => p.anim[o + r * 4] * j[0] + p.anim[o + r * 4 + 1] * j[1] + p.anim[o + r * 4 + 2] * j[2] + p.anim[o + r * 4 + 3]) } // where a helmet goes
+    // Sample one wrist in each pose once. A bag can then follow the hand
+    // while hanging vertically, even as the arm swings through the walk.
+    const hand=p.bones.indexOf('handR'), joint=p.joints[hand]
+    this.wrist = new Float32Array((rows-1)*3)
+    for (let frame=0; frame<rows-1; frame++) for(let axis=0;axis<3;axis++) {
+      const o=(frame*B+hand)*12+axis*4
+      this.wrist[frame*3+axis]=p.anim[o]*joint[0]+p.anim[o+1]*joint[1]+p.anim[o+2]*joint[2]+p.anim[o+3]
+    }
     // Bake a second walk cycle with the wrist on the umbrella handle.
     // The animation lookup shifts by a row offset, with no extra bone fetches.
     this.rainOffset = rows

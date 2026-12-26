@@ -91,7 +91,7 @@ export class Bike {
     // above walking speed so starting at top dead centre stays responsive.
     const stroke = -Math.cos(2 * this.crank);
     const load = Math.min(1, Math.max(0, v / 2));
-    const { push, drag, air } = drivetrain(this, dt, go, grip);
+    const { push, drag, air, leverage } = drivetrain(this, dt, go, grip);
     const drive = push * load;
     this.pressure = drive * (.5 + .5 * stroke);
     this.effort = (this.effort || 0) + (drive - (this.effort || 0)) * (1 - Math.exp(-dt * 10));
@@ -100,7 +100,7 @@ export class Bike {
     if (go >= 0) this.holdBrake = false;
     if (go > 0) {
       const torque = Math.max(0,3.4 * (1 - v / (top * 1.12)) + .5);
-      const power = torque * (1 + stroke * load * (this.sprinting ? .32 : .2));
+      const power = torque * leverage * (1 + stroke * load * (this.sprinting ? .32 : .2));
       const stillAir = .012 * v * v;
       const loss = (1-grip)*1.6*Math.min(1, Math.max(0,v/3)) + air - stillAir;
       v += (push * (power-loss) - (1-push) * drag * load) * dt;

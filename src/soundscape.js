@@ -41,18 +41,18 @@ export class Soundscape {
     if (this.ready) return this.ready;
     this.pcmBytes = 0;
     const queue = ['chain', 'tread', 'hub', 'avenue', 'motor', 'voices', 'scooter', 'horns',
-      'bus', 'rail', 'terrace', 'surf', 'brass', 'birds', 'gulls', 'valve', 'neighbours'];
+      'bus', 'rail', 'terrace', 'surf', 'brass', 'birds', 'gulls', 'valve', 'neighbours', 'shops'];
     // Keep stereo ambience at its native rate. Speech doesn't need a 48/96 kHz device buffer.
     const decoder = rate => {
       try { return new OfflineAudioContext(1, 1, rate); } catch { return this.c; }
     };
-    const street = decoder(32000), speech = decoder(24000), dialogue = decoder(16000);
+    const street = decoder(32000), speech = decoder(18000), dialogue = decoder(16000);
     const loadOne = async name => {
       try {
         const response = await fetch(new URL('../assets/audio/' + name + '.mp3', import.meta.url));
         if (!response.ok) throw Error(response.status);
         const bytes = await response.arrayBuffer();
-        const buffer = await (name === 'voices' ? speech : name === 'neighbours' ? dialogue : street).decodeAudioData(bytes);
+        const buffer = await (name === 'voices' ? speech : (name === 'neighbours' || name === 'shops') ? dialogue : street).decodeAudioData(bytes);
         this.pcmBytes += buffer.numberOfChannels * buffer.length * 4;
         if (fades[name]) this.ends[name] = splice(buffer, fades[name]);
         this.buffers[name] = buffer;
@@ -84,7 +84,7 @@ export class Soundscape {
     const source = this.c.createBufferSource();
     source.buffer = this.buffers[name];
     source.playbackRate.value = rate;
-    const spatial = name === 'voices' || name === 'neighbours' ? this.voice : null;
+    const spatial = name === 'voices' || (name === 'neighbours' || name === 'shops') ? this.voice : null;
     if (spatial) source.onended = () => {
       spatial.stereo.disconnect();
       spatial.send.disconnect();
@@ -137,7 +137,7 @@ export class Soundscape {
   }
 
   utter(name, start, duration, person, pan, far) {
-    const ambient = name === 'neighbours';
+    const ambient = name === 'neighbours' || name === 'shops';
     this.nextVoice = this.c.currentTime + duration + (ambient ? .12 : .25);
     if (!ambient) this.audio.duck(duration + .35);
     const input = this.c.createBiquadFilter(), level = this.c.createGain(), stereo = this.c.createStereoPanner();

@@ -129,7 +129,7 @@ export class Scatter {
         } set(D7, tint, k); }
     } } if (!far) this.close = n; }
     const seen = n; if (this.mesh.castShadow) for (let i = 0; i < late.length && n < this.cap; i += 2) set(late[i].data, late[i].tint, late[i + 1]);
-    const m = this.mesh; this.all = n; m.count = short ? seen : n; m.visible = n > 0; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true; if (col) { m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, n * 3); m.instanceColor.needsUpdate = true; } return true;
+    const m = this.mesh; this.all = n; m.count = short ? seen : n; m.visible = n > 0 && !this.hidden; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true; if (col) { m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, n * 3); m.instanceColor.needsUpdate = true; } return true;
   }
 }
 /** Hands a finished shape to the graphics card and lets go of the copy in memory. */

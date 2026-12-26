@@ -117,6 +117,64 @@ const jobs = {
     ok('the cinema reply changes speakers on the audio clock',v.scene==='cinema' && v.swapped);
     await p.close();
   },
+  async shops() {
+    const p = await page({viewport:{width:896,height:512}},false,'?place=shops');
+    await p.evaluate(()=>ride.level(0));
+    const coverage = await p.evaluate(async()=>{
+      ride.act.start('ride'); ride.act.set('flow',false); ride.act.set('clearView',true);
+      ride.act.set('cam','first'); ride.act.hour(16);
+      const {shopView} = await import('./src/commerce.js');
+      const {city,bike}=ride.G, shops=city.shops;
+      const cafe=shopView(city,'shops')?.arrival, bakery=shopView(city,'bakery')?.arrival;
+      const links=!!(bakery && cafe && Math.hypot(bike.x-cafe.x,bike.z-cafe.z)<.1);
+      return {links,shops:shops.length, named:shops.filter(s=>s.index>=24).map(s=>s.name),
+        counters:shops.filter(s=>s.display).length,active:shops.filter(s=>s.staff).length};
+    });
+    ok('street shops on the corridor', coverage.links && coverage.shops>100 && coverage.counters>60 && coverage.named.length>=3 && coverage.active>50,JSON.stringify(coverage));
+    for (const kind of [1,5,4]) {
+      const shop = await p.evaluate(kind=>{
+        const {bike,city,life} = ride.G;
+        const options=city.shops.filter(s=>s.display && s.type===kind && s.staff);
+        options.sort((a,b)=>Math.hypot(a.x-450,a.z)-Math.hypot(b.x-450,b.z));
+        let target;
+        for (const s of options) {
+          const x=s.x+s.dz*7.6-s.dx*3, z=s.z-s.dx*7.6-s.dz*3;
+          if (city.roof(x,z) || city.clearance(x,z,2)<1.5) continue;
+          let clear=true;
+          for(let i=1;i<9;i++) if(city.roof(x+(s.x-x)*i/10,z+(s.z-z)*i/10)) clear=false;
+          if (!clear) continue;
+          ride.act.jump('globe');
+          Object.assign(bike,{x,z,yaw:Math.atan2(s.x-x,z-s.z)});
+          ride.gaze.up=.18; ride.gaze.hold=10;
+          ride.G.sky.time.value=(108-s.seed%36+6)/s.staff.pace;
+          for(let i=0;i<60;i++) ride.step(.02,i*20);
+          target={name:s.name,x:s.x,z:s.z,view:[x,z,bike.yaw],seller:s.staff.seller.here,buyer:life.pairs.some(q=>q.store===s)}; break;
+        }
+        return target;
+      },kind);
+      ok('counter visible from street',shop?.seller && shop?.buyer, JSON.stringify(shop));
+      if (out) await shot(p,'counter-'+kind);
+      if (kind===1) {
+        const bag=await p.evaluate(()=>{
+          const {life,sky}=ride.G;
+          const customer=life.pairs.find(q=>q.store?.type===1);
+          if (!customer) return false;
+          sky.time.value+=15.5/customer.store.staff.pace;
+          for(let i=0;i<8;i++) ride.step(.02,i*20);
+          return customer[0].carry && life.bags.visible &&
+            life.bags.instanceMatrix.array.slice(0,life.bags.count*16).every(Number.isFinite);
+        });
+        ok('a purchase follows a moving wrist',bag);
+      }
+    }
+    const closed=await p.evaluate(()=>{
+      ride.act.hour(2);
+      for(let i=0;i<60;i++) ride.step(.02,i*20);
+      return {hidden:ride.G.scatters.filter(s=>s.hidden).length,orders:ride.G.life.pairs.filter(q=>q.store).length};
+    });
+    ok('night shutters and empty counters',closed.hidden>=6 && !closed.orders,JSON.stringify(closed));
+    await p.close();
+  },
   async frontages() {
     const p = await fast({viewport:{width:960,height:600}});
     await p.evaluate(() => { ride.act.start('ride'); ride.act.set('clearView',true); ride.act.set('flow',false); });
@@ -381,7 +439,8 @@ const jobs = {
       await s.ready;
       const lines = new Set(Object.values(SAY).flat().map(w => w.ar));
       const { takes, Conversations } = await import('./conversations.js');
-      const valid = takes.every(([offset,length]) => offset+length <= s.buffers.neighbours.duration+.01) && voices.every(([, ar, start, duration]) => lines.has(ar) && start >= 0 && start + duration <= s.buffers.voices.duration + .01);
+      const { orders } = await import('./orders.js');
+      const valid = orders.every(([offset,length])=>offset+length<=s.buffers.shops.duration+.01) && takes.every(([offset,length]) => offset+length <= s.buffers.neighbours.duration+.01) && voices.every(([, ar, start, duration]) => lines.has(ar) && start >= 0 && start + duration <= s.buffers.voices.duration + .01);
       const car = { d: 9, kind: 'taxi', pan: -.5, v: 9, close: 10 }, moped = { ...car, kind: 'scooter' };
       const bus = { ...car, kind: 'bus', x: 9, z: 0 };
       const w = { cars: [car, moped, bus], v: 0, crowd: 0, yaw: 0, rider: { x: 0, z: 0 }, city: { roof: x => x >= 4 ? 8 : 0 } };
@@ -425,7 +484,7 @@ const jobs = {
       chat.update(play);
       return { dialogue, leftScene: replies.length===4 && !chat.scene, dry, rain, valid, stable, wall, bytes: s.pcmBytes, released: !s.traffic.size, count: Object.keys(s.buffers).length, left: energy(0), right: energy(1) };
     });
-    ok('all sound files decode and voice cues match captions', r.count === 18 && r.dry === 17 && r.rain > 12 && r.valid, JSON.stringify(r));
+    ok('all sound files decode and voice cues match captions', r.count === 19 && r.dry === 18 && r.rain > 12 && r.valid, JSON.stringify(r));
     ok('two neighbours trade lines, honour cooldown and stop when out of earshot', r.dialogue && r.leftScene);
     ok('decoded street audio stays under 45 MiB', r.bytes > 0 && r.bytes < 45 * 1048576);
     ok('vehicle audio follows identity and releases distant sources', r.stable && r.released);

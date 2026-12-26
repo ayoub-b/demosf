@@ -1,3 +1,4 @@
+import { shopView } from './commerce.js';
 import { Spray } from './spray.js';
 import { Directions, raceLine } from './directions.js';
 import { showers } from './weather.js';
@@ -120,7 +121,7 @@ const act = {
     gaze.hold = 0;
     feedback.stop();
   },
-  start(m) { stopJobs(); audio.start(); audio.mute(!set.sound); mode = m; ui.title(false); canvas.focus(); target = null; auto = false; setRoute(null); if (m !== 'title' && save.x !== undefined && m !== 'tour') putBike(save.x, save.z, save.yaw); else toStart(); if (shared) { if (m === 'ride') { const s = G.find.spot(shared); if (s) { putBike(s.x, s.z, s.yaw); framePlace(shared); if (shared.fr) ui.toast(placeName(shared)); } } shared = null; } if (m === 'tour') { tourSeen.clear(); tourKm = G.bike.dist; nextTour(); } if (set.radio) ui.onair(set.radio); snap = true; slowTick = 0; },
+  start(m) { stopJobs(); audio.start(); audio.mute(!set.sound); mode = m; ui.title(false); canvas.focus(); target = null; auto = false; setRoute(null); if (m !== 'title' && save.x !== undefined && m !== 'tour') putBike(save.x, save.z, save.yaw); else toStart(); if (shared) { if (m === 'ride') { const s = shared.arrival || G.find.spot(shared); if (s) { putBike(s.x, s.z, s.yaw); framePlace(shared); if (shared.fr) ui.toast(placeName(shared)); } } shared = null; } if (m === 'tour') { tourSeen.clear(); tourKm = G.bike.dist; nextTour(); } if (set.radio) ui.onair(set.radio); snap = true; slowTick = 0; },
   menu() { open = true; ui.menu(hour, { reached: reached.size, cats: save.cats.length, racing: !!run, metrics: stats.read(), scenes: byScene() }); }, map() { act.find(false); },
   find(type) { G.maps.finish(1e9); G.find ||= new Finder(G.city); open = true; ui.find(G.maps, G.find, G.bike, { route, target, reached, recent: save.recent ||= [] }, type); },
   /** To a place found on the map: at once, or by the streets. */
@@ -313,7 +314,7 @@ function putBike(x, z, yaw = 0) {
   const b = G.bike;
   if (play) { play.bubbles.length = 0; ui.bubbles([], G.cam, 0); }
   rung = 0;
-   if (stops?.at) stops.leave(); Object.assign(b, { x, z, yaw, v: 0, steer: 0, lean: 0, effort: 0, gear: 1, cadence: 0, exposure: 0, breeze: 0, dive: 0, transfer: 0, brake: 0, skid: 0, slide: 0, pedal: false }); for (let i = 0; i < 12; i++) b.collide(); b.pose(); snap = true; here = null; }
+   if (stops?.at) stops.leave(); Object.assign(b, { x, z, yaw, v: 0, steer: 0, lean: 0, effort: 0, gear: 1, shift: 0, cadence: 0, exposure: 0, breeze: 0, dive: 0, transfer: 0, brake: 0, skid: 0, slide: 0, pedal: false }); for (let i = 0; i < 12; i++) b.collide(); b.pose(); snap = true; here = null; }
 const toStart = () => putBike(-1082, -1212, Math.atan2(-104, 228));
 
 // ---- input -----------------------------------------------------------------
@@ -559,7 +560,7 @@ async function boot() {
     const id = new URLSearchParams(location.search).get('place');
     if (h || id) {
       G.find = new Finder(city);
-      shared = h ? G.find.point(h[1]) : PLACES.find(p => p.id === id);
+      shared = h ? G.find.point(h[1]) : shopView(city,id) || PLACES.find(p => p.id === id);
       if (shared?.off) shared = null;
     }
   }

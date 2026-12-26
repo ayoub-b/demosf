@@ -1,3 +1,4 @@
+import { staffShops, errand } from './errands.js';
 import { obstructed } from './soundscape.js';
 import { signalSpeed, bendSpeed, crossingSpeed, pullAway } from './traffic.js';
 // Everything that moves on its own: traffic, trams, people, pigeons, gulls and the fountain.
@@ -11,6 +12,16 @@ import { much, awake, VILLA, AVENUE, SHOPS } from './mood.js';
 const cloth0 = ['#cfc7b4', '#2f4a70', '#26282e', '#6d2f24', '#4c6446', '#7f97a8'].map(c => new THREE.Color(c));
 const NONE = [];
 const fabric = ['#b43327','#254272','#28635b','#483749','#c89642','#273036'].map(hex => new THREE.Color(hex));
+function paperBag() {
+  const shape=new Shape();
+  shape.box(.124,.255,.268,{at:[0,-.26,0],color:'#c48f58'});
+  shape.box(.131,.027,.275,{at:[0,-.145,0],color:'#e4bb83'});
+  for(const s of [-1,1]) {
+    shape.tube([[s*.05,-.14,-.07],[0,-.042,0],[s*.05,-.14,.07]],.007,{color:'#76573f'},8,4);
+    shape.box(.004,.052,.25,{at:[s*.063,-.29,0],color:'#7a3526'});
+  }
+  return shape.build();
+}
 function canopy() {
   const shape = new Shape();
   const rib = {color:'#35383c'};
@@ -50,6 +61,8 @@ export class Life {
     const beam = new THREE.PlaneGeometry(4.6, 13).rotateX(-Math.PI / 2).translate(0, .06, -8.6); this.beam = add(beam, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uNight: this.headlamps }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 v;uniform float uNight;void main(){float a=(1.-v.y)*smoothstep(0.,.1,v.y)*(1.-abs(v.x*2.-1.));gl_FragColor=vec4(vec3(1.,.9,.68)*a*.6*uNight,1.);}' }), n.cars); this.beam.castShadow = false; this.beam.renderOrder = 12;
     this.mopeds = Array.from({ length: Math.round(n.cars / 4) }, (_, i) => ({ off: true, v: 0, half: .9, who: [0, 2, 4, 6][i % 4], ph: this.r(), size: 1, color: MOPEDS[i % MOPEDS.length] })); const mm = mopedMat(); this.mped = [0, 1].map(l => { const m = add(mopedShape(l), mm, this.mopeds.length + 1); m.setColorAt(0, MOPEDS[0]); return m; }); this.hat = add(helmet(), paint({ roughness: .28, side: THREE.DoubleSide }), this.mopeds.length + 1); this.hat.setColorAt(0, MOPEDS[0]);
     const cloth = ['#cfc7b4', '#6d2f24', '#2f4a70', '#b08a34', '#4c6446', '#26282e', '#8c4656', '#e2dccf', '#59487a', '#9a5530', '#7f97a8', '#38605c', '#efece4', '#1a1b1e', '#a5382c', '#d2a679', '#e6e9ec', '#31543a'].map(c => new THREE.Color(c)); this.cast = []; this.N = 8; this.news = []; for (const p of cast) this.join(p);
+    this.bags = add(paperBag(),paint(),36);
+    this.bags.castShadow = false;
     this.cover = add(canopy(),paint({side:THREE.DoubleSide}),n.people);
     this.cover.castShadow = false;
     this.cover.setColorAt(0,fabric[0]);
@@ -117,6 +130,7 @@ export class Life {
         break;
       }
     }
+    staffShops(c,put);
     let spot = null; for (let i = 0; i < 1500 && !spot; i++) { const x = -424 + (r() - .5) * 260, z = 640 + (r() - .5) * 300; if (c.clearance(x, z, 10) >= 10 && !c.nearestStreet(x, z, e => e.kind <= 4, 14)) spot = { x, z }; }
     if (spot) { this.pitch = { ...spot, b: { x: spot.x, z: spot.z, vx: 2, vz: 1, h: .11, vy: 0 }, team: Array.from({ length: 8 }, (_, i) => ({ X: spot.x + Math.cos(i * .785) * 6, Z: spot.z + Math.sin(i * .785) * 6, yaw: 0, who: [0, 3, 0, 7, 3, 0, 7, 3][i] % N, color: cloth[i % 2 ? 2 : 1], size: .84, ph: r(), v: 0, a: i })) }; const g = new Shape().ball(.11, { color: '#f4f2ec' }, 14); for (let i = 0; i < 8; i++) g.ball(.045, { at: [Math.sin(i * 2.4) * .078, .078 * Math.cos(i * 1.1), Math.cos(i * 2.4) * .078 * Math.sin(i * 1.1 + 1)], color: '#1b1b1b' }, 6); this.ball = new THREE.Mesh(g.build(), paint()); this.ball.castShadow = true; this.ball.renderOrder = 10; this.scene.add(this.ball); }
   }
@@ -125,6 +139,14 @@ export class Life {
   unseen(x, z, d, near) { return d > near && this.sc !== undefined && x * this.sx + z * this.sz < d * this.sc - 3; }
   /** Draws one person; pose < 0 walks. */
   show(q, eye, yaw, pose, y = 0) { const de = Math.hypot(q.X - eye.x, q.Z - eye.z), k = this.fine || 1; const w = this.cast[q.who] || this.cast[+!!q.f]; if (de < (this.room || .7) || de > 55 + 65 * k || this.unseen(q.X - eye.x, q.Z - eye.z, de, 13)) return; const covered = this.wet && q.umbrella && de<65;
+    if (q.carry && de<30 && this.bags.count<this.bags.instanceMatrix.count) {
+      const n=w.p.frames, f=pose<0 ? q.ph%1*n : n+pose;
+      const a=Math.floor(f), b=pose<0 ? (a+1)%n : Math.ceil(f);
+      const hand = axis => (w.wrist[3*a+axis]*(1-f+a)+w.wrist[3*b+axis]*(f-a))*q.size;
+      const x=hand(0)+.028*w.handSide, z=hand(2)-.018;
+      place(this.bags.instanceMatrix.array,this.bags.count++,q.X+Math.cos(yaw)*x-Math.sin(yaw)*z,
+        y+hand(1),q.Z+Math.sin(yaw)*x+Math.cos(yaw)*z,yaw,q.size);
+    }
     if (covered) {
       const i=this.cover.count++, side=w.handSide;
       const x=.19*side*q.size, z=-.23*q.size;
@@ -141,21 +163,28 @@ export class Life {
   stay(p, dt, bell, eye) {
     this.pairs.length = 0;
     const T = this.time.value, I = Math.floor(eye.x / 60), J = Math.floor(eye.z / 60); this.waved = Math.max(0, (this.waved || 0) - dt); this.scared = (this.scared || 0) - dt; this.around = 0; this.groupX = this.groupZ = 0;
-    for (let i = I - 1; i <= I + 1; i++) for (let j = J - 1; j <= J + 1; j++) for (const q of this.cell.get(i * 4096 + j) || NONE) { if (q.here === undefined || Math.hypot(q.x - eye.x, q.z - eye.z) > 34) { if (q.mood === undefined) { const s = this.city.nearestStreet(q.x, q.z, () => true, 40); q.mood = s ? s.edge.mood : 1; } q.here = q.terrace ? this.hour > 10 && this.hour < 23 : q.cinema ? this.hour > 11 && this.hour < 23 : q.market ? this.hour > 6 && this.hour < 20 : q.vendor ? true : q.guard ? this.hour > 6.5 && this.hour < 23.5 : q.wake < awake(q.mood, this.hour ?? 16) * (q.sits ? q.mood ? 1.25 : .5 : q.mood ? .95 : .16); } if (!q.here) { q.X = 1e6; continue; }
+    for (let i = I - 1; i <= I + 1; i++) for (let j = J - 1; j <= J + 1; j++) for (const q of this.cell.get(i * 4096 + j) || NONE) {
+      if (q.shop) errand(q,this.hour ?? 16,T,dt);
+      else if (q.here === undefined || Math.hypot(q.x - eye.x, q.z - eye.z) > 34) { if (q.mood === undefined) { const s = this.city.nearestStreet(q.x, q.z, () => true, 40); q.mood = s ? s.edge.mood : 1; } q.here = q.terrace ? this.hour > 10 && this.hour < 23 : q.cinema ? this.hour > 11 && this.hour < 23 : q.market ? this.hour > 6 && this.hour < 20 : q.vendor ? true : q.guard ? this.hour > 6.5 && this.hour < 23.5 : q.wake < awake(q.mood, this.hour ?? 16) * (q.sits ? q.mood ? 1.25 : .5 : q.mood ? .95 : .16); } if (!q.here) { q.X = 1e6; continue; }
       const dx = q.X - p.x, dz = q.Z - p.z, d = Math.hypot(dx, dz); if (d < 20) {
         this.around++;
-        if (q.pair && d < 14 && !obstructed(this.city,p,dx,dz)) {
+        if (q.pair && (!q.shop || q.available) && d < 14 && !obstructed(this.city,p,dx,dz)) {
           q.pair.distance = d;
           this.pairs.push(q.pair);
         }
         this.groupX += dx / Math.max(2, d);
         this.groupZ += dz / Math.max(2, d);
-      } if (d < 1.5 && d > .01 && !q.sits) { const k = (1.5 - d) * Math.min(1, dt * 9); q.ox += dx / d * k; q.oz += dz / d * k; } else if (d > 6) { q.ox *= 1 - dt; q.oz *= 1 - dt; } q.X = q.x + q.ox; q.Z = q.z + q.oz;
+      } if (d < 1.5 && d > .01 && !q.sits && (!q.shop || q.visit)) { const k = (1.5 - d) * Math.min(1, dt * 9); q.ox += dx / d * k; q.oz += dz / d * k; } else if (d > 6) { q.ox *= 1 - dt; q.oz *= 1 - dt; } q.X = q.x + q.ox; q.Z = q.z + q.oz;
       const w = this.react(q, p, dt, d, bell); let yaw = q.yaw, pose = q.sits ? 6 + Math.max(0, Math.min(1, (Math.sin(T * .37 + q.ph * 40) - .72) * 6)) : q.phone ? 8 : 3 + Math.max(0, Math.sin(T * .31 + q.ph * 20)) * (1 + .85 * Math.sin(T * 2.3 + q.ph * 9)); if (q.vendor && d < 8) {
         const target = Math.atan2(-dx, dz) - yaw;
         const turn = Math.atan2(Math.sin(target), Math.cos(target));
         yaw += Math.max(-1.15, Math.min(1.15, turn)) * Math.min(1, (8 - d) / 4);
         pose = 3.8 + .9 * Math.sin(T * 2.5 + q.ph * 10);
+      }
+      if (q.shop) {
+        if (q.walking) pose = -1;
+        else if (q.served || !q.visit) pose = 3.48 + .42*Math.sin(T*2.15+q.ph);
+        else pose = q.visit===2 ? 8 : 3;
       }
       if (q.talking > 0) {
         q.talking -= dt;
@@ -337,7 +366,11 @@ export class Life {
     this.cover.count = 0; this.over.length = 0; for (const q of this.people) this.walk(q, dt, p, eye, bell, first, fx, fz);
     this.fin(this.cover,this.cover.count);
     this.cover.visible = this.cover.count>0;
-    this.stay(p, dt, bell, eye); for (const c of this.cast) c.end(); this.fin(this.blob, this.blobs); a = b = 0; this.tram = 999; for (const m of this.mTram ||= [...this.mEnd, ...this.mMid]) m.count = 0;
+    this.bags.count=0;
+    this.stay(p, dt, bell, eye);
+    this.fin(this.bags,this.bags.count);
+    this.bags.visible = this.bags.count>0;
+    for (const c of this.cast) c.end(); this.fin(this.blob, this.blobs); a = b = 0; this.tram = 999; for (const m of this.mTram ||= [...this.mEnd, ...this.mMid]) m.count = 0;
     for (const t of this.trams) this.train(t, dt, p, eye);
     for (const m of this.mTram) { this.fin(m, m.count); m.visible = m.count > 0; } 
     const T = this.time.value, G = this.mGull; let n = 0; if (coast < 500) for (let i = 0; i < 16; i++) { const w = T * .16 + i * 1.7, R = 18 + i * 5; place(G.instanceMatrix.array, n++, p.x + Math.cos(w) * R + 20, 15 + Math.sin(T * .4 + i) * 4 + i, p.z - 30 + Math.sin(w) * R, w + Math.PI, 2.4); } this.fin(G, n);

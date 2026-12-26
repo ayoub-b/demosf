@@ -28,11 +28,15 @@ export function drivetrain(b, dt, go, grip) {
   let gear = b.gear || 1;
   if (gear>1 && v < (gear===3 ? 6.5 : 3.8)+bias) gear--;
   else if (gear<3 && v > (gear===1 ? 4.7 : 7.6)+bias) gear++;
+  if (b.gear && gear !== b.gear && go>0) b.shift = .16;
+  b.shift = Math.max(0,(b.shift || 0)-dt);
   b.gear = gear;
   const rate = Math.max(1.5,v*(gear===1 ? 1.81 : gear===2 ? 1.19 : .85));
   b.cadence = (b.cadence || 0)+(rate-(b.cadence || 0))*(1-Math.exp(-dt*11));
   // Force tapers at high cadence. The bike can roll faster than the legs.
   const top = b.sprinting ? 12.5 : 8;
   const push = Math.max(0,go)*Math.min(1,Math.max(0,(top+.9-v)/1.8));
-  return {push, air, drag:Math.max(.16,resistance+air)};
+  // Less mechanical advantage in high gear, with a short unload as the hub engages.
+  const leverage = (gear===1 ? 1.09 : gear===2 ? 1 : .91) * (1-1.6*b.shift);
+  return {push, air, leverage, drag:Math.max(.16,resistance+air)};
 }
