@@ -33,7 +33,22 @@ export const stall = [
   [2.28,1.28,'دير ليا كيلو.','I’ll take a kilo.','Mettez-moi un kilo.']
 ];
 
+// The last value is the pause to the next line, measured from the end of
+// the edited clip. Some friends start their reply during the preceding breath.
+export const friends = [
+  [0,2.25,'شوفي، ماشي هداك ياسين؟','Look, isn’t that Yassine?','Regarde, c’est pas Yassine ?',-.32],
+  [2.25,2.85,'لا آ ختي، ياسين راه فمراكش!','No, Yassine’s in Marrakesh!','Mais non, Yassine est à Marrakech !',-.29],
+  [5.1,1.86,'آه، غير شبّهت ليه!','Oh, he just looks like him!','Ah, c’est son sosie !'],
+  [6.96,2.48,'عافاك، فين كاينة المحطّة ديال الطرام؟','Excuse me, where’s the tram stop?','Pardon, où est l’arrêt du tram ?',.04],
+  [9.44,2.52,'سير نيشان، راه هي هاديك تما.','Straight ahead, just over there.','Tout droit, juste là-bas.'],
+  [11.96,2.38,'آ صاحبي، فاتك واحد الݣول!','You missed quite a goal!','T’as raté un de ces buts !',-.24],
+  [14.34,.97,'شكون ماركا؟','Who scored?','Qui a marqué ?']
+];
+
 const scripts = [
+  ['yassine','ff',[0,1,2],'friends'],
+  ['directions','mm',[3,4],'friends'],
+  ['goal','mm',[5,6],'friends'],
   ['sardines','mf',[0,1]],
   ['cinema', 'fm', [21,22]], ['sea', 'ff', [19,20]], ['seat', 'ff', [17,18]],
   ['market', 'fm', [14,15]], ['market', 'mm', [11,12,13]], ['market', 'mm', [16,15]],
@@ -62,7 +77,9 @@ export class Conversations {
     // Leave the foreground caption and direct greetings to the nearest
     // exchange. A second pair can finish a quieter story on its own clock.
     if(this.behind && !this.scene && life.pairs.length<2) return;
-    if (now < this.next || (!this.behind && now < sound.nextVoice)) return;
+    // A reply may overlap its partner. A bell greeting still has priority.
+    const exchange=this.scene?.previous && this.scene.previous===sound.voice?.person;
+    if (now<this.next || (!this.behind && !exchange && now<sound.nextVoice)) return;
     if (!this.scene) {
       this.next = now + .4;
       if (!this.behind && play.chat > 0) return;
@@ -72,7 +89,8 @@ export class Conversations {
       const sea = play.h.coast?.() < 105;
       let best = Infinity;
       for (const pair of life.pairs) {
-        if(this.behind && pair[0].stall) continue;
+        // Don't consume an arrival scene during the initial greeting cooldown.
+        if(this.behind && (pair[0].stall || pair[0].cinema)) continue;
         if (this.behind ? pair.distance<6 || pair.distance>20 : pair.distance>14) continue;
         if (pair.until > now || pair.some(q => !q.here || q.wave || q.hop)) continue;
         if (pair.store) {
@@ -84,24 +102,30 @@ export class Conversations {
           }
           continue;
         }
-        for (const [topic, cast, lines] of scripts) {
+        for (const [topic, cast, lines,bank] of scripts) {
+          if(bank && !sound.buffers[bank]) continue;
+          if(topic==='yassine' && (pair[0].sits || pair[0].terrace || pair[0].cinema)) continue;
+          if(topic==='directions' && (pair[0].sits || !tram)) continue;
+          if(topic==='goal' && (!pair[0].sits || sky.hour<17)) continue;
           if (this.recent.get(topic) > now) continue;
           if(topic==='sardines' && (!market || !sound.buffers.stall || !pair[0].stall)) continue;
-          if (topic === 'cinema' && !cinema || topic === 'sea' && !sea || topic === 'seat' && !pair[0].sits && !pair[0].terrace ||
+          if (topic === 'cinema' && (!cinema || !pair[0].cinema) || topic === 'sea' && !sea || topic === 'seat' && !pair[0].sits && !pair[0].terrace ||
               topic === 'market' && !market || topic === 'tram' && (!tram || pair[0].sits) ||
               topic === 'lunch' && (sky.hour < 10 || sky.hour > 15) ||
               topic === 'cafe' && !pair[0].sits || topic === 'match' && sky.hour > 20) continue;
           const people = pair[0].f === (cast[0] === 'f') ? pair : [pair[1], pair[0]];
           if (people.some((q,i) => q.f !== (cast[i] === 'f'))) continue;
-          const score = pair.distance - (topic==='sardines' ? 21 : topic === 'cinema' || topic === 'market' ? 13 :
+          const score = pair.distance+(topic===pair.last?5:0) - (bank ? 8 : topic==='sardines' || topic==='cinema' ? 21 : topic === 'market' ? 13 :
             topic === 'match' || topic === 'lunch' ? 0 : 7);
           if (score >= best) continue;
           best = score;
-          this.scene = { pair, people, lines, topic, turn: 0 };
+          this.scene = { pair, people, lines, topic, bank, turn: 0 };
         }
       }
       if (!this.scene) return;
-      this.scene.pair.until = now + 90;
+      this.scene.pair.until=now+90;
+      // Break ties on the next visit to avoid repeating the same snippet.
+      this.scene.pair.last=this.scene.topic;
       this.recent.set(this.scene.topic, now + 55);
       if(this.behind){
         this.next=now+.34+Math.random()*.52;
@@ -109,14 +133,15 @@ export class Conversations {
       }
     }
 
-    const { people, turn, lines, order } = this.scene;
+    const { people, turn, lines, order, bank } = this.scene;
     const person = people[turn % 2];
     const x = person.X - bike.x, z = person.Z - bike.z, d = Math.hypot(x,z);
     if (people.some(q=>!q.here) || d > 23 || (!this.behind && play.chat > 0) || (order && !people[0].served)) { this.scene = null; return; }
     const fish=this.scene.topic==='sardines';
-    const [start, duration, ar, en, fr] = (order ? orders : fish ? stall : takes)[lines[turn]];
+    const [start, duration, ar, en, fr, pause] = (order ? orders : fish ? stall : bank ? friends : takes)[lines[turn]];
     const yaw = life.listenerYaw ?? bike.yaw;
-    sound.utter(order ? 'shops' : fish ? 'stall' : 'neighbours', start, duration, person, (x*Math.cos(yaw)+z*Math.sin(yaw))/Math.max(3,d), d/24, this.behind);
+    this.scene.previous=person;
+    sound.utter(order ? 'shops' : fish ? 'stall' : bank || 'neighbours', start, duration, person, (x*Math.cos(yaw)+z*Math.sin(yaw))/Math.max(3,d), d/24, this.behind);
     person.talking = duration;
     const partner=people[1-turn%2];
     person.partner=partner;
@@ -124,7 +149,8 @@ export class Conversations {
     partner.listener=duration+.26;
     partner.listenFor=partner.listener;
     if(!this.behind) play.bubble(person, ar, set.lang === 'ar' ? '' : set.lang === 'fr' ? fr : en, duration + .45);
-    this.next = now + duration + (fish ? .045 : .16 + Math.random() * .16);
+    this.next=now+duration+(pause!=null ? pause+Math.random()*.06 :
+      fish ? .045 : order ? .06+Math.random()*.19 : .12+Math.random()*.22);
     if (++this.scene.turn === lines.length) {
       if(!this.behind) play.chat = duration + 3;
       this.scene = null;

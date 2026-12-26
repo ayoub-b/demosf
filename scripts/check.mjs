@@ -268,10 +268,13 @@ const jobs = {
       step(.02,1300);
       const scene = play.conversations.scene?.topic;
       const first = street.voice?.person;
-      const pan = street.voice?.stereo.pan.value;
+      const pan = street.voice?.stereo.pan?.value ?? street.voice?.stereo.positionX.value;
       const next = play.conversations.next;
       // Use the real audio clock for the response, independent of render speed.
-      await new Promise(resolve => setTimeout(resolve, Math.max(0,next-street.c.currentTime+.12)*1000));
+      const deadline=performance.now()+12000;
+      while(street.c.currentTime<next && performance.now()<deadline) {
+        await new Promise(resolve=>setTimeout(resolve,40));
+      }
       step(.02,3200);
       const swapped = first && first !== street.voice?.person && street.voice?.person?.cinema;
       G.bike.v = 2;
@@ -659,7 +662,7 @@ const jobs = {
       const s = a.street;
       await s.ready;
       const lines = new Set(Object.values(SAY).flat().map(w => w.ar));
-      const { takes, Conversations } = await import('./conversations.js');
+      const { takes, friends, Conversations } = await import('./conversations.js');
       const { orders } = await import('./orders.js');
       const {speechMotion}=await import('./soundscape.js');
       const tracks=orders.every(([offset,length])=>{
@@ -673,7 +676,7 @@ const jobs = {
         clock.currentTime=length;
         return jaw()===0 && jaw.width()===0 && Math.max(...widths)-Math.min(...widths)>.18 && Math.max(...values)>.55 && Math.min(...values)<.42;
       });
-      const valid = tracks && orders.every(([offset,length])=>offset+length<=s.buffers.shops.duration+.01) && takes.every(([offset,length]) => offset+length <= s.buffers.neighbours.duration+.01) && voices.every(([, ar, start, duration]) => lines.has(ar) && start >= 0 && start + duration <= s.buffers.voices.duration + .01);
+      const valid = tracks && friends.every(([a,b])=>a+b<=s.buffers.friends.duration+.01) && orders.every(([offset,length])=>offset+length<=s.buffers.shops.duration+.01) && takes.every(([offset,length]) => offset+length <= s.buffers.neighbours.duration+.01) && voices.every(([, ar, start, duration]) => lines.has(ar) && start >= 0 && start + duration <= s.buffers.voices.duration + .01);
       const car = { d: 9, kind: 'taxi', pan: -.5, v: 9, close: 10 }, moped = { ...car, kind: 'scooter' };
       const bus = { ...car, kind: 'bus', x: 9, z: 0 };
       const w = { cars: [car, moped, bus], v: 0, crowd: 0, yaw: 0, rider: { x: 0, z: 0 }, city: { roof: x => x >= 4 ? 8 : 0 } };
@@ -719,7 +722,7 @@ const jobs = {
       chat.update(play);
       return { dialogue, leftScene: replies.length===4 && !chat.scene, dry, rain, valid, stable, wall, bytes: s.pcmBytes, released: !s.traffic.size, count: Object.keys(s.buffers).length, left: energy(0), right: energy(1) };
     });
-    ok('all sound files decode and voice cues match captions', r.count === 23 && r.dry === 22 && r.rain > 12 && r.valid, JSON.stringify(r));
+    ok('all sound files decode and voice cues match captions', r.count === 25 && r.dry === 24 && r.rain > 12 && r.valid, JSON.stringify(r));
     ok('two neighbours trade lines, honour cooldown and stop when out of earshot', r.dialogue && r.leftScene);
     ok('decoded street audio stays under 45 MiB', r.bytes > 0 && r.bytes < 45 * 1048576);
     ok('vehicle audio follows identity and releases distant sources', r.stable && r.released);
@@ -830,6 +833,85 @@ if(only.includes('rigs')) jobs.rigs=async()=>{
 };
 // Render a reproducible street scenario through the actual Web Audio nodes.
 // An explicit job because the PCM export needs a destination directory.
+if(only.includes('longAudio')) jobs.longAudio=async()=>{
+  const p=await browser.newPage();
+  await p.goto(url+'src/audio.js');
+  const report=await p.evaluate(async()=>{
+    const {Audio}=await import('./audio.js');
+    const {Spatial,reflection,wallsAt}=await import('./spatial.js');
+    const rate=24000,c=new OfflineAudioContext(2,rate*155,rate),audio=new Audio();
+    audio.build(c);
+    const s=audio.street,l=s.locations;
+    await s.ready;
+    await s.loadRain();
+    const seen=[],marks=[],w={rider:{x:736,z:-28},hour:14};
+    // Start beside the counting vendor. Turn around, ride away and return.
+    const stall=[];
+    await l.prepare('market3');
+    let size=0,count=0;
+    const step=async()=>{
+      const second=Math.floor(c.currentTime);
+      w.yaw=second===2?Math.PI:0;
+      w.rider.x=second===3?766:736;
+      l.update(w,0,0,1);
+      const direct=s.beds.market3?.stall;
+      if(direct && second>=1 && second<=3 && c.currentTime-second>.3)
+        stall.push([direct.channel.node.pan.value,direct.direct.gain.value]);
+      await l.pending;
+      l.update(w,0,0,1);
+      size=Math.max(size,s.pcmBytes);
+      count=Math.max(count,l.active.size);
+      if(seen.at(-1)!==l.current){
+        seen.push(l.current);
+        marks.push(+c.currentTime.toFixed(2));
+      }
+    };
+    await step();
+    const ticks=[];
+    for(let i=1;i<310;i++)ticks.push(c.suspend(i*.5).then(async()=>{await step();await c.resume()}));
+    const buffer=await c.startRendering();
+    await Promise.all(ticks);
+    let floor=Infinity;
+    for(let i=rate;i<buffer.length;i+=rate/4){
+      const samples=buffer.getChannelData(0).subarray(i,i+rate/4);
+      floor=Math.min(floor,samples.reduce((sum,v)=>sum+v*v,0));
+    }
+    const turn=new OfflineAudioContext(2,rate*4,rate);
+    const pool=new Spatial(turn,1), head=pool.channel(3,-1,0,true), second=pool.channel(1,2,.1,true);
+    const input=turn.createBufferSource();
+    input.buffer=turn.createBuffer(1,rate,rate);
+    let state=17;
+    const wave=input.buffer.getChannelData(0);
+    for(let i=0;i<rate;i++)wave[i]=.08*((state=state*16807%2147483647)/1073741824-1);
+    input.loop=true;
+    input.connect(head.node).connect(turn.destination);
+    input.start(0);
+    const steps=[1,2,3].map(i=>turn.suspend(i).then(()=>{
+      head.steer(3,-1,i*Math.PI/2);
+      return turn.resume();
+    }));
+    const mix=await turn.startRendering();
+    await Promise.all(steps);
+    const pow=(ch,n)=>mix.getChannelData(ch).subarray((n+.35)*rate,(n+.9)*rate).reduce((a,v)=>a+v*v,0);
+    const stereo=[0,1,2,3].map(i=>+(10*Math.log10(pow(1,i)/pow(0,i))).toFixed(2));
+    head.close();second.close();
+    const wall=offset=>wallsAt({roof:x=>x>offset?8:0},{x:0,z:0});
+    const alley=reflection(wall(3),0,-2,0),ave=reflection(wall(11),0,-2,0);
+    return {seen,size,count,marks,floor,stereo,stall,hrtf:head.hrtf,fallback:!second.hrtf,
+      released:pool.used===0,delays:[alley.delay,ave.delay]};
+  });
+  const a=report.seen;
+  ok('155 seconds at the market without a skipped take or silent transition',a.length>=6 &&
+    new Set(a.slice(0,5)).size===5 && a.every((k,i)=>!i || a[i-1]!==k)
+    && report.floor>.001 && report.count===2 && report.size<45*1048576,JSON.stringify(report));
+  ok('counting vendor changes sides and recedes at the far side of the market',
+    report.stall.length===3 && report.stall[0][0]>.4 && report.stall[1][0]<-.4 &&
+    report.stall[2][1]<report.stall[0][1]*.4);
+  ok('head turn flips the near ear, wide street lengthens echo, processing cap works',
+    report.hrtf && report.fallback && report.released && report.stereo[0]>2 && report.stereo[2]<-2 &&
+    report.delays[1]>report.delays[0]);
+  await p.close();
+};
 if(only.includes('placesAudio')) jobs.placesAudio=async()=>{
   const p=await browser.newPage();
   await p.goto(url+'src/audio.js');
@@ -846,7 +928,11 @@ if(only.includes('placesAudio')) jobs.placesAudio=async()=>{
     ];
     let bytes=0, cached=0, worst=0;
     const decode=l.decode;
-    l.decode=name=>{counts[name]=(counts[name]||0)+1;return decode(name)};
+    l.decode=name=>{
+      const zone=name.replace(/\d+$/, '');
+      counts[zone]=(counts[zone]||0)+1;
+      return decode(name);
+    };
     const load=async i=>{
       const [w,sea,day]=positions[i];
       l.update(w,0,sea,day);
@@ -867,8 +953,8 @@ if(only.includes('placesAudio')) jobs.placesAudio=async()=>{
     };
     await load(0);
     for(let i=1;i<positions.length;i++)c.suspend(i*2+.1).then(async()=>{
-      await load(i);
-      await c.resume();
+      try { await load(i); }
+      finally { await c.resume(); }
     });
     const output=await c.startRendering();
     const data=output.getChannelData(0);
@@ -894,17 +980,19 @@ if(only.includes('listen')) jobs.listen=async()=>{
   const report=await p.evaluate(async()=>{
     let seed=412;
     Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-    const {Audio}=await import('./audio.js'), {stall,takes}=await import('./conversations.js');
-    const rate=48000,seconds=40,c=new OfflineAudioContext(2,rate*seconds,rate),audio=new Audio();
+    const {Audio}=await import('./audio.js'), {stall,takes,Conversations}=await import('./conversations.js');
+    const rate=48000,seconds=50,c=new OfflineAudioContext(2,rate*seconds,rate),audio=new Audio();
     audio.build(c);
     audio.events=Infinity;
     const s=audio.street, l=s.locations;
     await s.ready;
     await l.prepare('alley');
     const rider={x:753,z:118,yaw:0,gear:1};
-    const taxi={kind:'taxi',v:9}, scooter={kind:'scooter',v:12};
+    const taxi={kind:'taxi',v:9}, scooter={kind:'scooter',v:12}, bus={kind:'bus',v:12};
     const tr={train:{},frontSpeed:9,v:9};
     const w={dt:.05,rider,yaw:0,night:0,coast:1000,calm:.15,green:0,fountain:400,mosque:2000,flow:true,ground:'asphalt',cars:[],crowd:.35,hour:15,tram:tr};
+    // Scripted lanes open up at the tram crossing and close in again at the market.
+    w.city={roof:(x,z)=>Math.abs(x-(x>790?817:753))>(z>85?5:z>45?10:z>22?24:8) ? 12 : 0};
     const zones=[],passes=new Set(), dialogue=[];
     let size=0, beds=0, focus=0;
     const say=(lines,i,person,behind=false)=>{
@@ -912,19 +1000,25 @@ if(only.includes('listen')) jobs.listen=async()=>{
       s.utter(lines===stall?'stall':'neighbours',start,length,person,person.X>753?.56:-.56,.15,behind);
       dialogue.push(lines[i][2]);
     };
-    const update=async i=>{
+    const group=Object.assign([{X:750.4,Z:116,f:true,here:true},{X:751.5,Z:115,f:true,here:true}],{distance:3});
+    const chat=new Conversations(), scene={
+      h:{audio,set:{lang:'en'},G:{life:{pairs:[group]},bike:rider,sky:{hour:16}}},
+      bubble:(q,ar)=>dialogue.push(ar)
+    };
+    const update=async tick=>{
+      const i=tick-200;
       const t=i*.05;
       w.medina=t<4.4;
-      w.v=t<3 ? 2.8+1.23*t : t<16 ? 6.49 : t<19 ? 6.49*(19-t)/3 : t<25 ? 0 : t<28 ? (t-25)*2 : t<30 ? 6 : Math.max(0,6-3*(t-30));
+      w.v=t<-1 ? 0 : t<0 ? 2.8*(t+1) : t<3 ? 2.8+1.23*t : t<16 ? 6.49 : t<19 ? 6.49*(19-t)/3 : t<25 ? 0 : t<28 ? (t-25)*2 : t<30 ? 6 : Math.max(0,6-3*(t-30));
       rider.z-=w.v*.05;
       rider.pressure=.52+.44*Math.sin(t*13);
       rider.gear=t<1.6||t>=19&&t<27.4?1:2;
       rider.shift=t>=1.6&&t<1.75||t>=27.4&&t<27.55?.12:0;
-      w.pedal=t<4.6 || t>24.9&&t<28.45;
+      w.pedal=t>=-1 && t<4.6 || t>24.9&&t<28.45;
       w.brake=t>=16 && t<18.93 || t>=30 && t<31.96 ? .57 : 0;
       w.crowd=t<12?.3:.8;
       w.crowdPan=.5;
-      w.yaw=t<18 ? 0 : t<23 ? Math.min(.83,(t-18)*.65) : Math.max(0,.83-(t-23)*.45);
+      w.yaw=t<0 ? -.7*Math.min(1,-t*.47) : t<18 ? 0 : t<23 ? Math.min(.83,(t-18)*.65) : Math.max(0,.83-(t-23)*.45);
       const project=(q,x,z,vx,vz)=>{
         const d=Math.hypot(x,z);
         const pan=(x*Math.cos(w.yaw)+z*Math.sin(w.yaw))/Math.max(2.2,d);
@@ -932,7 +1026,8 @@ if(only.includes('listen')) jobs.listen=async()=>{
       };
       project(taxi,-2.5,(t-6.82)*15.49,0,15.49);
       project(scooter,1.8,(9.86-t)*5.51,0,-5.51);
-      w.cars=[taxi,scooter].filter(q=>q.d<45);
+      project(bus,-2.36,(2.75-t)*7,0,-7);
+      w.cars=[taxi,scooter,bus].filter(q=>q.d<45);
       project(tr,(t-13.2)*9,-6,9,0);
       tr.front=tr.d;
       tr.frontPan=tr.pan;
@@ -943,8 +1038,12 @@ if(only.includes('listen')) jobs.listen=async()=>{
         tr.d=-tr.az;
         tr.pan=.32;
       }
+      if(i>=-187 && i<0) {
+        scene.h.G.life.listenerYaw=w.yaw;
+        chat.update(scene);
+      }
       if(i===46 || i===49) audio.seam(.75,true,i===49);
-      if(i===73) audio.bell();
+      if(i===93) audio.bell();
       if(i===220) audio.tram(tr.frontPan);
       if(i===326) say(takes,14,{X:747,Z:9},true);
       if(i===355) say(takes,15,{X:744,Z:8},true);
@@ -953,8 +1052,9 @@ if(only.includes('listen')) jobs.listen=async()=>{
       w.step=i>349 && i<496 && i%10===1?{id:Math.floor(i/10)%8,x:751,z:4+(t-17)*1.39,size:.97}:null;
       w.cup=null;
       if(t>=27.45) {
-        rider.x=817;
-        w.cafe={pan:.71,d:Math.max(2,10-(t-27)*5)};
+        w.cafe={};
+        project(w.cafe,2.1,Math.min(-.4,(t-30)*6-6.4),0,0);
+        if(w.cafe.d<12) rider.x=817;
         if(i===599) say(takes,8,{X:820,Z:rider.z-6});
         if(i===634) say(takes,9,{X:819,Z:rider.z-.33});
         if(i===659) say(takes,10,{X:820,Z:rider.z-1});
@@ -988,10 +1088,10 @@ if(only.includes('listen')) jobs.listen=async()=>{
     let bytes='';
     for(let i=0;i<raw.length;i+=32768)bytes+=String.fromCharCode(...raw.subarray(i,i+32768));
     window.pcm=btoa(bytes);
-    return {peak,corr:dot/Math.sqrt(ll*rr),zones,passes:[...passes],dialogue,beds,size,focus,parked:!s.beds.market && !!s.buffers.market};
+    return {peak,corr:dot/Math.sqrt(ll*rr),zones,passes:[...passes],dialogue,beds,size,focus,parked:[...l.active].some(([name,bed])=>name.startsWith('market') && !bed && s.buffers[name])};
   });
   ok('stereo ride through alley, traffic, market and café',report.zones.join()==='alley,avenue,market,terrace'
-    && report.peak<1 && report.corr<.99 && report.passes.length===3 && report.beds===2 && report.parked && report.focus<-3 && report.size<45*1048576,JSON.stringify(report));
+    && report.peak<1 && report.corr<.99 && report.passes.length===4 && report.dialogue.length===10 && report.beds===2 && report.parked && report.focus<-3 && report.size<45*1048576,JSON.stringify(report));
   if(out) await writeFile(out+'/ride.pcm',Buffer.from(await p.evaluate(()=>window.pcm),'base64'));
   await p.close();
 };

@@ -1,3 +1,4 @@
+import { Spatial, relative, wallsAt, reflection, obstructed } from './spatial.js';
 import { Locations } from './locations.js';
 import { voices } from './voices.js';
 
@@ -59,15 +60,7 @@ function splice(buffer, seconds) {
   return buffer.duration - seconds;
 }
 
-// Sample the existing metre-scale roof map, skipping both endpoints at doorways.
-export function obstructed(city, rider, dx, dz) {
-  if (!city || !rider) return false;
-  const n = Math.ceil(Math.hypot(dx, dz) / 1.5);
-  for (let i = 1; i < n; i++) {
-    if (city.roof(rider.x + dx * i / n, rider.z + dz * i / n) > 1.6) return true;
-  }
-  return false;
-}
+export { obstructed };
 
 export class Soundscape {
   constructor(audio) {
@@ -78,13 +71,15 @@ export class Soundscape {
     this.beds = {};
     this.traffic = new Map();
     this.nextVoice = 0;
+    this.speakers=new Set();
+    this.spatial=new Spatial(this.c,globalThis.navigator?.hardwareConcurrency<=4 ? 2 : 3);
   }
 
   load() {
     if (this.ready) return this.ready;
     this.pcmBytes = 0;
     const queue = ['chain', 'tread', 'hub', 'motor', 'petrol', 'scooter', 'close', 'voices', 'horns',
-      'bus', 'rail', 'stall', 'brass', 'birds', 'gulls', 'valve', 'neighbours', 'shops', 'foley', 'braking'];
+      'bus', 'rail', 'stall', 'brass', 'birds', 'gulls', 'valve', 'neighbours', 'shops', 'foley', 'braking','street','friends'];
     // Limit decoded memory independently of the hardware sample rate.
     const decoder = rate => {
       try { return new OfflineAudioContext(1, 1, rate); } catch { return this.c; }
@@ -95,13 +90,15 @@ export class Soundscape {
         const response = await fetch(new URL('../assets/audio/' + name + '.mp3', import.meta.url));
         if (!response.ok) throw Error(response.status);
         const bytes = await response.arrayBuffer();
-        const context=zone || name==='foley' || name==='braking' ? effects
-          : name==='voices' ? speech : name==='neighbours' || name==='shops' ? dialogue : street;
+        const context=name==='vendor' ? dialogue : zone || ['foley','braking','street','close'].includes(name) ? effects
+          : name==='voices' ? speech : ['neighbours','shops','friends'].includes(name) ? dialogue : street;
         const buffer=await context.decodeAudioData(bytes);
         this.pcmBytes += buffer.numberOfChannels * buffer.length * 4;
-        if (fades[name]) this.ends[name] = splice(buffer, fades[name]);
+        const fade=fades[name.replace(/\d+$/, '')];
+        if (fade) this.ends[name]=splice(buffer,fade);
         this.buffers[name] = buffer;
-        if (fades[name] && !['bus', 'motor', 'petrol', 'scooter'].includes(name)) this.beds[name] = this.loop(name, zone ? this.locations.presence : undefined);
+        if (!zone && fade && !['bus','motor','petrol','scooter'].includes(name))
+          this.beds[name]=this.loop(name);
       } catch (error) {
         console.warn('Street audio unavailable:', name, error);
       }
@@ -122,8 +119,10 @@ export class Soundscape {
     filter.Q.value = -.5;
     level.gain.value = 0;
     source.connect(filter).connect(level).connect(pan).connect(to);
-    source.start(this.c.currentTime, Math.random() * source.loopEnd);
-    return { source, output: pan, gain: level.gain, cutoff: filter.frequency, pan: pan.pan, rate: source.playbackRate };
+    const offset=Math.random() * (to===this.locations?.presence ? 1 : source.loopEnd);
+    const startTime=this.c.currentTime;
+    source.start(startTime,offset);
+    return { source, startTime, offset, output: pan, gain: level.gain, cutoff: filter.frequency, pan: pan.pan, rate: source.playbackRate };
   }
 
   play(name, start, duration, volume, pan, far, rate = 1, spatial = null) {
@@ -132,7 +131,8 @@ export class Soundscape {
     source.playbackRate.value = rate;
     if (spatial) source.onended = () => {
       if (spatial.person?.mouth===spatial.motion && spatial.person) spatial.person.mouth=null;
-      spatial.stereo.disconnect();
+      this.speakers.delete(spatial);
+      spatial.channel.close();
       spatial.send.disconnect();
       if (this.voice === spatial) this.voice = null;
       if (this.background === spatial) this.background = null;
@@ -188,17 +188,22 @@ export class Soundscape {
   }
 
   utter(name, start, duration, person, pan, far, behind = false) {
-    const ambient = name === 'neighbours' || name === 'shops' || name==='stall';
+    const ambient = name === 'neighbours' || name === 'shops' || name==='stall' || name==='friends';
     if (!behind) this.nextVoice = this.c.currentTime + duration + (ambient ? .12 : .25);
     if (!ambient) this.audio.duck(duration + .35);
-    const input = this.c.createBiquadFilter(), level = this.c.createGain(), stereo = this.c.createStereoPanner();
+    const input=this.c.createBiquadFilter(),level=this.c.createGain();
+    const placed=Number.isFinite((person?.X??person?.x)+(person?.Z??person?.z));
+    const channel=this.spatial.channel(pan*3,-Math.sqrt(Math.max(0,1-pan*pan))*3,
+      person?.sits ? -.35 : .08, placed && !behind);
+    const stereo=channel.node;
     input.frequency.value = 14000;
     level.gain.value = (behind ? .19 : .58) * (1 - far);
-    stereo.pan.value = clamp(pan, -1, 1);
+
     input.connect(level).connect(stereo).connect(this.audio.world);
     const send = this.audio.gain(.2, this.audio.echo);
     stereo.connect(send);
-    const voice = { input, level, stereo, send, person, ambient, behind, until:this.c.currentTime+duration, distance:far*24, calling:name==='stall' && !start };
+    const voice = { input, level, stereo, channel, send, person, ambient, behind, until:this.c.currentTime+duration, distance:far*24, calling:name==='stall' && !start };
+    this.speakers.add(voice);
     if(behind) this.background=voice;
     else this.voice=voice;
     this.play(name, start, duration, 1, pan, far, 1, voice);
@@ -217,9 +222,42 @@ export class Soundscape {
     this.play('foley',cup?3.36+(event.id-8)*.56:event.id*.42,cup?.56:.42,gain,pan,d/15,rate);
   }
 
+  // Keep the café at its world position even when a different café becomes
+  // nearest. The recording can fade behind a corner as the rider moves.
+  cafe(w,yaw) {
+    const {rider,cafe,city}=w, now=this.c.currentTime;
+    if(!rider || !this.buffers.street || !this.audio.on) return;
+    let scene=this.counter;
+    const d=cafe?.d??Infinity;
+    if(!scene && d<11 && Number.isFinite(cafe.x+cafe.z)) {
+      if(!this.nextCafe) this.nextCafe=now+.65;
+      if(now<this.nextCafe)return;
+      const index=((this.cue??-1)+1+Math.floor(Math.random()*3))%4;
+      this.cue=index;
+      const [start,duration,volume]=[[8.95,2.95,.51],[11.9,1.1,.38],[13,1.6,.41],[14.6,3.4,.31]][index];
+      const input=this.c.createBiquadFilter(),level=this.c.createGain();
+      level.gain.value=0;
+      const [right,back]=relative(cafe.x,cafe.z,yaw);
+      const channel=this.spatial.channel(right,back,-.53,false);
+      input.connect(level).connect(channel.node).connect(this.audio.world);
+      const send=this.audio.gain(.2,this.audio.echo);
+      channel.node.connect(send);
+      scene=this.counter={input,level,channel,send,volume,x:rider.x+cafe.x,z:rider.z+cafe.z,until:now+duration};
+      this.play('street',start,duration,1,0,0,1,scene);
+      this.nextCafe=now+duration+3+Math.random()*7;
+    }
+    if(!scene)return;
+    if(now>=scene.until) {this.counter=null;return}
+    const x=scene.x-rider.x,z=scene.z-rider.z,dist=Math.hypot(x,z);
+    const blocked=dist<15 && obstructed(city,rider,x,z);
+    scene.level.gain.setTargetAtTime(scene.volume*clamp(1-dist/15,0,1)*(blocked?.14:1),now,.09);
+    scene.input.frequency.setTargetAtTime(blocked?730:14000/(1+dist*.12),now,.09);
+    scene.channel.steer(x,z,yaw);
+  }
+
   // The recorded pass already contains a Doppler shift. Line up its loudest
   // point with closest approach, then follow the real source through the turn.
-  approach(q,owner,blocked,tram=false) {
+  approach(q,owner,blocked,yaw,tram=false) {
     if(!this.audio.on || !this.buffers.close || !owner) return;
     const c=this.c, now=c.currentTime, d=tram?q.front:q.d;
     const speed=tram?q.frontSpeed:q.v;
@@ -235,28 +273,38 @@ export class Soundscape {
       if(time<.08 || time>(tram?2:1.05)) return;
       const miss=Math.hypot(q.x+time*q.vx,q.z+time*q.vz);
       if(miss>range) return;
-      const [start,span,peak]=tram ? [8.9,6.06,2.1] : scooter ? [22.06,3.24,1.27]
-        : q.kind==='taxi' || q.kind==='bus' ? [0,3.2,1.12] : [3.2,3.6,1.21];
+      const bus=q.kind==='bus';
+      const alt=this.buffers.street && (bus || scooter && !this.lastMoped);
+      if(scooter) this.lastMoped=!!alt;
+      const [start,span,peak]=tram ? [8.9,6.06,2.1] : alt && bus ? [0,5.05,1.95]
+        : alt ? [5.05,3.9,1.36] : scooter ? [22.06,3.24,1.27]
+        : ['taxi','van','grand','bus'].includes(q.kind) ? [0,3.2,1.12] : [3.2,3.6,1.21];
       const rate=clamp(.81+.018*Math.sqrt(v2),.89,1.17);
       const skip=Math.max(0,peak-time*rate);
-      const source=c.createBufferSource(), tone=c.createBiquadFilter(), pan=c.createStereoPanner();
+      const source=c.createBufferSource(), tone=c.createBiquadFilter();
+      const [right,back]=relative(q.x,q.z,yaw);
+      const channel=this.spatial.channel(right,back,bus || tram ? -.66 : -1.05,true);
+      const pan=channel.node;
       const amp=this.audio.gain(0,this.audio.world);
       const send=this.audio.gain(.17,this.audio.echo);
       amp.connect(send);
-      source.buffer=this.buffers.close;
+      source.buffer=alt ? this.buffers.street : this.buffers.close;
       source.playbackRate.value=rate;
-      pan.pan.value=tram?q.frontPan:q.pan;
+
       source.connect(tone).connect(pan).connect(amp);
       // A short, darker reflection reaches the opposite side of the street.
       // Keep the delayed signal much quieter than the passing vehicle.
-      const echo=c.createDelay(.1), bounce=c.createStereoPanner();
-      const cut=c.createBiquadFilter(), returnLevel=this.audio.gain(.05+.018*(this.walls||0),this.audio.world);
+      const echo=c.createDelay(.12), bounce=c.createStereoPanner();
+      const cut=c.createBiquadFilter(), returnLevel=this.audio.gain(0,this.audio.world);
       cut.frequency.value=3100;
-      echo.delayTime.value=.059-.0046*(this.walls||0);
+      const reflected=reflection(this.facades,q.x,q.z,yaw);
+      echo.delayTime.value=reflected?.delay??.048;
+      returnLevel.gain.value=reflected?.gain??.025;
+      bounce.pan.value=reflected?.pan??-q.pan;
       amp.connect(echo).connect(cut).connect(bounce).connect(returnLevel);
-      source.onended=()=>{amp.disconnect();send.disconnect();returnLevel.disconnect()};
+      source.onended=()=>{channel.close();amp.disconnect();send.disconnect();returnLevel.disconnect()};
       source.start(now,start+skip,span-skip);
-      pass=owner.pass={tone,pan,amp,bounce,end:now+(span-skip)/rate,train:q.train};
+      pass=owner.pass={tone,channel,amp,bounce,reflected,end:now+(span-skip)/rate,train:q.train};
       owner.again=now+(tram?9:5);
       this.nextPass=now+.74;
     }
@@ -265,8 +313,10 @@ export class Soundscape {
       : (tram ? .85 : scooter ? .70 : .81)*clamp(1-distance/(range*3),0,1);
     pass.amp.gain.setTargetAtTime(volume,now,.057);
     pass.tone.frequency.setTargetAtTime(16500/(1+distance*.054),now,.07);
-    pass.pan.pan.setTargetAtTime(q.pan*.94,now,.035);
-    pass.bounce.pan.setTargetAtTime(-q.pan,now,.07);
+    const x=tram ? q.ax : q.x, z=tram ? q.az : q.z;
+    pass.channel.steer(x,z,yaw);
+    const image=pass.reflected && reflection(this.facades,x,z,yaw);
+    pass.bounce.pan.setTargetAtTime(image?.pan??-q.pan,now,.07);
   }
 
   update(w, calm, sea, day) {
@@ -275,6 +325,7 @@ export class Soundscape {
     const { tread, hub, rail, chain } = this.beds;
     this.locations?.update(w,calm,sea,day);
     const { city, rider, yaw = rider?.yaw ?? 0 } = w;
+    this.cafe(w,yaw);
     if(w.step) this.contact(w.step,city,rider,yaw);
     if(w.cup) this.contact(w.cup,city,rider,yaw);
     const rim=this.beds.braking;
@@ -299,16 +350,11 @@ export class Soundscape {
     // The convolver is shared by the street effects and vehicle reflections.
     if (city && rider && now >= (this.probeAt || 0)) {
       this.probeAt = now + .32;
-      let walls = 0;
-      for (let i = 0; i < 8; i++) {
-        const a = i * Math.PI / 4;
-        if (obstructed(city, rider, Math.sin(a) * 19, Math.cos(a) * 19)) walls++;
-      }
-      this.walls=walls;
+      this.facades=wallsAt(city,rider);
+      const walls=this.facades.length;
       set(this.audio.echo.gain, .30 + walls * .135, .45);
     }
-    for(let i=0;i<2;i++) {
-      const voice=i ? this.background : this.voice;
+    for(const voice of this.speakers) {
       if(!voice || now>=voice.until) continue;
       // A one-shot with only a pan and distance has no position to track.
       const speaker = voice?.person, sx = speaker?.X ?? speaker?.x, sz = speaker?.Z ?? speaker?.z;
@@ -321,8 +367,8 @@ export class Soundscape {
         const rear=clamp((z*Math.cos(yaw)-x*Math.sin(yaw))/Math.max(1,d),0,1);
         const level=voice.ambient ? (voice.calling ? .62 : .51)*Math.max(0,1-d/22)/(1+d*.10)
           : .58*Math.max(0,1-d/35)/(1+d*.052);
-        set(voice.level.gain, level * (voice.behind ? .52 : 1) * (blocked ? .28 : 1));
-        set(voice.stereo.pan, (x * Math.cos(yaw) + z * Math.sin(yaw)) / Math.max(3, d));
+        set(voice.level.gain, level * (voice.channel.hrtf ? 1.16 : 1) * (voice.behind ? .52 : 1) * (blocked ? .28 : 1));
+        voice.channel.steer(x,z,yaw);
         set(voice.input.frequency, blocked ? 860 : 14700 / (1 + d * .105 + rear*1.35));
         set(voice.send.gain, .19 + Math.min(.49, d * .034));
       }
@@ -330,7 +376,7 @@ export class Soundscape {
     if (rail && w.tram) {
       const tr = Math.max(0, 1 - w.tram.d / 65), speed = Math.min(1, (w.tram.v || 0) / 10);
       const blocked=tr>0 && Number.isFinite(w.tram.ax) && obstructed(city,rider,w.tram.ax,w.tram.az);
-      this.approach(w.tram,rail,blocked,true);
+      this.approach(w.tram,rail,blocked,yaw,true);
       set(rail.gain,(blocked?.09:rail.pass?.25:.46)*tr*tr*speed);
       set(rail.cutoff,blocked?680:13500);
       set(rail.rate, .6 + .6 * speed);
@@ -381,7 +427,13 @@ export class Soundscape {
       loop.lastSpeed = car.v;
       const throttle = clamp(acceleration / (bus ? 1.4 : 2.6), 0, 1);
       const shift = car.kind === 'scooter' ? 0 : car.v > 10 ? .14 : car.v > 5.6 ? .08 : 0;
-      const pitch = .73 + .59 * load + .14 * throttle - shift;
+      // A loaded engine rises into the next ratio, eases through the shift,
+      // and settles back to a quieter idle as the throttle closes.
+      const dt=Math.min(.15,w.dt||.05);
+      loop.power=(loop.power||0)+(throttle-(loop.power||0))*(1-Math.exp(-dt*9));
+      const target=.72+.60*load+.18*loop.power-shift+(bus ? -.048 : 0);
+      loop.rpm=(loop.rpm??target)+(target-(loop.rpm??target))*(1-Math.exp(-dt*12));
+      const pitch=loop.rpm;
       if (bus && car.v > 3) loop.rolling = true;
       if (bus && loop.rolling && car.v < .35) {
         loop.rolling = false;
@@ -395,12 +447,12 @@ export class Soundscape {
         loop.probeAt = now + .14;
         set(loop.send.gain, loop.blocked ? .65 : .16);
       }
-      this.approach(car,loop,loop.blocked);
+      this.approach(car,loop,loop.blocked,yaw);
       const rear=clamp(((car.z||0)*Math.cos(yaw)-(car.x||0)*Math.sin(yaw))/Math.max(1,car.d),0,1);
       set(loop.rate, pitch * (1 + clamp(car.close / 343, -.08, .08)));
       set(loop.pan, car.pan, .055);
       set(loop.cutoff, loop.blocked ? 630 : (850 + 9100 * proximity)/(1+rear*1.45));
-      set(loop.gain, (loop.blocked ? .23 : 1) * proximity * (bus ? .67 : loop.pass ? .31 : .48) * (.41 + .49 * load + .23 * throttle));
+      set(loop.gain, (loop.blocked ? .23 : 1) * proximity * (bus ? .67 : loop.pass ? .31 : .48) * (.38 + .47 * load + .31 * loop.power));
     }
   }
 }

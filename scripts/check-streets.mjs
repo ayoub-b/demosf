@@ -173,3 +173,61 @@ assert.equal(contact(drinker,7),-1);
 assert.ok(contact(drinker,6.35)>=8);
 assert.equal(contact(drinker,6.32),-1);
 console.log('Eight heel contacts at 20–120 Hz, no footstep on spawn and one cup set-down passed');
+
+// A reply begins while the first speaker is still finishing the question.
+// A very close pair should not start a second conversation with itself.
+const friendsAt=groupAt(3,true);
+for(const q of friendsAt)q.sits=false;
+const friendsScene=new Conversations(), said=[];
+const fresh={...street,buffers:{neighbours:true,friends:true},nextVoice:0,c:{currentTime:0},
+  utter(name,start,len,person,pan,far,behind){
+    said.push([name,start,person,behind]);
+    this.voice={person};
+    this.nextVoice=this.c.currentTime+len+.12;
+  }};
+const walk={h:{...scene.h,audio:{on:true,street:fresh},G:{...scene.h.G,life:{pairs:[friendsAt]}}},bubble(){}};
+friendsScene.update(walk);
+assert.equal(said[0][0],'friends');
+fresh.c.currentTime=friendsScene.next+.01;
+assert.ok(fresh.c.currentTime<2.25);
+friendsScene.update(walk);
+assert.equal(said.length,2);
+assert.notEqual(said[0][2],said[1][2]);
+fresh.c.currentTime=friendsScene.next+.01;
+walk.h.G.bike.x=90;
+friendsScene.update(walk);
+assert.equal(said.length,2);
+assert.equal(friendsScene.scene,null);
+console.log('Friends overlap a reply and drop the last line when the rider leaves');
+
+import {refill} from '../src/locations.js';
+for(const [zone,n] of Object.entries({balcony:5,avenue:5,market:5,alley:5,surf:2,terrace:3})) {
+  let prev;
+  for(let i=0;i<40;i++) {
+    const order=refill(zone,prev);
+    assert.equal(new Set(order).size,n);
+    assert.notEqual(order.at(-1),prev);
+    prev=order[0];
+  }
+}
+console.log('Every location uses its entire bank before repeating a recording');
+
+// A background group must not use up the Rialto couple's exchange before arrival.
+const rialto=new Conversations(), movie=groupAt(8,true), bystanders=groupAt(10,false);
+movie[1].f=false;
+bystanders[0].f=true;
+for(const q of movie.concat(bystanders)) {
+  q.cinema=movie.includes(q);
+  q.X+=506; q.Z+=60; q.sits=false;
+}
+const arrival={...walk,chat:4,h:{...walk.h,G:{sky:{hour:16},life:{pairs:[bystanders,movie]},bike:{x:506,z:57,yaw:0}}}};
+fresh.c.currentTime=20;
+rialto.update(arrival);
+assert.equal(movie.until,undefined);
+assert.equal(rialto.recent.has('cinema'),false);
+arrival.chat=0;
+fresh.c.currentTime=21;
+rialto.update(arrival);
+assert.equal(rialto.scene.topic,'cinema');
+assert.ok(movie.includes(fresh.voice.person));
+console.log('Rialto dialogue remains available after the arrival cooldown');
